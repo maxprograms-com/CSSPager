@@ -50,6 +50,11 @@
                         <entry><xref href="../tasks/blend-elements.dita#blend-elements">Blend elements</xref></entry>
                     </row>
                     <row>
+                        <entry>Give a box of the document a shadow</entry>
+                        <entry><codeph>box-shadow</codeph>, <codeph>box-shadow-offset</codeph>, <codeph>box-shadow-color</codeph>, <codeph>box-shadow-blur</codeph>, <codeph>box-shadow-spread</codeph>, <codeph>box-shadow-position</codeph></entry>
+                        <entry><xref href="../tasks/borders.dita#borders">Borders and rounded corners</xref></entry>
+                    </row>
+                    <row>
                         <entry>Give the text of the document a shadow</entry>
                         <entry><codeph>text-shadow</codeph></entry>
                         <entry><xref href="../tasks/mark-and-shade-text.dita#mark-and-shade-text">Mark text with emphasis and shadows</xref></entry>
@@ -65,6 +70,6 @@
                 <alt>Five boxes in a row joined by arrows: Drawing, Transform, Clip, Mask, and Opacity and blend.</alt>
             </image>
         </fig>
-        <!-- TODO: box-shadow, outline, filter, and clip-path and mask on the boxes of the document or on the svg element itself, stop the run; clip-path and mask work on the elements inside the drawing, filter is not painted there, and opacity, mix-blend-mode, isolation, transform, translate, rotate, scale and perspective work on the boxes of the document -->
+        <!-- TODO: outline, filter, and clip-path and mask on the boxes of the document or on the svg element itself, stop the run; clip-path and mask work on the elements inside the drawing, filter is not painted there, and opacity, mix-blend-mode, isolation, transform, translate, rotate, scale and perspective work on the boxes of the document -->
     </conbody>
 </concept>

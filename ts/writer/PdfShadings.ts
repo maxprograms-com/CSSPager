@@ -84,6 +84,20 @@ export class PdfShadings {
         return { key: "Sh" + object, object };
     }
 
+    sampled(space: ColorSpaceResource, domain: readonly [number, number, number, number], width: number, height: number, samples: Buffer): ShadingResource {
+        // §7.10.2: a type 0 function interpolates between its samples, of which those of x vary fastest, the first and the last
+        // of each dimension at the ends of the Domain.
+        const bounds: string = "[" + this.syntax.numbers(domain) + "]";
+        const range: Array<number> = [];
+        for (let component: number = 0; component < space.components; component++) {
+            range.push(0, 1);
+        }
+        const values: number = this.file.addStream("/FunctionType 0 /Domain " + bounds + " /Range [" + this.syntax.numbers(range) + "] /Size [" + width + " " + height
+            + "] /BitsPerSample 8", samples, true);
+        const object: number = this.file.add("<< /ShadingType 1 /ColorSpace " + space.value + " /Domain " + bounds + " /Function " + this.syntax.reference(values) + " >>");
+        return { key: "Sh" + object, object };
+    }
+
     meshed(space: ColorSpaceResource, patches: ReadonlyArray<CoonsPatch>): ShadingResource {
         // §8.7.4.5.7: a type 6 shading of Coons patches, each its flag, its 12 boundary points from p00 up the u = 0 edge and
         // round, and the colors of its corners p00, p03, p33 and p30, from 0 to 1; Quartz draws no patches with a function.

@@ -124,11 +124,12 @@ export class PdfDocument {
     }
 
     finishForm(form: PdfPage, box: readonly [number, number, number, number], matrix: ReadonlyArray<number>, space: ColorSpaceResource = PdfColorSpaces.RGB,
-        knockout: boolean = false): ImageResource {
-        // §8.10.1 and §11.6.6: a form XObject that is an isolated transparency group, blended in DeviceRGB unless another space is given.
+        knockout: boolean = false, isolated: boolean = true): ImageResource {
+        // §8.10.1 and §11.6.6: a form XObject that is a transparency group; an isolated one is blended in DeviceRGB unless another space is
+        // given, and one that is not isolated takes the space of what it is painted on.
         this.file.setStream(form.object, "/Type /XObject /Subtype /Form /BBox [" + this.syntax.numbers([box[0], box[1], box[0] + box[2], box[1] + box[3]])
-            + "] /Matrix [" + this.syntax.numbers(matrix) + "] /Resources " + form.resources() + " /Group << /Type /Group /S /Transparency /I true"
-            + (knockout ? " /K true" : "") + " /CS " + space.value + " >>", form.content.bytes(), true);
+            + "] /Matrix [" + this.syntax.numbers(matrix) + "] /Resources " + form.resources() + " /Group << /Type /Group /S /Transparency"
+            + (isolated ? " /I true /CS " + space.value : "") + (knockout ? " /K true" : "") + " >>", form.content.bytes(), true);
         return { key: "Fm" + form.object, object: form.object, width: box[2], height: box[3] };
     }
 

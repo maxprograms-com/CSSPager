@@ -445,12 +445,12 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] border-top-style
 - [x] border-top-width
 - [x] border-width
-- [ ] box-shadow
-- [ ] box-shadow-blur
-- [ ] box-shadow-color
-- [ ] box-shadow-offset
-- [ ] box-shadow-position
-- [ ] box-shadow-spread
+- [x] box-shadow
+- [x] box-shadow-blur
+- [x] box-shadow-color
+- [x] box-shadow-offset
+- [x] box-shadow-position
+- [x] box-shadow-spread
 - [~] corner
 - [~] corner-block-end
 - [ ] corner-block-end-shape

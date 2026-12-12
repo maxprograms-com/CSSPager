@@ -142,6 +142,47 @@
                     <p>The <codeph>outline</codeph> property takes a width, a style and a color, and it is the same on all four sides. <codeph>outline-offset</codeph> sets the distance from the border edge. The outline follows the rounded corners of the box. An inline box that is broken across lines has an outline around each of its parts.</p>
                 </info>
             </step>
+            <step id="shade-a-box">
+                <cmd>Give a box a shadow</cmd>
+                <info>
+                    <p>The <codeph>box-shadow</codeph> property draws a shadow of the box. Write two lengths for the offset of the shadow: a positive first length moves it to the right, and a positive second length moves it down. Two more lengths are optional. The third is the blur radius and the fourth is the spread. Add a color, or the shadow takes the color of the text.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">note {
+    border: 1pt solid #999999;
+    box-shadow: 3pt 3pt 4pt gray;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>A shadow takes no space, so adding it does not move anything. It is drawn outside the border only: you do not see it through a box that has no background.</p>
+                    <ul>
+                        <li>A blur radius of zero gives a sharp edge. A larger radius gives a softer and wider edge.</li>
+                        <li>A positive spread makes the shadow larger than the box on every side. A negative spread makes it smaller.</li>
+                        <li>The shadow follows the rounded corners of the box.</li>
+                    </ul>
+                    <p>Add the keyword <codeph>inset</codeph> to draw the shadow inside the box, from the inner edge of the border.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">warning {
+    box-shadow: inset 0 0 6pt rgb(0 0 0 / 40%);
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>Separate several shadows with commas. The first one is on top. These two shadows draw a white ring and, around it, a blue one:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">card {
+    box-shadow: 0 0 0 2pt white, 0 0 0 4pt #336699;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>Where a box breaks between columns or pages, its shadow is cut at the break with the box. With <codeph>box-decoration-break: clone</codeph>, each part of the box has a complete shadow of its own.</p>
+                    <p>Each part of a shadow also has a property of its own: <codeph>box-shadow-offset</codeph>, <codeph>box-shadow-color</codeph>, <codeph>box-shadow-blur</codeph>, <codeph>box-shadow-spread</codeph> and <codeph>box-shadow-position</codeph>.</p>
+                </info>
+            </step>
         </steps>
     </taskbody>
 </task>

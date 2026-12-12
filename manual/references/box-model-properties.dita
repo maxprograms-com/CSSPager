@@ -811,6 +811,58 @@
                 </tgroup>
             </table>
         </section>
+        <section id="box-shadows">
+            <title>Shadows</title>
+            <table id="box-shadows__table">
+                <tgroup cols="5">
+                    <thead conkeyref="ref-headers/head-properties"><row><entry/><entry/><entry/><entry/><entry/></row></thead>
+                    <tbody>
+                        <row>
+                            <entry><codeph>box-shadow</codeph></entry>
+                            <entry>Sets the shadows of a box. Several shadows are separated by commas, and the first one is on top.</entry>
+                            <entry><codeph>none</codeph>, or two to four lengths for the offsets, the blur radius and the spread, with an optional color and an optional <codeph>inset</codeph> or <codeph>outset</codeph></entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-box-shadow" scope="external" format="html">CSS Borders 4 §6.6</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>box-shadow-offset</codeph></entry>
+                            <entry>Moves each shadow to the right and down. One length is used for both directions. This list sets the number of shadows, and the other shadow properties repeat their lists to match it.</entry>
+                            <entry><codeph>none</codeph> or one or two lengths, for each shadow</entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-box-shadow-offset" scope="external" format="html">CSS Borders 4 §6.2</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>box-shadow-color</codeph></entry>
+                            <entry>Sets the color of each shadow.</entry>
+                            <entry>A color for each shadow</entry>
+                            <entry><codeph>currentcolor</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-box-shadow-color" scope="external" format="html">CSS Borders 4 §6.1</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>box-shadow-blur</codeph></entry>
+                            <entry>Sets the blur radius of each shadow. The blur is a Gaussian whose standard deviation is half the radius.</entry>
+                            <entry>A non-negative length for each shadow</entry>
+                            <entry><codeph>0</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-box-shadow-blur" scope="external" format="html">CSS Borders 4 §6.3</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>box-shadow-spread</codeph></entry>
+                            <entry>Makes each shadow larger or, with a negative length, smaller than the box. For an inset shadow, a positive length makes the lit area inside it smaller.</entry>
+                            <entry>A length for each shadow</entry>
+                            <entry><codeph>0</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-box-shadow-spread" scope="external" format="html">CSS Borders 4 §6.4</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>box-shadow-position</codeph></entry>
+                            <entry>Draws each shadow outside the border or inside the padding edge.</entry>
+                            <entry><codeph>outset</codeph> or <codeph>inset</codeph>, for each shadow</entry>
+                            <entry><codeph>outset</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-box-shadow-position" scope="external" format="html">CSS Borders 4 §6.5</xref></entry>
+                        </row>
+                    </tbody>
+                </tgroup>
+            </table>
+        </section>
         <!-- TODO: border-image and its longhands, border-clip and its variants, border-limit and border-shape have no rows until CSSPager paints them -->
     </refbody>
 </reference>

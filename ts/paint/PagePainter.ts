@@ -45,6 +45,8 @@ import { GapDecorations } from "./GapDecorations.js";
 import type { ColorOutput } from "./ColorOutput.js";
 import type { ImageMarks } from "./ImagePainter.js";
 import { ImagePainter } from "./ImagePainter.js";
+import type { Shadow } from "./ShadowPainter.js";
+import { ShadowPainter } from "./ShadowPainter.js";
 import { TextPainter } from "./TextPainter.js";
 
 interface Clip {
@@ -144,7 +146,7 @@ const SIDE_NAMES: ReadonlyArray<string> = ["block-start", "inline-end", "block-e
 const PHYSICAL_NAMES: ReadonlyArray<string> = ["top", "right", "bottom", "left"];
 const RULE_WIDTHS: ReadonlyMap<string, number> = new Map<string, number>([["thin", 1], ["medium", 3], ["thick", 5]]);
 const HIDDEN: ReadonlySet<string> = new Set<string>(["hidden", "collapse", "force-hidden"]);
-const UNPAINTED: ReadonlyArray<string> = ["filter", "backdrop-filter", "mask-image", "mask-border-source", "box-shadow-offset", "border-image-source"];
+const UNPAINTED: ReadonlyArray<string> = ["filter", "backdrop-filter", "mask-image", "mask-border-source", "border-image-source"];
 const OUTLINE_MEDIUM: number = 3;
 const REGION_FLATNESS: number = 0.05;
 const PIECE_TOLERANCE: number = 0.001;
@@ -177,6 +179,7 @@ export class PagePainter {
     private readonly backgrounds: BackgroundPainter;
     private readonly borders: BorderPainter;
     private readonly images: ImagePainter;
+    private readonly shadows: ShadowPainter;
     private annotated?: PdfPage;
     private readonly geometry: SvgGeometry = new SvgGeometry();
     private reach: Rectangle = { x: 0, y: 0, width: 0, height: 0 };
@@ -200,6 +203,8 @@ export class PagePainter {
         this.images = new ImagePainter(setup.images, this.sizes, document, colors);
         this.images.elements = setup.elements;
         this.backgrounds = new BackgroundPainter(colors, this.borders, this.images, document);
+        this.shadows = new ShadowPainter(this.sizes, this.borders, colors, document,
+            (rectangle: Rectangle, distance: number, radii: CornerRadii): readonly [Rectangle, CornerRadii] => this.spread(rectangle, [-distance, -distance, -distance, -distance], radii));
     }
 
     paint(page: PageLayout, pdf: PdfPage): void {
@@ -286,6 +291,11 @@ export class PagePainter {
         }
         if (forms !== undefined) {
             pdf.content.paintXObject(pdf.useImage(forms.above));
+        }
+        // CSS Paged Media 3 Appendix A lists outline among the page properties, and CSS UI 4 §3.1: "the outline is always on top".
+        const around: readonly [Rectangle, CornerRadii, number] | undefined = this.outlineAround(canvas.borderBox, canvas.style);
+        if (around !== undefined) {
+            this.drawOutline(around, canvas.style, pdf);
         }
         if (clipped) {
             pdf.content.restore();
@@ -745,6 +755,7 @@ export class PagePainter {
             const area: readonly [number, number, number, number] = this.sizes.mapped(transform, fragment.inline, fragment.block, fragment.inlineSize, fragment.blockSize);
             box = this.geometry.union(box, [area[0], area[1], area[2], area[3]]);
             box = this.geometry.union(box, this.outlineInk(fragment, transform));
+            box = this.geometry.union(box, this.shadowInk(fragment, transform));
             const inner: Transform = this.sizes.compose(transform, this.sizes.inside(fragment, frame));
             const own: number = this.sizes.frame(fragment.box.style);
             for (const child of fragment.children ?? []) {
@@ -880,14 +891,19 @@ export class PagePainter {
     }
 
     private spread(border: Rectangle, insets: PhysicalSides, radii: CornerRadii): readonly [Rectangle, CornerRadii] {
-        // CSS Backgrounds 3 §6.1.1: a shape moved out from the border edge by a spread keeps radii grown by it, a radius smaller than the spread
-        // by the spread times 1 + (r - 1)^3 of their ratio r; one moved in has the radii less the distance, never below zero.
-        const grown: (radius: number, distance: number) => number = (radius: number, distance: number): number =>
-            distance <= 0 || radius >= distance ? Math.max(radius + distance, 0) : radius + distance * (1 + (radius / distance - 1) ** 3);
+        // CSS Borders 4 §3, the outset-adjusted border radius: a corner that covers little of its box keeps its shape under a larger outset,
+        // and one moved in has the radii less the distance, never below zero.
+        const grown: (radius: number, distance: number, coverage: number) => number = (radius: number, distance: number, coverage: number): number =>
+            distance <= 0 || radius > distance || coverage > 1 ? Math.max(radius + distance, 0) : radius + distance * (1 - (1 - radius / distance) ** 3 * (1 - coverage ** 3));
         const rectangle: Rectangle = { x: border.x + insets[3], y: border.y + insets[0], width: Math.max(0, border.width - insets[1] - insets[3]),
             height: Math.max(0, border.height - insets[0] - insets[2]) };
-        return [rectangle, [grown(radii[0], -insets[3]), grown(radii[1], -insets[0]), grown(radii[2], -insets[1]), grown(radii[3], -insets[0]),
-            grown(radii[4], -insets[1]), grown(radii[5], -insets[2]), grown(radii[6], -insets[3]), grown(radii[7], -insets[2])]];
+        const distances: ReadonlyArray<number> = [-insets[3], -insets[0], -insets[1], -insets[0], -insets[1], -insets[2], -insets[3], -insets[2]];
+        const adjusted: Array<number> = radii.map((radius: number, index: number): number => {
+            const corner: number = index - index % 2;
+            const coverage: number = border.width > 0 && border.height > 0 ? 2 * Math.min(radii[corner] / border.width, radii[corner + 1] / border.height) : 0;
+            return grown(radius, distances[index], coverage);
+        });
+        return [rectangle, [adjusted[0], adjusted[1], adjusted[2], adjusted[3], adjusted[4], adjusted[5], adjusted[6], adjusted[7]]];
     }
 
     private roundedPath(rectangle: Rectangle, radii: CornerRadii): SvgPath {
@@ -1200,10 +1216,12 @@ export class PagePainter {
 
     private outline(fragment: BoxFragment, transform: Transform, pdf: PdfPage): void {
         const shape: readonly [Rectangle, CornerRadii, number] | undefined = this.outlineShape(fragment, transform);
-        if (shape === undefined) {
-            return;
+        if (shape !== undefined) {
+            this.drawOutline(shape, fragment.box.style, pdf);
         }
-        const style: ComputedStyle = fragment.box.style;
+    }
+
+    private drawOutline(shape: readonly [Rectangle, CornerRadii, number], style: ComputedStyle, pdf: PdfPage): void {
         const line: string = this.keyword(style.values["outline-style"]);
         let color: CssValue | undefined = style.values["outline-color"];
         // CSS UI 4 §3.4: auto is the accent color with the style auto, and currentcolor otherwise.
@@ -1217,10 +1235,18 @@ export class PagePainter {
 
     private outlineShape(fragment: BoxFragment, transform: Transform): readonly [Rectangle, CornerRadii, number] | undefined {
         const box: ElementBox = fragment.box;
-        const values: Readonly<Record<string, CssValue>> = box.style.values;
+        if (box.placement === "running" || box.placement === "footnote" || box.placement === "page-float"
+            || (fragment.resumed === true && fragment.inlineSize === 0 && fragment.blockSize === 0)) {
+            return undefined;
+        }
+        const area: readonly [number, number, number, number] = this.sizes.mapped(transform, fragment.inline, fragment.block, fragment.inlineSize, fragment.blockSize);
+        return this.outlineAround({ x: area[0], y: area[1], width: area[2], height: area[3] }, box.style);
+    }
+
+    private outlineAround(border: Rectangle, style: ComputedStyle): readonly [Rectangle, CornerRadii, number] | undefined {
+        const values: Readonly<Record<string, CssValue>> = style.values;
         const line: string = this.keyword(values["outline-style"]);
-        if (line === "none" || line === "" || HIDDEN.has(this.keyword(values["visibility"])) || box.placement === "running" || box.placement === "footnote"
-            || box.placement === "page-float" || (fragment.resumed === true && fragment.inlineSize === 0 && fragment.blockSize === 0)) {
+        if (line === "none" || line === "" || HIDDEN.has(this.keyword(values["visibility"]))) {
             return undefined;
         }
         // CSS UI 4 §3.3: "The outline-width property is ignored when outline-style is auto", so it takes the medium width.
@@ -1229,20 +1255,29 @@ export class PagePainter {
         if (width <= 0) {
             return undefined;
         }
-        const area: readonly [number, number, number, number] = this.sizes.mapped(transform, fragment.inline, fragment.block, fragment.inlineSize, fragment.blockSize);
-        const border: Rectangle = { x: area[0], y: area[1], width: area[2], height: area[3] };
         const offset: CssValue | undefined = values["outline-offset"];
         const distance: number = offset === undefined ? 0 : this.sizes.pixels(offset, 0);
         // CSS UI 4 §3.5: the outside of the outline is no smaller than twice its width, "independently in each dimension".
         const across: number = Math.max(distance, -border.width / 2) + width;
         const down: number = Math.max(distance, -border.height / 2) + width;
-        const [rectangle, radii]: readonly [Rectangle, CornerRadii] = this.spread(border, [-down, -across, -down, -across], this.radii(box.style, border));
+        const [rectangle, radii]: readonly [Rectangle, CornerRadii] = this.spread(border, [-down, -across, -down, -across], this.radii(style, border));
         return [rectangle, radii, width];
     }
 
     private outlineInk(fragment: BoxFragment, transform: Transform): Box | undefined {
         const shape: readonly [Rectangle, CornerRadii, number] | undefined = this.outlineShape(fragment, transform);
         return shape === undefined ? undefined : [shape[0].x, shape[0].y, shape[0].width, shape[0].height];
+    }
+
+    private shadowInk(fragment: BoxFragment, transform: Transform): Box | undefined {
+        const shadows: ReadonlyArray<Shadow> = this.shadows.shadows(fragment.box.style);
+        if (shadows.length === 0) {
+            return undefined;
+        }
+        const area: readonly [number, number, number, number] = this.sizes.mapped(transform, fragment.inline, fragment.block, fragment.inlineSize, fragment.blockSize);
+        const border: Rectangle = { x: area[0], y: area[1], width: area[2], height: area[3] };
+        const ink: Rectangle | undefined = this.shadows.ink(shadows, border, this.radii(fragment.box.style, border));
+        return ink === undefined ? undefined : [ink.x, ink.y, ink.width, ink.height];
     }
 
     private atomically(entry: Layer, pdf: PdfPage): void {
@@ -1589,6 +1624,7 @@ export class PagePainter {
         const content: Box | undefined = this.contentInk(fragment, transform, frame, view, this.decorated(inherited, fragment.box.style));
         const clip: ClipArea | undefined = this.clipArea(fragment, transform);
         let ink: Box | undefined = this.geometry.union([area[0], area[1], area[2], area[3]], content === undefined || clip === undefined ? content : PagePainter.cut(content, clip));
+        ink = this.geometry.union(ink, this.shadowInk(fragment, transform));
         // CSS Masking 1 §5.1: a clip-path cuts all that the box paints, its border box with the rest.
         const region: Array<Array<readonly [SvgPath, boolean]>> | null | undefined = this.clipRegion(fragment, transform);
         if (region !== undefined && ink !== undefined) {
@@ -2054,6 +2090,19 @@ export class PagePainter {
         const shape: Rectangle = whole?.area ?? rectangle;
         const [borders, padding]: readonly [PhysicalSides, PhysicalSides] = whole === undefined ? this.edges(fragment) : [whole.border, whole.padding];
         const radii: CornerRadii = this.radii(style, shape);
+        const shadows: ReadonlyArray<Shadow> = this.shadows.shadows(style);
+        // CSS Borders 4 §6.7: outer shadows go immediately below the background, and have no effect on internal table elements with collapsed borders.
+        if (shadows.length > 0 && !(box.display.internal?.startsWith("table-") === true && box.display.internal !== "table-caption"
+            && this.keyword(style.values["border-collapse"]) === "collapse")) {
+            if (whole === undefined) {
+                this.shadows.outer(shadows, shape, radii, style, pdf);
+            } else {
+                pdf.content.save();
+                this.slab(rectangle, shape, this.shadows.ink(shadows, shape, radii), pdf);
+                this.shadows.outer(shadows, shape, radii, style, pdf);
+                pdf.content.restore();
+            }
+        }
         if (whole !== undefined) {
             pdf.content.save();
             this.borders.shape(rectangle, NO_RADII, pdf);
@@ -2076,6 +2125,10 @@ export class PagePainter {
             }
             this.backgrounds.paint(shape, borders, padding, style, pdf, undefined, radii, place);
         }
+        if (shadows.length > 0) {
+            const [inside, corners]: readonly [Rectangle, CornerRadii] = this.borders.inner(shape, borders, radii);
+            this.shadows.inner(shadows, inside, corners, style, pdf);
+        }
         if (fragment.collapsed !== undefined) {
             this.collapsed(fragment.collapsed, rectangle, own, pdf);
         } else if (!(box.display.inner === "table" && box.display.internal === undefined && this.keyword(style.values["border-collapse"]) === "collapse")) {
@@ -2088,6 +2141,19 @@ export class PagePainter {
         if (fragment.rules !== undefined) {
             this.columnRules(fragment, transform, frame, pdf);
         }
+    }
+
+    private slab(fragment: Rectangle, whole: Rectangle, ink: Rectangle | undefined, pdf: PdfPage): void {
+        // CSS Fragmentation 4 §5.4: a sliced box shows its part of the whole box's shadow, cut where it breaks and open where the whole box ends.
+        const far: Rectangle = ink ?? whole;
+        const left: number = fragment.x > whole.x + PIECE_TOLERANCE ? fragment.x : Math.min(far.x, fragment.x);
+        const top: number = fragment.y > whole.y + PIECE_TOLERANCE ? fragment.y : Math.min(far.y, fragment.y);
+        const right: number = fragment.x + fragment.width < whole.x + whole.width - PIECE_TOLERANCE ? fragment.x + fragment.width
+            : Math.max(far.x + far.width, fragment.x + fragment.width);
+        const bottom: number = fragment.y + fragment.height < whole.y + whole.height - PIECE_TOLERANCE ? fragment.y + fragment.height
+            : Math.max(far.y + far.height, fragment.y + fragment.height);
+        pdf.content.rectangle(left, top, right - left, bottom - top);
+        pdf.content.clip(false);
     }
 
     private columnRules(fragment: BoxFragment, transform: Transform, frame: number, pdf: PdfPage): void {
