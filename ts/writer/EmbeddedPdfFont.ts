@@ -43,8 +43,6 @@ const CMAP_BLOCK: number = 100;
 export class EmbeddedPdfFont extends PdfFont {
 
     private readonly file: PdfFile;
-    private readonly instance: FontInstance;
-    private readonly vertical: boolean;
     private readonly tag: string;
     private readonly resource: FontResource;
     private readonly syntax: PdfSyntax = new PdfSyntax();
@@ -53,15 +51,14 @@ export class EmbeddedPdfFont extends PdfFont {
     private readonly firsts: Map<number, number> = new Map<number, number>();
     private readonly variants: Map<string, number> = new Map<string, number>();
     private readonly targets: Array<number> = [];
+    private readonly glyphs: Array<number> = [];
     private readonly compact?: CompactOutlines;
     private readonly cids?: Uint32Array;
 
     constructor(file: PdfFile, instance: FontInstance, vertical: boolean, tag: string) {
-        super();
+        super(instance, vertical);
         const tables: Readonly<Record<string, Buffer>> = instance.typeface.tables;
         this.file = file;
-        this.instance = instance;
-        this.vertical = vertical;
         this.tag = tag;
         const object: number = file.reserve();
         this.resource = { key: "F" + object, object };
@@ -119,6 +116,7 @@ export class EmbeddedPdfFont extends PdfFont {
             throw new Error("The font " + this.instance.typeface.names.postScriptName + " has no code left for another glyph or another text of a glyph");
         }
         this.targets.push(this.code(glyph));
+        this.glyphs.push(glyph);
         if (text.length > 0) {
             this.texts.set(code, text);
         }
@@ -152,6 +150,18 @@ export class EmbeddedPdfFont extends PdfFont {
 
     width(glyph: number): number {
         return (this.instance.advances[glyph] ?? 0) * UNITS / this.instance.metrics.unitsPerEm;
+    }
+
+    codeBytes(object: number): number | undefined {
+        return object === this.resource.object ? 2 : undefined;
+    }
+
+    glyph(object: number, code: number): number | undefined {
+        return object === this.resource.object ? this.glyphs[code] : undefined;
+    }
+
+    metrics(glyph: number): readonly [number, number, number] {
+        return this.vertical ? this.verticalMetrics(glyph) : [this.width(glyph), 0, 0];
     }
 
     write(): void {

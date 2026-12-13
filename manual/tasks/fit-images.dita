@@ -80,11 +80,7 @@
     image-rendering: pixelated;
 }
 </pre>
-                </stepxmp>
-                <info>
-                    <note>A PDF does not move, so the property <codeph>image-animation</codeph> has no effect.</note>
-                </info>
-            </step>
+                </stepxmp>            </step>
         </steps>
     </taskbody>
 </task>

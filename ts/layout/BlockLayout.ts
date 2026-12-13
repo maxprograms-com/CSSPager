@@ -2214,6 +2214,10 @@ export class BlockLayout {
             // of the fragmentainer", which holds the positioned boxes that go on there.
             return { kind: "box", box, inline: inlineOffset, block: 0, inlineSize: 0, blockSize: 0, resumed: true };
         }
+        // Atomic, positioned and orthogonal boxes do not pass through block(), and none may lay a flex or grid container out as a block.
+        if (!box.replaced && this.displays.isItemContainer(box.display)) {
+            this.supported(box.display);
+        }
         const handed: ReadonlyArray<Clamp> = this.clamps;
         const discards: boolean = this.discards(box);
         if (discards && this.ownRegion !== box) {

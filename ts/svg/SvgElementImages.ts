@@ -19,6 +19,7 @@
  *******************************************************************************/
 
 import type { XMLElement } from "typesxml";
+import type { ImageAlpha } from "../images/ImageFormats.js";
 import type { ElementImages } from "../paint/ElementImages.js";
 import type { ElementSources, ImagePainter, Natural } from "../paint/ImagePainter.js";
 import type { SourceElement } from "../parse/SourceElement.js";
@@ -84,6 +85,21 @@ export class SvgElementImages implements ElementSources {
         pdf.content.transform(target[2] / size[0], 0, 0, target[3] / size[1], target[0], target[1]);
         pdf.content.paintXObject(pdf.useImage(form));
         pdf.content.restore();
+    }
+
+    shape(id: string, style: ComputedStyle, images: ImagePainter, width: number, height: number): ImageAlpha | undefined {
+        const host: ElementImages | undefined = this.host;
+        if (host !== undefined) {
+            let found: ImageAlpha | undefined;
+            this.painter.apart(() => {
+                found = host.shape(id, style, images, width, height, this.user as SourceElement);
+            });
+            return found;
+        }
+        if (this.source(id) === undefined || !(width > 0) || !(height > 0)) {
+            return undefined;
+        }
+        return this.painter.alphaOf(width, height, (page: PdfPage): void => this.paint(id, [0, 0, width, height], style, page, images));
     }
 
     private source(id: string): XMLElement | undefined {

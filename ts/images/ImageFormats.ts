@@ -32,6 +32,7 @@ import type { ComputedStyle } from "../pdf/ComputedStyle.js";
 import type { Size } from "../pdf/PageCanvas.js";
 import type { QueryContainer } from "../pdf/StyleComputer.js";
 import type { ColorSpaceResource } from "../writer/PdfColorSpaces.js";
+import { PdfColorSpaces } from "../writer/PdfColorSpaces.js";
 import type { PdfDocument } from "../writer/PdfDocument.js";
 import type { ImageResource, PdfPage } from "../writer/PdfPage.js";
 import { PdfSyntax } from "../writer/PdfSyntax.js";
@@ -139,6 +140,11 @@ const BASE64_CHARACTERS: RegExp = /^[+/0-9A-Za-z]*$/;
 const ELEMENT_SCHEME: string = "element:";
 const NO_BYTES: Buffer = Buffer.alloc(0);
 const NO_READ: ImageReader = (): Buffer => NO_BYTES;
+const PLACEHOLDER_GRAY: number = 0x80;
+const PLACEHOLDER_KEY: string = "placeholder";
+// CSS Images 3 §4.3: the default object size.
+const DEFAULT_WIDTH: number = 300;
+const DEFAULT_HEIGHT: number = 150;
 
 export class ImageFormats {
 
@@ -353,7 +359,9 @@ export class ImageFormats {
             size = this.format(href)?.size(NO_READ, href);
         } else {
             this.reading(href, (read: ImageReader) => {
-                size = this.recognized(href, read)?.size(read, href);
+                const format: ImageFormat | undefined = this.recognized(href, read);
+                // A file in no known format still takes a box, of the default object size, for its placeholder.
+                size = format === undefined ? { turned: false, raster: false } : format.size(read, href);
             });
         }
         this.sizes.set(href, size ?? null);
@@ -419,7 +427,7 @@ export class ImageFormats {
     image(href: string, drawing: ImageDrawing): ImageResource | undefined {
         const format: ImageFormat | undefined = this.format(href);
         if (format === undefined) {
-            return undefined;
+            return this.found.get(href) === null ? this.placeholder(href) : undefined;
         }
         const key: string = href + "#" + format.key(drawing, href);
         const known: ImageResource | null | undefined = this.resources.get(key);
@@ -437,20 +445,50 @@ export class ImageFormats {
 
     samples(href: string): readonly [ImageSamples, ColorSpaceResource] | undefined {
         const format: ImageFormat | undefined = this.format(href);
-        const data: Buffer | undefined = format === undefined ? undefined : this.bytes(href);
-        if (format !== undefined && data === undefined) {
+        if (format === undefined) {
+            return this.found.get(href) === null ? this.placeholderSamples(href) : undefined;
+        }
+        const data: Buffer | undefined = this.bytes(href);
+        if (data === undefined) {
             this.report(href, "cannot be read" + this.remote.failure(href));
         }
-        return format === undefined || data === undefined ? undefined : format.samples(href, data);
+        return data === undefined ? undefined : format.samples(href, data);
     }
 
     alpha(href: string): ImageAlpha | undefined {
         const format: ImageFormat | undefined = this.format(href);
-        const data: Buffer | undefined = format === undefined ? undefined : this.bytes(href);
-        if (format !== undefined && data === undefined) {
+        if (format === undefined) {
+            return this.found.get(href) === null ? this.placeholderAlpha(href) : undefined;
+        }
+        const data: Buffer | undefined = this.bytes(href);
+        if (data === undefined) {
             this.report(href, "cannot be read" + this.remote.failure(href));
         }
-        return format === undefined || data === undefined ? undefined : format.alpha(href, data);
+        return data === undefined ? undefined : format.alpha(href, data);
+    }
+
+    placeholder(href: string): ImageResource {
+        const [width, height]: readonly [number, number] = this.placeholderSize(href);
+        return this.written(PLACEHOLDER_KEY + width + "x" + height, (): ImageResource => {
+            const [samples, space]: readonly [ImageSamples, ColorSpaceResource] = this.placeholderSamples(href);
+            return this.write(samples, space, false);
+        });
+    }
+
+    placeholderSamples(href: string): readonly [ImageSamples, ColorSpaceResource] {
+        // A part of an image is cut from its samples, so they have the size of the image they stand for.
+        const [width, height]: readonly [number, number] = this.placeholderSize(href);
+        return [{ width, height, bits: 8, channels: 1, pixels: Buffer.alloc(width * height, PLACEHOLDER_GRAY) }, PdfColorSpaces.GRAY];
+    }
+
+    placeholderAlpha(href: string): ImageAlpha {
+        const [width, height]: readonly [number, number] = this.placeholderSize(href);
+        return { width, height, bits: 8 };
+    }
+
+    private placeholderSize(href: string): readonly [number, number] {
+        const size: ImageSize | undefined = this.size(href);
+        return [Math.max(1, Math.round(size?.width ?? DEFAULT_WIDTH)), Math.max(1, Math.round(size?.height ?? DEFAULT_HEIGHT))];
     }
 
     bytes(href: string): Buffer | undefined {
@@ -570,8 +608,8 @@ export class ImageFormats {
         }
     }
 
-    missing(href: string, code: string): Error {
-        return new Error("The image " + this.named(href) + " needs " + code + ", which is not implemented");
+    unsupported(href: string, code: string): void {
+        this.report(href, "needs " + code + ", which is not implemented, so a gray rectangle stands for it");
     }
 
     private dataBytes(href: string): Buffer | undefined {

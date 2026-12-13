@@ -109,9 +109,13 @@ export class PngImage implements ImageFormat {
     }
 
     draw(request: ImageRequest): ImageResource | undefined {
-        const png: PngFile | undefined = this.parsed(request.href, request.data, true);
+        const png: PngFile | undefined = this.parsed(request.href, request.data);
         if (png === undefined) {
             return undefined;
+        }
+        if (png.codingPoints) {
+            this.images.unsupported(request.href, "the colour space of a PNG cICP chunk");
+            return this.images.placeholder(request.href);
         }
         try {
             if (!this.images.isMultiple(request)) {
@@ -126,9 +130,13 @@ export class PngImage implements ImageFormat {
     }
 
     samples(href: string, data: Buffer): readonly [ImageSamples, ColorSpaceResource] | undefined {
-        const png: PngFile | undefined = this.parsed(href, data, true);
+        const png: PngFile | undefined = this.parsed(href, data);
         if (png === undefined) {
             return undefined;
+        }
+        if (png.codingPoints) {
+            this.images.unsupported(href, "the colour space of a PNG cICP chunk");
+            return this.images.placeholderSamples(href);
         }
         try {
             const image: ImageSamples = this.decode(png);
@@ -140,7 +148,7 @@ export class PngImage implements ImageFormat {
     }
 
     alpha(href: string, data: Buffer): ImageAlpha | undefined {
-        const png: PngFile | undefined = this.parsed(href, data, false);
+        const png: PngFile | undefined = this.parsed(href, data);
         try {
             return png === undefined ? undefined : this.decode(png);
         } catch (error) {
@@ -149,18 +157,13 @@ export class PngImage implements ImageFormat {
         }
     }
 
-    private parsed(href: string, data: Buffer, colors: boolean): PngFile | undefined {
-        let png: PngFile;
+    private parsed(href: string, data: Buffer): PngFile | undefined {
         try {
-            png = this.read(data);
+            return this.read(data);
         } catch (error) {
             this.images.report(href, "cannot be decoded: " + (error instanceof Error ? error.message : String(error)));
             return undefined;
         }
-        if (colors && png.codingPoints) {
-            throw this.images.missing(href, "the colour space of a PNG cICP chunk");
-        }
-        return png;
     }
 
     private embed(png: PngFile, interpolate: boolean): ImageResource {

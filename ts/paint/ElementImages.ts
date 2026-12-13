@@ -18,10 +18,12 @@
  * or in the LICENSE file provided in the root of this repository.
  *******************************************************************************/
 
+import { createHash } from "node:crypto";
 import { XMLAttribute } from "typesxml";
 import type { CssValue } from "../css/values/CssValue.js";
-import type { ElementDependencies, ImageFormat, ImageFormats } from "../images/ImageFormats.js";
+import type { ElementDependencies, ImageAlpha, ImageFormat, ImageFormats } from "../images/ImageFormats.js";
 import { SourceElement } from "../parse/SourceElement.js";
+import { AlphaRenderer } from "../raster/AlphaRenderer.js";
 import type { ElementBox }from "../pdf/BoxTree.js";
 import type { ComputedStyle } from "../pdf/ComputedStyle.js";
 import { SelectorMatcher } from "../pdf/SelectorMatcher.js";
@@ -32,7 +34,7 @@ import type { ElementSources, ImagePainter, Natural } from "./ImagePainter.js";
 import type { ElementCopy, PagePainter } from "./PagePainter.js";
 
 const PAINT_SERVERS: ReadonlySet<string> = new Set<string>(["linearGradient", "radialGradient", "pattern"]);
-const IMAGE_PROPERTIES: ReadonlyArray<string> = ["background-image", "border-image-source", "shape-outside"];
+const IMAGE_PROPERTIES: ReadonlyArray<string> = ["background-image", "border-image-source", "mask-border-source", "shape-outside"];
 const NO_NATURAL: Natural = [undefined, undefined, undefined];
 const LAYOUT_LIMIT: number = 8;
 
@@ -51,6 +53,9 @@ export class ElementImages implements ElementSources {
     private readonly sizes: Map<string, string> = new Map<string, string>();
     private readonly given: Map<string, Natural | undefined> = new Map<string, Natural | undefined>();
     private readonly asked: Set<string> = new Set<string>();
+    private readonly requests: Map<string, () => ImageAlpha | undefined> = new Map<string, () => ImageAlpha | undefined>();
+    private readonly shapes: Map<string, ImageAlpha> = new Map<string, ImageAlpha>();
+    private readonly digests: Map<string, string> = new Map<string, string>();
     private changes: number = 0;
     private readonly formats: ImageFormats;
     private readonly rectangles: Map<string, SourceElement> = new Map<string, SourceElement>();
@@ -68,6 +73,7 @@ export class ElementImages implements ElementSources {
         this.copies.clear();
         this.forms.clear();
         this.asked.clear();
+        this.requests.clear();
     }
 
     laidOut(painter: PagePainter, pages: ReadonlyArray<PageLayout>): boolean {
@@ -84,6 +90,19 @@ export class ElementImages implements ElementSources {
                 changed = changed || !(natural === undefined && this.changes === 0);
             }
         }
+        for (const [key, request] of this.requests) {
+            const alpha: ImageAlpha | undefined = request();
+            const digest: string = alpha === undefined ? "" : alpha.width + "x" + alpha.height + ":" + createHash("md5").update(alpha.alpha as Buffer).digest("hex");
+            if (this.digests.get(key) !== digest) {
+                this.digests.set(key, digest);
+                if (alpha === undefined) {
+                    this.shapes.delete(key);
+                } else {
+                    this.shapes.set(key, alpha);
+                }
+                changed = true;
+            }
+        }
         if (changed) {
             this.changes++;
         }
@@ -91,7 +110,30 @@ export class ElementImages implements ElementSources {
     }
 
     key(): string {
-        return JSON.stringify([...this.sizes]);
+        return JSON.stringify([[...this.sizes], [...this.digests]]);
+    }
+
+    shape(id: string, style: ComputedStyle, images: ImagePainter, width: number, height: number, user?: SourceElement): ImageAlpha | undefined {
+        // CSS Shapes 1 §4: the shape is from the alpha of the image, which for an element is known once it is laid out, so
+        // layout is given that of the layout before and is done again when it changes.
+        const element: SourceElement | undefined = this.element(id);
+        if (element === undefined || this.cyclic(element, style, user) || !(width > 0) || !(height > 0)) {
+            return undefined;
+        }
+        const request: () => ImageAlpha | undefined = (): ImageAlpha | undefined => this.rasterized(id, style, images, width, height);
+        if (this.painter !== undefined) {
+            return request();
+        }
+        const key: string = JSON.stringify([id, width, height]);
+        this.requests.set(key, request);
+        return this.shapes.get(key);
+    }
+
+    private rasterized(id: string, style: ComputedStyle, images: ImagePainter, width: number, height: number): ImageAlpha | undefined {
+        if (!this.isPaintServer(this.element(id) as SourceElement) && this.copy(id) === undefined) {
+            return undefined;
+        }
+        return new AlphaRenderer(this.formats.document).alpha(width, height, (page: PdfPage): void => this.paint(id, [0, 0, width, height], style, page, images));
     }
 
     isSource(id: string, style: ComputedStyle, makesImage: (box: ElementBox) => boolean): boolean {

@@ -828,6 +828,21 @@
                         </row>
                         <row valign="middle">
                             <entry>
+                                <codeph>shape</codeph>
+                            </entry>
+                            <entry>The general shape of the output area.</entry>
+                            <entry>
+                                <codeph>rect</codeph> | <codeph>round</codeph>
+                            </entry>
+                            <entry>
+                                <codeph>rect</codeph>
+                            </entry>
+                            <entry>
+                                <xref href="https://www.w3.org/TR/css-round-display-1/#descdef-media-shape" scope="external" format="html">CSS Round Display 1</xref>
+                            </entry>
+                        </row>
+                        <row valign="middle">
+                            <entry>
                                 <codeph>update</codeph>
                             </entry>
                             <entry>How frequently the output can update.</entry>
@@ -914,6 +929,37 @@
                 <li>
                     <codeph>&lt;resolution&gt;</codeph> is a pixel density, such as <codeph>300dpi</codeph>.</li>
             </ul>
+        </section>
+        <section id="container-properties">
+            <title>Container properties</title>
+            <table id="container-properties__table">
+                <tgroup cols="5">
+                    <thead conkeyref="ref-headers/head-properties"><row><entry/><entry/><entry/><entry/><entry/></row></thead>
+                    <tbody>
+                        <row>
+                            <entry><codeph>container-type</codeph></entry>
+                            <entry>Lets the size queries of <codeph>@container</codeph> test the element. <codeph>inline-size</codeph> answers queries about the size along the lines of text, and <codeph>size</codeph> about both sizes. The element is then sized in those directions as if it were empty. Every element answers style queries, whatever its type.</entry>
+                            <entry><codeph>normal</codeph>, <codeph>size</codeph> or <codeph>inline-size</codeph></entry>
+                            <entry><codeph>normal</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-conditional-5/#container-type" scope="external" format="html">CSS Conditional 5 §5.1</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>container-name</codeph></entry>
+                            <entry>Gives the element names that an <codeph>@container</codeph> rule can ask for.</entry>
+                            <entry><codeph>none</codeph> or one or more names</entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-conditional-5/#container-name" scope="external" format="html">CSS Conditional 5 §5.2</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>container</codeph></entry>
+                            <entry>Sets <codeph>container-name</codeph> and <codeph>container-type</codeph>. Without a type, the type is <codeph>normal</codeph>.</entry>
+                            <entry>The names, then optionally a slash and the type</entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-conditional-5/#container-shorthand" scope="external" format="html">CSS Conditional 5 §5.3</xref></entry>
+                        </row>
+                    </tbody>
+                </tgroup>
+            </table>
         </section>
         <section id="container-features">
             <title>Container size features</title>

@@ -18,6 +18,8 @@
  * or in the LICENSE file provided in the root of this repository.
  *******************************************************************************/
 
+import type { FontInstance } from "../fonts/Typeface.js";
+
 export interface FontResource {
     key: string;
     object: number;
@@ -29,11 +31,25 @@ const CMAP_BLOCK: number = 100;
 
 export abstract class PdfFont {
 
+    readonly instance: FontInstance;
+    readonly vertical: boolean;
+
+    constructor(instance: FontInstance, vertical: boolean) {
+        this.instance = instance;
+        this.vertical = vertical;
+    }
+
     abstract show(glyph: number, text: string): FontRun;
 
     abstract width(glyph: number): number;
 
     abstract write(): void;
+
+    abstract codeBytes(object: number): number | undefined;
+
+    abstract glyph(object: number, code: number): number | undefined;
+
+    abstract metrics(glyph: number): readonly [number, number, number];
 
     protected unicodeMap(entries: ReadonlyArray<readonly [number, string]>, bytes: 1 | 2): Buffer {
         // ISO 32000-2 §9.10.3: a codespace as long as the codes of the font, one byte for a simple font, and bfchar

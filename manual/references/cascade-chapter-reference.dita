@@ -6,6 +6,7 @@
     <refbody>
         <section conkeyref="ref-cascade/property-and-at-rule-reference"/>
         <section conkeyref="ref-cascade/media-features"/>
+        <section conkeyref="ref-cascade/container-properties"/>
         <section conkeyref="ref-cascade/container-features"/>
         <section conkeyref="ref-cascade/container-style-queries"/>
     </refbody>

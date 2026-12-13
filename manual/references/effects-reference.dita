@@ -33,7 +33,7 @@
                         </row>
                         <row>
                             <entry><codeph>mask</codeph></entry>
-                            <entry>Makes parts of an element transparent with one or more <codeph>mask</codeph> elements. It is the shorthand of the mask layer properties.</entry>
+                            <entry>Makes parts of an element inside an SVG drawing transparent with one or more <codeph>mask</codeph> elements. It is the shorthand of the mask layer properties.</entry>
                             <entry><codeph>none</codeph>, or a list of layers separated by commas, each with <codeph>url(#id)</codeph> of a <codeph>mask</codeph> element</entry>
                             <entry><codeph>none</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-masking-1/#the-mask" scope="external" format="html">CSS Masking 1 §7.9</xref></entry>
@@ -100,6 +100,55 @@
                             <entry><codeph>luminance</codeph> or <codeph>alpha</codeph></entry>
                             <entry><codeph>luminance</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-masking-1/#the-mask-type" scope="external" format="html">CSS Masking 1 §9.2</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>mask-border</codeph></entry>
+                            <entry>Masks a box with one image cut into nine slices. It is the shorthand of the mask border properties.</entry>
+                            <entry>The source, then the slice, width and outset separated by <codeph>/</codeph>, then the repeat and the mode</entry>
+                            <entry>See each property</entry>
+                            <entry><xref href="https://www.w3.org/TR/css-masking-1/#the-mask-border" scope="external" format="html">CSS Masking 1 §8.7</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>mask-border-source</codeph></entry>
+                            <entry>Names the image of the mask border.</entry>
+                            <entry><codeph>none</codeph> or an image</entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-masking-1/#the-mask-border-source" scope="external" format="html">CSS Masking 1 §8.1</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>mask-border-mode</codeph></entry>
+                            <entry>Chooses whether the mask border uses the alpha or the luminance of its image.</entry>
+                            <entry><codeph>alpha</codeph> or <codeph>luminance</codeph></entry>
+                            <entry><codeph>alpha</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-masking-1/#the-mask-border-mode" scope="external" format="html">CSS Masking 1 §8.2</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>mask-border-slice</codeph></entry>
+                            <entry>Sets where the image is cut into nine slices. With <codeph>fill</codeph>, the middle slice masks the middle of the box.</entry>
+                            <entry>One to four numbers or percentages, and optionally <codeph>fill</codeph></entry>
+                            <entry><codeph>0</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-masking-1/#the-mask-border-slice" scope="external" format="html">CSS Masking 1 §8.3</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>mask-border-width</codeph></entry>
+                            <entry>Sets the widths of the edges of the mask border on the box.</entry>
+                            <entry>One to four lengths, percentages, numbers or <codeph>auto</codeph></entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-masking-1/#the-mask-border-width" scope="external" format="html">CSS Masking 1 §8.4</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>mask-border-outset</codeph></entry>
+                            <entry>Extends the mask border beyond the border of the box.</entry>
+                            <entry>One to four lengths or numbers</entry>
+                            <entry><codeph>0</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-masking-1/#the-mask-border-outset" scope="external" format="html">CSS Masking 1 §8.5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>mask-border-repeat</codeph></entry>
+                            <entry>Chooses how the edge and middle slices fill their areas.</entry>
+                            <entry>One or two of <codeph>stretch</codeph>, <codeph>repeat</codeph>, <codeph>round</codeph> and <codeph>space</codeph></entry>
+                            <entry><codeph>stretch</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-masking-1/#the-mask-border-repeat" scope="external" format="html">CSS Masking 1 §8.6</xref></entry>
                         </row>
                         <row>
                             <entry><codeph>transform</codeph></entry>

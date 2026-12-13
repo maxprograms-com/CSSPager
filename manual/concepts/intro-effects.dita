@@ -57,7 +57,7 @@
                     <row>
                         <entry>Give the text of the document a shadow</entry>
                         <entry><codeph>text-shadow</codeph></entry>
-                        <entry><xref href="../tasks/mark-and-shade-text.dita#mark-and-shade-text">Mark text with emphasis and shadows</xref></entry>
+                        <entry><xref href="../tasks/mark-and-shade-text.dita#mark-and-shade-text">Mark text with lines, emphasis and shadows</xref></entry>
                     </row>
                 </tbody>
             </tgroup>

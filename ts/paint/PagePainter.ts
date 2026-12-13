@@ -162,7 +162,7 @@ const SIDE_NAMES: ReadonlyArray<string> = ["block-start", "inline-end", "block-e
 const PHYSICAL_NAMES: ReadonlyArray<string> = ["top", "right", "bottom", "left"];
 const RULE_WIDTHS: ReadonlyMap<string, number> = new Map<string, number>([["thin", 1], ["medium", 3], ["thick", 5]]);
 const HIDDEN: ReadonlySet<string> = new Set<string>(["hidden", "collapse", "force-hidden"]);
-const UNPAINTED: ReadonlyArray<string> = ["filter", "backdrop-filter", "mask-image", "mask-border-source"];
+const UNPAINTED: ReadonlyArray<string> = ["filter", "backdrop-filter", "mask-image"];
 const OUTLINE_MEDIUM: number = 3;
 const REGION_FLATNESS: number = 0.05;
 const PIECE_TOLERANCE: number = 0.001;
@@ -872,7 +872,46 @@ export class PagePainter {
         pdf.content.restore();
     }
 
-    private clipped(entry: Layer, pdf: PdfPage, draw: (target: PdfPage) => void): void {
+    private borderMasked(entry: Layer, pdf: PdfPage, draw: (target: PdfPage) => void): void {
+        // CSS Masking 1 §8.8: the box and its descendants are one group, masked by the sliced image over the mask border image area.
+        const fragment: BoxFragment = entry.fragment;
+        const style: ComputedStyle = fragment.box.style;
+        const image: BorderImage | undefined = this.borderImages.image(style, "mask-border");
+        if (image === undefined) {
+            draw(pdf);
+            return;
+        }
+        const own: readonly [number, number, number, number] = this.sizes.mapped(entry.transform, fragment.inline, fragment.block, fragment.inlineSize, fragment.blockSize);
+        const rectangle: Rectangle = { x: own[0], y: own[1], width: own[2], height: own[3] };
+        const whole: WholeGeometry | undefined = this.wholeGeometry(fragment, entry.transform);
+        const shape: Rectangle = whole?.area ?? rectangle;
+        const borders: PhysicalSides = whole?.border ?? this.edges(fragment)[0];
+        if (!this.borderImages.drawable(image, shape, borders, style, "mask-border")) {
+            draw(pdf);
+            return;
+        }
+        const area: Box = [this.reach.x, this.reach.y, this.reach.width, this.reach.height];
+        const group: PdfPage = this.document.startForm(area[2], area[3], false);
+        const base: Matrix = this.base;
+        this.base = PathGeometry.IDENTITY;
+        try {
+            draw(group);
+        } finally {
+            this.base = base;
+        }
+        const mask: PdfPage = this.document.startForm(area[2], area[3], false);
+        if (whole !== undefined) {
+            this.slab(rectangle, shape, this.borderImages.area(shape, borders, style, "mask-border"), mask);
+        }
+        this.borderImages.paint(image, shape, borders, style, mask, "mask-border");
+        pdf.content.save();
+        this.document.applyMask(pdf, mask, area, true);
+        pdf.content.paintXObject(pdf.useImage(this.document.finishForm(group, area, PathGeometry.IDENTITY)));
+        pdf.content.restore();
+    }
+
+    private clipped(entry: Layer, pdf: PdfPage, paint: (target: PdfPage) => void): void {
+        const draw: (target: PdfPage) => void = (target: PdfPage): void => this.borderMasked(entry, target, paint);
         // CSS Masking 1 §5.1: the clipping region restricts all that the box and its descendants paint, in the box's own space and before the
         // opacity of its group; a clipPath is a soft mask, put on a group of its own so that the masks inside cannot replace it.
         const fragment: BoxFragment = entry.fragment;

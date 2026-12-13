@@ -10,6 +10,7 @@
         <section conkeyref="ref-dimensions/minimum-and-maximum-sizes"/>
         <section conkeyref="ref-dimensions/aspect-ratio-and-intrinsic-sizes"/>
         <section conkeyref="ref-dimensions/scaling"/>
+        <section conkeyref="ref-dimensions/content-clipping"/>
         <section id="box-chapter-content-alignment" conkeyref="ref-dimensions/content-alignment"/>
         <section conkeyref="ref-dimensions/line-limits"/>
         <section id="box-chapter-self-alignment" conkeyref="ref-display/self-alignment-properties"/>

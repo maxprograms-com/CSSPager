@@ -20,9 +20,9 @@
 
 import type { Hash } from "node:crypto";
 import { createHash } from "node:crypto";
-import { closeSync, ftruncateSync, mkdirSync, openSync, renameSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, ftruncateSync, mkdirSync, openSync, readSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
-import { deflateSync } from "node:zlib";
+import { deflateSync, inflateSync } from "node:zlib";
 import { PdfLinearizer } from "./PdfLinearizer.js";
 import { PdfSyntax } from "./PdfSyntax.js";
 
@@ -32,11 +32,6 @@ const PENDING: number = -2;
 const OBJECT_STREAM_LIMIT: number = 100;
 const LINE_FEED: Buffer = Buffer.from("\n", "latin1");
 
-interface PendingObject {
-    object: number;
-    body: Buffer;
-}
-
 export class PdfFile {
 
     private readonly path: string;
@@ -44,7 +39,8 @@ export class PdfFile {
     private readonly linearize: boolean;
     private readonly descriptor: number;
     private readonly offsets: Array<number> = [0];
-    private readonly pending: Array<PendingObject> = [];
+    private readonly lengths: Map<number, number> = new Map<number, number>();
+    private readonly pending: Array<readonly [number, Buffer]> = [];
     private readonly members: Map<number, readonly [number, number]> = new Map<number, readonly [number, number]>();
     private readonly syntax: PdfSyntax = new PdfSyntax();
     private hash: Hash = createHash("md5");
@@ -60,13 +56,14 @@ export class PdfFile {
         this.linearize = linearize;
         // A PDF from an earlier run may be at the path, and a run that stops has nothing to replace it with.
         this.unfinished = path + "." + process.pid + ".tmp";
-        this.descriptor = openSync(this.unfinished, "w");
+        this.descriptor = openSync(this.unfinished, "w+");
         this.write(HEADER);
     }
 
     restart(): void {
         ftruncateSync(this.descriptor, 0);
         this.offsets.length = 1;
+        this.lengths.clear();
         this.pending.length = 0;
         this.members.clear();
         this.position = 0;
@@ -86,7 +83,7 @@ export class PdfFile {
             throw new Error("PDF object " + object + " is written twice");
         }
         this.offsets[object] = PENDING;
-        this.pending.push({ object, body: typeof body === "string" ? Buffer.from(body, "latin1") : Buffer.from(body) });
+        this.pending.push([object, typeof body === "string" ? Buffer.from(body, "latin1") : Buffer.from(body)]);
         if (this.pending.length === OBJECT_STREAM_LIMIT) {
             this.flush();
         }
@@ -110,6 +107,41 @@ export class PdfFile {
         const object: number = this.reserve();
         this.setStream(object, entries, data, compress);
         return object;
+    }
+
+    read(object: number): Buffer {
+        // What is written of an object: its body, with the stream when it has one.
+        const member: readonly [number, number] | undefined = this.members.get(object);
+        if (member !== undefined) {
+            return this.member(member[0], member[1]);
+        }
+        const length: number | undefined = this.lengths.get(object);
+        if (length === undefined) {
+            const waiting: readonly [number, Buffer] | undefined = this.pending.find((item: readonly [number, Buffer]): boolean => item[0] === object);
+            if (waiting === undefined) {
+                throw new Error("PDF object " + object + " is read before it is written");
+            }
+            return waiting[1];
+        }
+        const body: Buffer = Buffer.alloc(length);
+        const start: number = this.offsets[object] + Buffer.byteLength(object + " 0 obj\n", "latin1");
+        let read: number = 0;
+        while (read < length) {
+            read += readSync(this.descriptor, body, read, length - read, start + read);
+        }
+        return body;
+    }
+
+    private member(container: number, position: number): Buffer {
+        const stream: Buffer = this.read(container);
+        const start: number = stream.indexOf("stream\n") + "stream\n".length;
+        const dictionary: string = stream.toString("latin1", 0, start);
+        const length: number = Number((/\/Length (\d+)/.exec(dictionary) as RegExpExecArray)[1]);
+        const first: number = Number((/\/First (\d+)/.exec(dictionary) as RegExpExecArray)[1]);
+        const data: Buffer = inflateSync(stream.subarray(start, start + length));
+        const index: Array<number> = data.toString("latin1", 0, first).trim().split(/\s+/).map(Number);
+        const next: number = 2 * position + 3;
+        return data.subarray(first + index[2 * position + 1], next < index.length ? first + index[next] - 1 : data.length - 1);
     }
 
     finish(catalog: number): void {
@@ -171,6 +203,7 @@ export class PdfFile {
             throw new Error("PDF object " + object + " is written twice");
         }
         this.offsets[object] = this.position;
+        this.lengths.set(object, body.length);
         this.write(Buffer.from(object + " 0 obj\n", "latin1"));
         this.write(body);
         this.write(Buffer.from("\nendobj\n", "latin1"));
@@ -186,11 +219,11 @@ export class PdfFile {
         let index: string = "";
         let offset: number = 0;
         for (let position: number = 0; position < this.pending.length; position++) {
-            const item: PendingObject = this.pending[position];
-            index += item.object + " " + offset + "\n";
-            pieces.push(item.body, LINE_FEED);
-            offset += item.body.length + 1;
-            this.members.set(item.object, [container, position]);
+            const [object, body]: readonly [number, Buffer] = this.pending[position];
+            index += object + " " + offset + "\n";
+            pieces.push(body, LINE_FEED);
+            offset += body.length + 1;
+            this.members.set(object, [container, position]);
         }
         const header: Buffer = Buffer.from(index, "latin1");
         const count: number = this.pending.length;

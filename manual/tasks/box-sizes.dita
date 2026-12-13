@@ -86,6 +86,65 @@
                     <p>This illustration fills the line, but is never wider than 40em.</p>
                 </info>
             </step>
+            <step id="cut-what-runs-out">
+                <cmd>Cut the content that runs out of a box</cmd>
+                <info>
+                    <p>A box with a height or a width of its own can be too small for its content. The content then runs out of the box, and what follows the box is placed as if the content had ended at its edge. This is the effect of <codeph>overflow: visible</codeph>, the initial value. With <codeph>overflow: hidden</codeph> the content is cut at the inner edge of the border:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">note {
+    height: 30pt;
+    border: 1pt solid #336699;
+    padding: 6pt;
+    overflow: hidden;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The values <codeph>scroll</codeph> and <codeph>auto</codeph> cut in the same place, because paper has nothing to scroll. The value <codeph>clip</codeph> also cuts there, and lets you move the cut with <codeph>overflow-clip-margin</codeph>. The keyword <codeph>content-box</codeph> cuts at the edge of the content, so that the padding stays empty:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">tip {
+    height: 30pt;
+    border: 1pt solid #336699;
+    padding: 6pt;
+    overflow: clip;
+    overflow-clip-margin: content-box;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>A length lets the content show that far outside the inner edge of the border:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">warning {
+    height: 30pt;
+    border: 1pt solid #336699;
+    padding: 6pt;
+    overflow: clip;
+    overflow-clip-margin: 10pt;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>You can write a keyword and a length together, such as <codeph>content-box 4pt</codeph>. The keywords are <codeph>content-box</codeph>, <codeph>padding-box</codeph>, which is used when you write none, and <codeph>border-box</codeph>. <codeph>overflow-clip-margin</codeph> has an effect only where the value of <codeph>overflow</codeph> is <codeph>clip</codeph>, or on an image.</p>
+                    <p>To cut in one direction only, use <codeph>overflow-x</codeph> for the left and right sides or <codeph>overflow-y</codeph> for the top and the bottom. This line does not wrap, and it is cut at the side of the box:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">card {
+    width: 150pt;
+    border: 1pt solid #336699;
+    padding: 6pt;
+    white-space: nowrap;
+    overflow-x: clip;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>overflow</codeph> takes one value for both directions, or a value for <codeph>overflow-x</codeph> and then one for <codeph>overflow-y</codeph>. When one direction is <codeph>hidden</codeph>, <codeph>scroll</codeph> or <codeph>auto</codeph>, the other cannot stay <codeph>visible</codeph> or <codeph>clip</codeph>: <codeph>visible</codeph> counts as <codeph>auto</codeph> and <codeph>clip</codeph> as <codeph>hidden</codeph>.</p>
+                    <p>The properties <codeph>overflow-inline</codeph> and <codeph>overflow-block</codeph> name the two directions by the way the text runs. <codeph>overflow-clip-margin</codeph> also has properties for one side or one direction, listed in the reference of this chapter. The cut follows the rounded corners of the box.</p>
+                </info>
+            </step>
             <step id="align-the-content">
                 <cmd>Place the content in a box that is taller than its content</cmd>
                 <info>
@@ -213,7 +272,47 @@ teaser {
             <step id="size-with-containment">
                 <cmd>Give a size to a box that ignores its content</cmd>
                 <info>
-                    <p>A box with <codeph>contain: size</codeph> is sized as if it were empty. Use <codeph>contain-intrinsic-width</codeph>, <codeph>contain-intrinsic-height</codeph>, <codeph>contain-intrinsic-inline-size</codeph>, <codeph>contain-intrinsic-block-size</codeph>, or <codeph>contain-intrinsic-size</codeph> for both, to give it the size that it should have instead. They take a length, or <codeph>none</codeph>, which is the initial value.</p>
+                    <p>The <codeph>contain</codeph> property cuts an element off from the rest of the document. A box with <codeph>contain: size</codeph> is sized as if it were empty, so this panel is only as high as its padding and border, and its text runs out of it:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">panel {
+    width: 260pt;
+    border: 1pt solid #336699;
+    padding: 6pt;
+    contain: size;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>With <codeph>paint</codeph> the content is cut at the inner edge of the border, as with <codeph>overflow: clip</codeph>:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">stamp {
+    width: 110pt;
+    border: 1pt solid #336699;
+    padding: 6pt;
+    white-space: nowrap;
+    contain: paint;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>With <codeph>layout</codeph> the margins and floats of the content stay inside the box. Here the margin of the first paragraph does not move the gray box down:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">section {
+    width: 320pt;
+    background-color: #dddddd;
+    contain: layout;
+}
+
+p {
+    margin: 18pt 6pt;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>A box with size containment can still have a size of its own. Use<codeph>contain-intrinsic-width</codeph>, <codeph>contain-intrinsic-height</codeph>, <codeph>contain-intrinsic-inline-size</codeph>, <codeph>contain-intrinsic-block-size</codeph>, or <codeph>contain-intrinsic-size</codeph> for both, to give it the size that it should have instead. They take a length, or <codeph>none</codeph>, which is the initial value.</p>
                     <!-- TODO: frame-sizing and min-intrinsic-sizing are read and have no effect in the PDF -->
                 </info>
             </step>

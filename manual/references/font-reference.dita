@@ -108,6 +108,55 @@
                             <entry><codeph>normal</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-inline-3/#propdef-line-height" scope="external" format="html">CSS Inline Layout 3 §5.1</xref></entry>
                         </row>
+                        <row>
+                            <entry><codeph>line-fit-edge</codeph></entry>
+                            <entry>Says what the height of a line holds for an inline box. With <codeph>leading</codeph> it is the line height. With another value it is the edges of the text that the value names, together with the margin, border and padding of the box. It is inherited.</entry>
+                            <entry><codeph>leading</codeph>, or the edges that <codeph>text-box-edge</codeph> accepts</entry>
+                            <entry><codeph>leading</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-inline-3/#propdef-line-fit-edge" scope="external" format="html">CSS Inline Layout 3 §5.2</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>inline-sizing</codeph></entry>
+                            <entry>Sets the height of the background and border of an inline box. With <codeph>stretch</codeph> the box is as tall as its line. It is inherited.</entry>
+                            <entry><codeph>normal</codeph> or <codeph>stretch</codeph></entry>
+                            <entry><codeph>normal</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-inline-3/#propdef-inline-sizing" scope="external" format="html">CSS Inline Layout 3 §6.4</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-box</codeph></entry>
+                            <entry>Sets <codeph>text-box-trim</codeph> and <codeph>text-box-edge</codeph>. With edges and no trim value, both sides are trimmed.</entry>
+                            <entry><codeph>normal</codeph>, or a value of <codeph>text-box-trim</codeph>, a value of <codeph>text-box-edge</codeph>, or both</entry>
+                            <entry><codeph>normal</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-inline-3/#propdef-text-box" scope="external" format="html">CSS Inline Layout 3 §6.1</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-box-trim</codeph></entry>
+                            <entry>Removes the room over the first line of a block, under its last line, or both. On an inline box it trims the box itself.</entry>
+                            <entry><codeph>none</codeph>, <codeph>trim-start</codeph>, <codeph>trim-end</codeph> or <codeph>trim-both</codeph></entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-inline-3/#propdef-text-box-trim" scope="external" format="html">CSS Inline Layout 3 §6.2</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-box-edge</codeph></entry>
+                            <entry>Chooses where the trimmed edges are. The first word is for the top of the text and the second for the bottom. It is inherited.</entry>
+                            <entry><codeph>auto</codeph>, or a top edge (<codeph>text</codeph>, <codeph>cap</codeph>, <codeph>ex</codeph>, <codeph>ideographic</codeph> or <codeph>ideographic-ink</codeph>) followed by an optional bottom edge (<codeph>text</codeph>, <codeph>alphabetic</codeph>, <codeph>ideographic</codeph> or <codeph>ideographic-ink</codeph>)</entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-inline-3/#propdef-text-box-edge" scope="external" format="html">CSS Inline Layout 3 §6.3</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>alignment-baseline</codeph></entry>
+                            <entry>Chooses the line by which an inline element is aligned with its parent. <codeph>baseline</codeph> is the baseline that the parent uses.</entry>
+                            <entry><codeph>baseline</codeph>, <codeph>text-bottom</codeph>, <codeph>alphabetic</codeph>, <codeph>ideographic</codeph>, <codeph>middle</codeph>, <codeph>central</codeph>, <codeph>mathematical</codeph> or <codeph>text-top</codeph></entry>
+                            <entry><codeph>baseline</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-inline-3/#propdef-alignment-baseline" scope="external" format="html">CSS Inline Layout 3 §4.2.2</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>baseline-source</codeph></entry>
+                            <entry>Chooses the line of an inline box with several lines that gives the box its baseline. <codeph>auto</codeph> takes the last line of an inline block.</entry>
+                            <entry><codeph>auto</codeph>, <codeph>first</codeph> or <codeph>last</codeph></entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-inline-3/#propdef-baseline-source" scope="external" format="html">CSS Inline Layout 3 §4.2.1</xref></entry>
+                        </row>
                     </tbody>
                 </tgroup>
             </table>
@@ -225,8 +274,8 @@
                         </row>
                         <row>
                             <entry><codeph>word-break</codeph></entry>
-                            <entry>Chooses where a line can break inside words. CSSPager does not detect phrases, so <codeph>auto-phrase</codeph> breaks as <codeph>normal</codeph> does.</entry>
-                            <entry><codeph>normal</codeph>, <codeph>break-all</codeph>, <codeph>keep-all</codeph>, <codeph>manual</codeph>, <codeph>auto-phrase</codeph> or <codeph>break-word</codeph></entry>
+                            <entry>Chooses where a line can break inside words.</entry>
+                            <entry><codeph>normal</codeph>, <codeph>break-all</codeph>, <codeph>keep-all</codeph>, <codeph>manual</codeph> or <codeph>break-word</codeph></entry>
                             <entry><codeph>normal</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-text-4/#propdef-word-break" scope="external" format="html">CSS Text 4 §6.1</xref></entry>
                         </row>
@@ -290,6 +339,41 @@
                             <entry><xref href="https://www.w3.org/TR/css-color-4/#the-color-property" scope="external" format="html">CSS Color 4 §3.2</xref></entry>
                         </row>
                         <row>
+                            <entry><codeph>fill-color</codeph></entry>
+                            <entry>Sets the color that fills the letters. It is inherited.</entry>
+                            <entry>A color</entry>
+                            <entry><codeph>currentcolor</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#fill-color" scope="external" format="html">CSS Fill and Stroke 3 §3.3.1</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>stroke-color</codeph></entry>
+                            <entry>Draws a line along the outline of each letter. Several colors, separated by commas, give several lines, each with its own width. It is inherited.</entry>
+                            <entry>One or more colors</entry>
+                            <entry><codeph>transparent</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#stroke-color" scope="external" format="html">CSS Fill and Stroke 3 §4.4.1</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>stroke-align</codeph></entry>
+                            <entry>Places the line of a letter on its outline, inside it or outside it. It is inherited.</entry>
+                            <entry><codeph>center</codeph>, <codeph>inset</codeph> or <codeph>outset</codeph></entry>
+                            <entry><codeph>center</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#stroke-align" scope="external" format="html">CSS Fill and Stroke 3 §4.2.2</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>stroke-dash-corner</codeph></entry>
+                            <entry>Adds a dash of this length at every corner of a dashed line. It is inherited.</entry>
+                            <entry><codeph>none</codeph> or a length</entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#propdef-stroke-dash-corner" scope="external" format="html">CSS Fill and Stroke 3 §4.3.3</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>stroke-dash-justify</codeph></entry>
+                            <entry>Changes the lengths of a dash pattern so that it fits a whole number of times. It is inherited.</entry>
+                            <entry><codeph>none</codeph>, or <codeph>stretch</codeph> or <codeph>compress</codeph> and one or both of <codeph>dashes</codeph> and <codeph>gaps</codeph></entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#propdef-stroke-dash-justify" scope="external" format="html">CSS Fill and Stroke 3 §4.3.3</xref></entry>
+                        </row>
+                        <row>
                             <entry><codeph>text-align</codeph></entry>
                             <entry>Aligns the lines of a block. <codeph>justify</codeph> stretches every line but the last, and <codeph>justify-all</codeph> stretches the last one too. <codeph>start</codeph> and <codeph>end</codeph> follow the direction of the text.</entry>
                             <entry><codeph>start</codeph>, <codeph>end</codeph>, <codeph>left</codeph>, <codeph>right</codeph>, <codeph>center</codeph>, <codeph>justify</codeph>, <codeph>justify-all</codeph> or <codeph>match-parent</codeph></entry>
@@ -309,6 +393,139 @@
                             <entry>A line: <codeph>none</codeph> or one or more of <codeph>underline</codeph>, <codeph>overline</codeph> and <codeph>line-through</codeph>; a style: <codeph>solid</codeph>, <codeph>double</codeph>, <codeph>dotted</codeph>, <codeph>dashed</codeph> or <codeph>wavy</codeph>; a color; a thickness</entry>
                             <entry><codeph>none</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-text-decor-4/#text-decoration-property" scope="external" format="html">CSS Text Decoration 4 §2.6</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-line</codeph></entry>
+                            <entry>Chooses the lines that are drawn on the text of the element and of its children.</entry>
+                            <entry><codeph>none</codeph>, or one or more of <codeph>underline</codeph>, <codeph>overline</codeph> and <codeph>line-through</codeph></entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-text-decor-4/#text-decoration-line-property" scope="external" format="html">CSS Text Decoration 4 §2.1</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-style</codeph></entry>
+                            <entry>Sets the style of the lines.</entry>
+                            <entry><codeph>solid</codeph>, <codeph>double</codeph>, <codeph>dotted</codeph>, <codeph>dashed</codeph> or <codeph>wavy</codeph></entry>
+                            <entry><codeph>solid</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-text-decor-4/#text-decoration-style-property" scope="external" format="html">CSS Text Decoration 4 §2.2</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-color</codeph></entry>
+                            <entry>Sets the color of the lines.</entry>
+                            <entry>A color</entry>
+                            <entry><codeph>currentcolor</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-text-decor-4/#text-decoration-color-property" scope="external" format="html">CSS Text Decoration 4 §2.3</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-thickness</codeph></entry>
+                            <entry>Sets the thickness of the lines. With <codeph>auto</codeph> and <codeph>from-font</codeph> the font gives it. A percentage is of the font size.</entry>
+                            <entry><codeph>auto</codeph>, <codeph>from-font</codeph>, a length or a percentage</entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-text-decor-4/#text-decoration-width-property" scope="external" format="html">CSS Text Decoration 4 §2.4</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-fill-color</codeph></entry>
+                            <entry>Sets the color that fills the lines. With <codeph>match-text</codeph> the lines have the <codeph>text-decoration-color</codeph>, or the fill color of the text when that is not set.</entry>
+                            <entry><codeph>match-text</codeph> or a color</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-stroke-color</codeph></entry>
+                            <entry>Draws an outline around the lines. With <codeph>match-text</codeph> the outline has the <codeph>stroke-color</codeph> of the text.</entry>
+                            <entry><codeph>match-text</codeph> or one or more colors</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-stroke-width</codeph></entry>
+                            <entry>Sets the thickness of the outline around the lines. With <codeph>match-text</codeph> it is the <codeph>stroke-width</codeph> of the text.</entry>
+                            <entry><codeph>match-text</codeph>, or one or more lengths or percentages</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-fill-opacity</codeph></entry>
+                            <entry>Sets the opacity of the color that fills the lines. With <codeph>match-text</codeph> it is the <codeph>fill-opacity</codeph> of the text.</entry>
+                            <entry><codeph>match-text</codeph>, or a number or percentage</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-stroke-align</codeph></entry>
+                            <entry>Places the outline of the lines on their edge, inside it or outside it. With <codeph>match-text</codeph> it is the <codeph>stroke-align</codeph> of the text.</entry>
+                            <entry><codeph>match-text</codeph>, <codeph>center</codeph>, <codeph>inset</codeph> or <codeph>outset</codeph></entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-stroke-dash-corner</codeph></entry>
+                            <entry>Adds a dash of this length at every corner of a dashed outline. With <codeph>match-text</codeph> it is the <codeph>stroke-dash-corner</codeph> of the text.</entry>
+                            <entry><codeph>match-text</codeph>, <codeph>none</codeph> or a length</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-stroke-dash-justify</codeph></entry>
+                            <entry>Changes the lengths of the dash pattern of the outline so that it fits a whole number of times. With <codeph>match-text</codeph> it is the <codeph>stroke-dash-justify</codeph> of the text.</entry>
+                            <entry><codeph>match-text</codeph>, or the values of <codeph>stroke-dash-justify</codeph></entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-stroke-dasharray</codeph></entry>
+                            <entry>Breaks the outline of the lines into dashes. With <codeph>match-text</codeph> it is the <codeph>stroke-dasharray</codeph> of the text.</entry>
+                            <entry><codeph>match-text</codeph>, <codeph>none</codeph>, or lengths or percentages of dashes and gaps</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-stroke-opacity</codeph></entry>
+                            <entry>Sets the opacity of the outline of the lines. With <codeph>match-text</codeph> it is the <codeph>stroke-opacity</codeph> of the text.</entry>
+                            <entry><codeph>match-text</codeph>, or a number or percentage</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-fill</codeph></entry>
+                            <entry>A shorthand that sets the paint of the lines.</entry>
+                            <entry><codeph>match-text</codeph> or a color</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-stroke</codeph></entry>
+                            <entry>A shorthand that sets the paint of the outline around the lines.</entry>
+                            <entry><codeph>match-text</codeph> or one or more colors</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-stroke-dashoffset</codeph></entry>
+                            <entry>Moves the start of the dash pattern along the outline. With <codeph>match-text</codeph> it is the <codeph>stroke-dashoffset</codeph> of the text.</entry>
+                            <entry><codeph>match-text</codeph>, or a length or percentage</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-stroke-linecap</codeph></entry>
+                            <entry>Shapes the ends of the dashes of the outline. With <codeph>match-text</codeph> it is the <codeph>stroke-linecap</codeph> of the text.</entry>
+                            <entry><codeph>match-text</codeph>, <codeph>butt</codeph>, <codeph>round</codeph> or <codeph>square</codeph></entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-stroke-linejoin</codeph></entry>
+                            <entry>Shapes the corners of the outline. With <codeph>match-text</codeph> it is the <codeph>stroke-linejoin</codeph> of the text.</entry>
+                            <entry><codeph>match-text</codeph>, or the values of <codeph>stroke-linejoin</codeph></entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-stroke-miterlimit</codeph></entry>
+                            <entry>Limits how far a sharp corner reaches before it is cut off. With <codeph>match-text</codeph> it is the <codeph>stroke-miterlimit</codeph> of the text.</entry>
+                            <entry><codeph>match-text</codeph>, or a number of 1 or more</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
                         </row>
                         <row>
                             <entry><codeph>white-space</codeph></entry>

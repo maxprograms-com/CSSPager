@@ -156,18 +156,6 @@
                             </entry>
                             <entry>CSSPager extension</entry>
                         </row>
-                        <row valign="middle">
-                            <entry>
-                                <codeph>link-parameters</codeph>
-                            </entry>
-                            <entry>Supplies parameters for links to external resources.</entry>
-                            <entry>
-                                <codeph>none</codeph> or a comma-separated list of <codeph>param()</codeph> values</entry>
-                            <entry />
-                            <entry>
-                                <xref href="https://www.w3.org/TR/css-link-params-1/#propdef-link-parameters" scope="external" format="html">CSS Link Parameters 1 §2.1</xref>
-                            </entry>
-                        </row>
                         <row id="row-leader" valign="middle">
                             <entry>
                                 <codeph>leader()</codeph>
@@ -298,8 +286,6 @@
                 <li>A positive <codeph>&lt;integer&gt;</codeph> for <codeph>bookmark-level</codeph> is a whole number of at least 1. The top level is 1.</li>
                 <li>A <codeph>&lt;string&gt;</codeph> is text between quotes. <codeph>url()</codeph> and <codeph>src()</codeph> provide URL values.</li>
                 <li>A <codeph>&lt;custom-ident&gt;</codeph> is an author-chosen identifier, not a CSS-wide keyword or <codeph>none</codeph>.</li>
-                <li>
-                    <codeph>param()</codeph> takes a dashed parameter name beginning with <codeph>--</codeph> and an optional <codeph>&lt;declaration-value&gt;</codeph>. If omitted, the parameter value is empty. A <codeph>&lt;declaration-value&gt;</codeph> is the sequence of <xref href="../glossaries/CSS.dita">CSS</xref> component values after a declaration’s colon, excluding top-level semicolons and unmatched closing braces. See <xref href="https://www.w3.org/TR/css-link-params-1/#funcdef-param" scope="external" format="html">CSS Link Parameters 1</xref> and <xref href="https://www.w3.org/TR/css-syntax-3/#typedef-declaration-value" scope="external" format="html">CSS Syntax 3</xref>.</li>
             </ul>
             <p>For examples of destinations, named strings, and generated content, see <xref keyref="ch-links">Links</xref> and <xref keyref="ch-named-strings">Named strings</xref>.</p>
         </section>

@@ -62,15 +62,18 @@ export class HeifImage implements ImageFormat {
     }
 
     draw(request: ImageRequest): ImageResource | undefined {
-        throw this.images.missing(request.href, this.decoding(request.href, request.data));
+        this.images.unsupported(request.href, this.decoding(request.href, request.data));
+        return this.images.placeholder(request.href);
     }
 
     samples(href: string, data: Buffer): readonly [ImageSamples, ColorSpaceResource] | undefined {
-        throw this.images.missing(href, this.decoding(href, data));
+        this.images.unsupported(href, this.decoding(href, data));
+        return this.images.placeholderSamples(href);
     }
 
     alpha(href: string, data: Buffer): ImageAlpha | undefined {
-        throw this.images.missing(href, this.decoding(href, data));
+        this.images.unsupported(href, this.decoding(href, data));
+        return this.images.placeholderAlpha(href);
     }
 
     private decoding(href: string, data: Buffer): string {

@@ -45,14 +45,13 @@ chapter {
                     <p>CSSPager reads <xref href="../glossaries/OpenType.dita">OpenType</xref> and TrueType fonts, font collections, and WOFF and WOFF 2.0 files. A <codeph>url()</codeph> value can end with a fragment that names the face to use from a collection, such as <codeph>url("fonts.ttc#Example-Bold")</codeph>. The fragment is the PostScript name of the face.</p>
                     <div outputclass="role-h3" id="format-and-tech">Hints: format() and tech()</div>
                     <p>A <codeph>url()</codeph> source can have two hints. They let CSSPager skip a source without loading it. Write <codeph>format()</codeph> first and then <codeph>tech()</codeph>.</p>
-                    <p><codeph>format()</codeph> names the format of the file. CSSPager supports <codeph>collection</codeph>, <codeph>opentype</codeph>, <codeph>truetype</codeph>, <codeph>woff</codeph> and <codeph>woff2</codeph>. It skips the sources with another format, such as <codeph>embedded-opentype</codeph> and <codeph>svg</codeph>. The strings <codeph>"woff2"</codeph>, <codeph>"woff"</codeph>, <codeph>"truetype"</codeph>, <codeph>"opentype"</codeph> and <codeph>"collection"</codeph> are accepted as well. The strings that end in <codeph>-variations</codeph>, such as <codeph>"woff2-variations"</codeph>, mean the format plus <codeph>tech(variations)</codeph>.</p>
-                    <p><codeph>tech()</codeph> lists the technologies that the font needs, separated by commas. CSSPager skips the source when it does not support one of them. It supports these:</p>
+                    <p><codeph>format()</codeph> names the format of the file. CSSPager supports <codeph>collection</codeph>, <codeph>opentype</codeph>, <codeph>truetype</codeph>, <codeph>woff</codeph> and <codeph>woff2</codeph>. The strings <codeph>"woff2"</codeph>, <codeph>"woff"</codeph>, <codeph>"truetype"</codeph>, <codeph>"opentype"</codeph> and <codeph>"collection"</codeph> are accepted as well. The strings that end in <codeph>-variations</codeph>, such as <codeph>"woff2-variations"</codeph>, mean the format plus <codeph>tech(variations)</codeph>.</p>
+                    <p><codeph>tech()</codeph> lists the technologies that the font needs, separated by commas. CSSPager uses the source when it supports all of them. It supports these:</p>
                     <ul>
                         <li><codeph>features-opentype</codeph> and <codeph>features-aat</codeph>: layout features of OpenType and of Apple Advanced Typography.</li>
                         <li><codeph>variations</codeph> and <codeph>avar2</codeph>: <xref href="../glossaries/VariableFont.dita">variable fonts</xref> and their axis remapping.</li>
                         <li><codeph>palettes</codeph>, <codeph>color-COLRv0</codeph>, <codeph>color-COLRv1</codeph>, <codeph>color-SVG</codeph>, <codeph>color-sbix</codeph> and <codeph>color-CBDT</codeph>: color fonts.</li>
                     </ul>
-                    <p>The technologies <codeph>features-graphite</codeph> and <codeph>incremental</codeph> are not supported, so CSSPager skips the sources that need them.</p>
                 </info>
             </step>
             <step id="describe-the-face">

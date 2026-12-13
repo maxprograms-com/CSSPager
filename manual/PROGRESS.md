@@ -10,7 +10,7 @@ An item is documented when a table row in a DITA topic of the manual ([CSSPager.
 
 Features that do not apply to PDF output (those that need time, interaction, scrolling or speech) are not listed.
 
-The inventory has 113 selectors, 649 properties, 37 at-rules, and 94 descriptors.
+The inventory has 113 selectors, 648 properties, 37 at-rules, and 94 descriptors.
 
 The inventory follows the code. When a selector, property, at-rule, or descriptor is added to or removed from the code, its line is added to or removed from this file.
 
@@ -162,7 +162,7 @@ The inventory follows the code. When a selector, property, at-rule, or descripto
 - [x] @media / resolution
 - [x] @media / scan
 - [x] @media / scripting
-- [ ] @media / shape
+- [x] @media / shape
 - [x] @media / update
 - [x] @media / vertical-viewport-segments
 - [x] @media / video-color-gamut
@@ -489,7 +489,7 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 ### CSS Round Display 1 (css-round-display-1)
 
 - [ ] border-boundary
-- [~] shape-inside
+- [x] shape-inside
 
 ### CSS Box Sizing 3 (css-sizing-3)
 
@@ -515,9 +515,9 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] contain-intrinsic-inline-size
 - [x] contain-intrinsic-size
 - [x] contain-intrinsic-width
-- [~] frame-sizing
+- [ ] frame-sizing
 - [x] max-size
-- [~] min-intrinsic-sizing
+- [ ] min-intrinsic-sizing
 - [x] min-size
 - [x] size
 
@@ -528,7 +528,7 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] margin-left
 - [x] margin-right
 - [x] margin-top
-- [~] margin-trim
+- [ ] margin-trim
 - [x] padding
 - [x] padding-bottom
 - [x] padding-left
@@ -571,7 +571,7 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] inset-inline-end
 - [x] inset-inline-start
 - [x] left
-- [~] position
+- [x] position
 - [x] right
 - [x] top
 
@@ -581,18 +581,18 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 
 ### CSS 2 (CSS2)
 
-- [ ] page-break-after
-- [ ] page-break-before
-- [ ] page-break-inside
+- [x] page-break-after
+- [x] page-break-before
+- [x] page-break-inside
 - [x] z-index
 
 ### CSS Display 4 (css-display-4)
 
-- [~] display
-- [~] order
-- [~] reading-flow
-- [~] reading-order
-- [~] visibility
+- [x] display
+- [ ] order
+- [ ] reading-flow
+- [ ] reading-order
+- [x] visibility
 
 ### CSS Fonts 4 (css-fonts-4)
 
@@ -628,20 +628,20 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 
 ### CSS Inline Layout 3 (css-inline-3)
 
-- [ ] alignment-baseline
-- [~] baseline-shift
-- [ ] baseline-source
-- [~] dominant-baseline
+- [x] alignment-baseline
+- [x] baseline-shift
+- [x] baseline-source
+- [x] dominant-baseline
 - [x] initial-letter
 - [x] initial-letter-align
 - [x] initial-letter-wrap
-- [ ] inline-sizing
-- [ ] line-fit-edge
+- [x] inline-sizing
+- [x] line-fit-edge
 - [x] line-height
-- [ ] text-box
-- [ ] text-box-edge
-- [ ] text-box-trim
-- [~] vertical-align
+- [x] text-box
+- [x] text-box-edge
+- [x] text-box-trim
+- [x] vertical-align
 
 ### CSS Text 4 (css-text-4)
 
@@ -683,16 +683,16 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 ### CSS Text Decoration 4 (css-text-decor-4)
 
 - [x] text-decoration
-- [ ] text-decoration-color
-- [ ] text-decoration-line
+- [x] text-decoration-color
+- [x] text-decoration-line
 - [ ] text-decoration-skip
 - [ ] text-decoration-skip-box
 - [ ] text-decoration-skip-ink
 - [ ] text-decoration-skip-inset
 - [ ] text-decoration-skip-self
 - [ ] text-decoration-skip-spaces
-- [ ] text-decoration-style
-- [ ] text-decoration-thickness
+- [x] text-decoration-style
+- [x] text-decoration-thickness
 - [x] text-emphasis
 - [x] text-emphasis-color
 - [x] text-emphasis-position
@@ -768,7 +768,7 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 
 ### CSS Linked Parameters 1 (css-link-params-1)
 
-- [~] link-parameters
+- [ ] link-parameters
 
 ### CSS Cascade 5 (css-cascade-5)
 
@@ -776,14 +776,14 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 
 ### CSS Containment 2 (css-contain-2)
 
-- [ ] contain
+- [x] contain
 - [ ] content-visibility
 
 ### CSS Conditional Rules 5 (css-conditional-5)
 
-- [ ] container
-- [ ] container-name
-- [ ] container-type
+- [x] container
+- [x] container-name
+- [x] container-type
 
 ### CSS Color 4 (css-color-4)
 
@@ -812,23 +812,19 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] image-resolution
 - [x] object-fit
 
-### CSS Image Animation 1 (css-image-animation-1)
-
-- [x] image-animation
-
 ### CSS Masking 1 (css-masking-1)
 
 - [ ] clip
 - [x] clip-path
 - [x] clip-rule
-- [~] mask
-- [ ] mask-border
-- [ ] mask-border-mode
-- [ ] mask-border-outset
-- [ ] mask-border-repeat
-- [ ] mask-border-slice
-- [ ] mask-border-source
-- [ ] mask-border-width
+- [x] mask
+- [x] mask-border
+- [x] mask-border-mode
+- [x] mask-border-outset
+- [x] mask-border-repeat
+- [x] mask-border-slice
+- [x] mask-border-source
+- [x] mask-border-width
 - [x] mask-clip
 - [x] mask-composite
 - [x] mask-image
@@ -849,9 +845,9 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 
 ### Fill and Stroke 3 (fill-stroke-3)
 
-- [~] fill
+- [x] fill
 - [ ] fill-break
-- [ ] fill-color
+- [x] fill-color
 - [ ] fill-image
 - [x] fill-opacity
 - [ ] fill-origin
@@ -859,12 +855,12 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [ ] fill-repeat
 - [x] fill-rule
 - [ ] fill-size
-- [~] stroke
-- [ ] stroke-align
+- [x] stroke
+- [x] stroke-align
 - [ ] stroke-break
-- [ ] stroke-color
-- [ ] stroke-dash-corner
-- [ ] stroke-dash-justify
+- [x] stroke-color
+- [x] stroke-dash-corner
+- [x] stroke-dash-justify
 - [x] stroke-dasharray
 - [x] stroke-dashoffset
 - [ ] stroke-image
@@ -877,62 +873,62 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [ ] stroke-repeat
 - [ ] stroke-size
 - [x] stroke-width
-- [ ] text-decoration-fill
+- [x] text-decoration-fill
 - [ ] text-decoration-fill-break
-- [ ] text-decoration-fill-color
+- [x] text-decoration-fill-color
 - [ ] text-decoration-fill-image
-- [ ] text-decoration-fill-opacity
+- [x] text-decoration-fill-opacity
 - [ ] text-decoration-fill-origin
 - [ ] text-decoration-fill-position
 - [ ] text-decoration-fill-repeat
 - [ ] text-decoration-fill-rule
 - [ ] text-decoration-fill-size
-- [ ] text-decoration-stroke
-- [ ] text-decoration-stroke-align
+- [x] text-decoration-stroke
+- [x] text-decoration-stroke-align
 - [ ] text-decoration-stroke-break
-- [ ] text-decoration-stroke-color
-- [ ] text-decoration-stroke-dash-corner
-- [ ] text-decoration-stroke-dash-justify
-- [ ] text-decoration-stroke-dasharray
-- [ ] text-decoration-stroke-dashoffset
+- [x] text-decoration-stroke-color
+- [x] text-decoration-stroke-dash-corner
+- [x] text-decoration-stroke-dash-justify
+- [x] text-decoration-stroke-dasharray
+- [x] text-decoration-stroke-dashoffset
 - [ ] text-decoration-stroke-image
-- [ ] text-decoration-stroke-linecap
-- [ ] text-decoration-stroke-linejoin
-- [ ] text-decoration-stroke-miterlimit
-- [ ] text-decoration-stroke-opacity
+- [x] text-decoration-stroke-linecap
+- [x] text-decoration-stroke-linejoin
+- [x] text-decoration-stroke-miterlimit
+- [x] text-decoration-stroke-opacity
 - [ ] text-decoration-stroke-origin
 - [ ] text-decoration-stroke-position
 - [ ] text-decoration-stroke-repeat
 - [ ] text-decoration-stroke-size
-- [ ] text-decoration-stroke-width
-- [ ] text-emphasis-fill
+- [x] text-decoration-stroke-width
+- [x] text-emphasis-fill
 - [ ] text-emphasis-fill-break
-- [ ] text-emphasis-fill-color
+- [x] text-emphasis-fill-color
 - [ ] text-emphasis-fill-image
-- [ ] text-emphasis-fill-opacity
+- [x] text-emphasis-fill-opacity
 - [ ] text-emphasis-fill-origin
 - [ ] text-emphasis-fill-position
 - [ ] text-emphasis-fill-repeat
 - [ ] text-emphasis-fill-rule
 - [ ] text-emphasis-fill-size
-- [ ] text-emphasis-stroke
-- [ ] text-emphasis-stroke-align
+- [x] text-emphasis-stroke
+- [x] text-emphasis-stroke-align
 - [ ] text-emphasis-stroke-break
-- [ ] text-emphasis-stroke-color
-- [ ] text-emphasis-stroke-dash-corner
-- [ ] text-emphasis-stroke-dash-justify
-- [ ] text-emphasis-stroke-dasharray
-- [ ] text-emphasis-stroke-dashoffset
+- [x] text-emphasis-stroke-color
+- [x] text-emphasis-stroke-dash-corner
+- [x] text-emphasis-stroke-dash-justify
+- [x] text-emphasis-stroke-dasharray
+- [x] text-emphasis-stroke-dashoffset
 - [ ] text-emphasis-stroke-image
-- [ ] text-emphasis-stroke-linecap
-- [ ] text-emphasis-stroke-linejoin
-- [ ] text-emphasis-stroke-miterlimit
-- [ ] text-emphasis-stroke-opacity
+- [x] text-emphasis-stroke-linecap
+- [x] text-emphasis-stroke-linejoin
+- [x] text-emphasis-stroke-miterlimit
+- [x] text-emphasis-stroke-opacity
 - [ ] text-emphasis-stroke-origin
 - [ ] text-emphasis-stroke-position
 - [ ] text-emphasis-stroke-repeat
 - [ ] text-emphasis-stroke-size
-- [ ] text-emphasis-stroke-width
+- [x] text-emphasis-stroke-width
 
 ### MathML Core (mathml-core)
 
@@ -953,8 +949,8 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 
 - [x] border-collapse
 - [x] border-spacing
-- [~] caption-side
-- [~] empty-cells
+- [x] caption-side
+- [ ] empty-cells
 - [x] table-layout
 
 ### CSS Multi-column 2 (css-multicol-2)
@@ -1083,30 +1079,30 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 
 ### CSS Overflow 3 (css-overflow-3)
 
-- [ ] overflow
-- [ ] overflow-block
-- [ ] overflow-inline
-- [ ] overflow-x
-- [ ] overflow-y
+- [x] overflow
+- [x] overflow-block
+- [x] overflow-inline
+- [x] overflow-x
+- [x] overflow-y
 
 ### CSS Overflow 4 (css-overflow-4)
 
-- [x] -webkit-line-clamp
+- [ ] -webkit-line-clamp
 - [x] block-ellipsis
-- [~] continue
+- [x] continue
 - [x] line-clamp
 - [x] max-lines
-- [ ] overflow-clip-margin
-- [ ] overflow-clip-margin-block
-- [ ] overflow-clip-margin-block-end
-- [ ] overflow-clip-margin-block-start
-- [ ] overflow-clip-margin-bottom
-- [ ] overflow-clip-margin-inline
-- [ ] overflow-clip-margin-inline-end
-- [ ] overflow-clip-margin-inline-start
-- [ ] overflow-clip-margin-left
-- [ ] overflow-clip-margin-right
-- [ ] overflow-clip-margin-top
+- [x] overflow-clip-margin
+- [x] overflow-clip-margin-block
+- [x] overflow-clip-margin-block-end
+- [x] overflow-clip-margin-block-start
+- [x] overflow-clip-margin-bottom
+- [x] overflow-clip-margin-inline
+- [x] overflow-clip-margin-inline-end
+- [x] overflow-clip-margin-inline-start
+- [x] overflow-clip-margin-left
+- [x] overflow-clip-margin-right
+- [x] overflow-clip-margin-top
 
 ### CSS Transforms 1 (css-transforms-1)
 
@@ -1149,7 +1145,7 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] -csspager-toc-divider
 - [x] -csspager-toc-label
 - [x] -csspager-toc-leader
-- [~] -csspager-toc-title
+- [x] -csspager-toc-title
 - [x] -csspager-toc()
 - [x] -csspager-link-counter()
 - [x] -csspager-url()

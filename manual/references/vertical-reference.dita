@@ -182,6 +182,111 @@
                             <entry>See the two properties</entry>
                             <entry><xref href="https://www.w3.org/TR/css-text-decor-4/#propdef-text-emphasis" scope="external" format="html">CSS Text Decoration 4 §3.3</xref></entry>
                         </row>
+                        <row id="row-text-emphasis-fill-color">
+                            <entry><codeph>text-emphasis-fill-color</codeph></entry>
+                            <entry>Sets the color that fills the marks. With <codeph>match-text</codeph> the marks have the <codeph>text-emphasis-color</codeph>, or the fill color of the text when that is not set. It is inherited.</entry>
+                            <entry><codeph>match-text</codeph> or a color</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row id="row-text-emphasis-stroke-color">
+                            <entry><codeph>text-emphasis-stroke-color</codeph></entry>
+                            <entry>Draws an outline around the marks. With <codeph>match-text</codeph> the outline has the <codeph>stroke-color</codeph> of the text. It is inherited.</entry>
+                            <entry><codeph>match-text</codeph> or one or more colors</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row id="row-text-emphasis-stroke-width">
+                            <entry><codeph>text-emphasis-stroke-width</codeph></entry>
+                            <entry>Sets the thickness of the outline around the marks. With <codeph>match-text</codeph> it is the <codeph>stroke-width</codeph> of the text. It is inherited.</entry>
+                            <entry><codeph>match-text</codeph>, or one or more lengths or percentages</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row id="row-text-emphasis-fill-opacity">
+                            <entry><codeph>text-emphasis-fill-opacity</codeph></entry>
+                            <entry>Sets the opacity of the color that fills the marks. With <codeph>match-text</codeph> it is the <codeph>fill-opacity</codeph> of the text. It is inherited.</entry>
+                            <entry><codeph>match-text</codeph>, or a number or percentage</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row id="row-text-emphasis-stroke-dasharray">
+                            <entry><codeph>text-emphasis-stroke-dasharray</codeph></entry>
+                            <entry>Breaks the outline of the marks into dashes. With <codeph>match-text</codeph> it is the <codeph>stroke-dasharray</codeph> of the text. It is inherited.</entry>
+                            <entry><codeph>match-text</codeph>, <codeph>none</codeph>, or lengths or percentages of dashes and gaps</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row id="row-text-emphasis-fill">
+                            <entry><codeph>text-emphasis-fill</codeph></entry>
+                            <entry>A shorthand that sets the paint of the marks. It is inherited.</entry>
+                            <entry><codeph>match-text</codeph> or a color</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row id="row-text-emphasis-stroke">
+                            <entry><codeph>text-emphasis-stroke</codeph></entry>
+                            <entry>A shorthand that sets the paint of the outline around the marks. It is inherited.</entry>
+                            <entry><codeph>match-text</codeph> or one or more colors</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row id="row-text-emphasis-stroke-align">
+                            <entry><codeph>text-emphasis-stroke-align</codeph></entry>
+                            <entry>Places the outline of the marks on their edge, inside it or outside it. With <codeph>match-text</codeph> it is the <codeph>stroke-align</codeph> of the text. It is inherited.</entry>
+                            <entry><codeph>match-text</codeph>, <codeph>center</codeph>, <codeph>inset</codeph> or <codeph>outset</codeph></entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row id="row-text-emphasis-stroke-linejoin">
+                            <entry><codeph>text-emphasis-stroke-linejoin</codeph></entry>
+                            <entry>Shapes the corners of the outline of the marks. With <codeph>match-text</codeph> it is the <codeph>stroke-linejoin</codeph> of the text. It is inherited.</entry>
+                            <entry><codeph>match-text</codeph>, or the values of <codeph>stroke-linejoin</codeph></entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row id="row-text-emphasis-stroke-miterlimit">
+                            <entry><codeph>text-emphasis-stroke-miterlimit</codeph></entry>
+                            <entry>Limits how far a sharp corner reaches before it is cut off. With <codeph>match-text</codeph> it is the <codeph>stroke-miterlimit</codeph> of the text. It is inherited.</entry>
+                            <entry><codeph>match-text</codeph>, or a number of 1 or more</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row id="row-text-emphasis-stroke-linecap">
+                            <entry><codeph>text-emphasis-stroke-linecap</codeph></entry>
+                            <entry>Shapes the ends of the dashes of the outline. With <codeph>match-text</codeph> it is the <codeph>stroke-linecap</codeph> of the text. It is inherited.</entry>
+                            <entry><codeph>match-text</codeph>, <codeph>butt</codeph>, <codeph>round</codeph> or <codeph>square</codeph></entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row id="row-text-emphasis-stroke-dashoffset">
+                            <entry><codeph>text-emphasis-stroke-dashoffset</codeph></entry>
+                            <entry>Moves the start of the dash pattern along the outline. With <codeph>match-text</codeph> it is the <codeph>stroke-dashoffset</codeph> of the text. It is inherited.</entry>
+                            <entry><codeph>match-text</codeph>, or a length or percentage</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row id="row-text-emphasis-stroke-dash-corner">
+                            <entry><codeph>text-emphasis-stroke-dash-corner</codeph></entry>
+                            <entry>Adds a dash of this length at every corner of a dashed outline. With <codeph>match-text</codeph> it is the <codeph>stroke-dash-corner</codeph> of the text. It is inherited.</entry>
+                            <entry><codeph>match-text</codeph>, <codeph>none</codeph> or a length</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row id="row-text-emphasis-stroke-dash-justify">
+                            <entry><codeph>text-emphasis-stroke-dash-justify</codeph></entry>
+                            <entry>Changes the lengths of the dash pattern so that it fits a whole number of times. With <codeph>match-text</codeph> it is the <codeph>stroke-dash-justify</codeph> of the text. It is inherited.</entry>
+                            <entry><codeph>match-text</codeph>, or the values of <codeph>stroke-dash-justify</codeph></entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row id="row-text-emphasis-stroke-opacity">
+                            <entry><codeph>text-emphasis-stroke-opacity</codeph></entry>
+                            <entry>Sets the opacity of the outline of the marks. With <codeph>match-text</codeph> it is the <codeph>stroke-opacity</codeph> of the text. It is inherited.</entry>
+                            <entry><codeph>match-text</codeph>, or a number or percentage</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
                         <row id="row-text-emphasis-position">
                             <entry><codeph>text-emphasis-position</codeph></entry>
                             <entry>The side where the marks are. In horizontal text and in the sideways modes, <codeph>over</codeph> and <codeph>under</codeph> choose the side of the line. In <codeph>vertical-rl</codeph> and <codeph>vertical-lr</codeph>, <codeph>right</codeph> and <codeph>left</codeph> choose it. The marks stand outside a ruby on the same side, even one that is hidden or empty, and outside an underline or an overline. It is inherited.</entry>

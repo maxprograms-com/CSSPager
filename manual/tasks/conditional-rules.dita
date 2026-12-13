@@ -104,6 +104,47 @@
 }
 </pre>
                 </stepxmp>
+                <info>
+                    <p>For a size test, give the ancestor <codeph>container-type: inline-size</codeph> to test its width in horizontal text, or <codeph>size</codeph> to test its width and its height. In these rules the headings of a column are large and blue only when the column is at least 200pt wide:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">column {
+    container-type: inline-size;
+}
+
+@container (width &gt;= 200pt) {
+    heading {
+        font-size: 18pt;
+        color: #336699;
+    }
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The <codeph>container</codeph> property sets the name and the type together, separated by a slash. A test with a name passes over the containers that do not have it. Here a <codeph>note</codeph> is inside a narrow box in a wide <codeph>sidebar</codeph>, and both are containers. The test names the sidebar:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">sidebar {
+    width: 260pt;
+    container: aside / inline-size;
+}
+
+box {
+    width: 160pt;
+    container-type: inline-size;
+}
+
+@container aside (width &gt;= 200pt) {
+    note {
+        border: 2pt solid red;
+        padding: 6pt;
+    }
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>A container with a size type does not take the tested size from its content: it is sized as if it were empty in that direction. Give it a size, or let it fill its containing block as a block does.</p>
+                </info>
             </step>
             <step id="importing-stylesheets">
                 <cmd>Import another stylesheet with @import</cmd>

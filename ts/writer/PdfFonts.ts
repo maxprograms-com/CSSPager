@@ -59,6 +59,15 @@ export class PdfFonts {
         return font;
     }
 
+    owner(object: number): PdfFont | undefined {
+        for (const font of this.fonts.values()) {
+            if (font.codeBytes(object) !== undefined) {
+                return font;
+            }
+        }
+        return undefined;
+    }
+
     finish(): void {
         for (const font of this.fonts.values()) {
             font.write();

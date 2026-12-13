@@ -64,14 +64,17 @@ export class BmpImage implements ImageFormat {
     }
 
     draw(request: ImageRequest): ImageResource | undefined {
-        throw this.images.missing(request.href, "BMP decoding");
+        this.images.unsupported(request.href, "BMP decoding");
+        return this.images.placeholder(request.href);
     }
 
     samples(href: string): readonly [ImageSamples, ColorSpaceResource] | undefined {
-        throw this.images.missing(href, "BMP decoding");
+        this.images.unsupported(href, "BMP decoding");
+        return this.images.placeholderSamples(href);
     }
 
     alpha(href: string): ImageAlpha | undefined {
-        throw this.images.missing(href, "BMP decoding");
+        this.images.unsupported(href, "BMP decoding");
+        return this.images.placeholderAlpha(href);
     }
 }

@@ -376,11 +376,13 @@ export class SvgImage implements ImageFormat {
     }
 
     samples(href: string): readonly [ImageSamples, ColorSpaceResource] | undefined {
-        throw this.images.missing(href, "the rendering of an SVG image into samples");
+        this.images.unsupported(href, "the rendering of an SVG image into samples");
+        return this.images.placeholderSamples(href);
     }
 
     alpha(href: string): ImageAlpha | undefined {
-        throw this.images.missing(href, "the rendering of an SVG image into an alpha channel");
+        this.images.unsupported(href, "the rendering of an SVG image into an alpha channel");
+        return this.images.placeholderAlpha(href);
     }
 
     form(href: string, data: Buffer, width: number, height: number, scale: number): ImageResource | undefined {

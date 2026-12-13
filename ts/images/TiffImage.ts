@@ -55,14 +55,17 @@ export class TiffImage implements ImageFormat {
     }
 
     draw(request: ImageRequest): ImageResource | undefined {
-        throw this.images.missing(request.href, "TIFF decoding");
+        this.images.unsupported(request.href, "TIFF decoding");
+        return this.images.placeholder(request.href);
     }
 
     samples(href: string): readonly [ImageSamples, ColorSpaceResource] | undefined {
-        throw this.images.missing(href, "TIFF decoding");
+        this.images.unsupported(href, "TIFF decoding");
+        return this.images.placeholderSamples(href);
     }
 
     alpha(href: string): ImageAlpha | undefined {
-        throw this.images.missing(href, "TIFF decoding");
+        this.images.unsupported(href, "TIFF decoding");
+        return this.images.placeholderAlpha(href);
     }
 }

@@ -67,9 +67,7 @@
             </tgroup>
         </table>
         <p>The elements <codeph>title</codeph>, <codeph>desc</codeph> and <codeph>metadata</codeph> describe a drawing and are not drawn.</p>
-        <!-- TODO: foreignObject and the filter property are not painted, and shape-inside from the file of an SVG image is not painted -->
-        <p>The elements of SVG that are for screens, such as <codeph>animate</codeph> and <codeph>script</codeph>, have no effect in a PDF.</p>
-        <p>A drawing uses the same CSS as the rest of your document. Properties such as <codeph>fill</codeph> and <codeph>stroke</codeph> are CSS properties, and the style sheet of your document reaches the elements of a drawing that is part of your XML. The topics of this chapter follow the work of making a drawing:</p>
+        <!-- TODO: foreignObject and the filter property are not painted, and shape-inside from the file of an SVG image is not painted -->        <p>A drawing uses the same CSS as the rest of your document. Properties such as <codeph>fill</codeph> and <codeph>stroke</codeph> are CSS properties, and the style sheet of your document reaches the elements of a drawing that is part of your XML. The topics of this chapter follow the work of making a drawing:</p>
         <ul>
             <li><xref href="../tasks/place-svg.dita"/></li>
             <li><xref href="../tasks/style-svg.dita"/></li>

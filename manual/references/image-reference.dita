@@ -45,13 +45,6 @@
                             <entry><codeph>auto</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-images-3/#the-image-rendering" scope="external" format="html">CSS Images 3 §5.2</xref></entry>
                         </row>
-                        <row>
-                            <entry><codeph>image-animation</codeph></entry>
-                            <entry>Chooses whether an animated image plays. A PDF does not move, so it has no effect.</entry>
-                            <entry><codeph>normal</codeph>, <codeph>paused</codeph>, <codeph>stopped</codeph> or <codeph>running</codeph></entry>
-                            <entry><codeph>normal</codeph></entry>
-                            <entry><xref href="https://www.w3.org/TR/css-image-animation-1/#propdef-image-animation" scope="external" format="html">CSS Image Animation 1</xref></entry>
-                        </row>
                     </tbody>
                 </tgroup>
             </table>

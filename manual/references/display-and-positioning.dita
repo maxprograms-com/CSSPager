@@ -29,7 +29,7 @@
                             </entry>
                             <entry>Selects whether an element generates a box and describes its outer and inner display types.</entry>
                             <entry namest="c3" nameend="c4">
-                                <codeph>none</codeph>, <codeph>contents</codeph>, or combinations of outer types (<codeph>block</codeph>, <codeph>inline</codeph>, <codeph>run-in</codeph>), inner types (<codeph>flow</codeph>, <codeph>flow-root</codeph>, <codeph>table</codeph>, <codeph>flex</codeph>, <codeph>grid</codeph>, <codeph>ruby</codeph>), and <codeph>list-item</codeph>; also internal table and ruby types, legacy combinations such as <codeph>inline-block</codeph>, <codeph>inline-flex</codeph>, and <codeph>inline-grid</codeph>, plus <codeph>math</codeph>, <codeph>grid-lanes</codeph>, and <codeph>inline-grid-lanes</codeph>
+                                <codeph>none</codeph>, <codeph>contents</codeph>, or combinations of outer types (<codeph>block</codeph>, <codeph>inline</codeph>, <codeph>run-in</codeph>), inner types (<codeph>flow</codeph>, <codeph>flow-root</codeph>, <codeph>table</codeph>, <codeph>ruby</codeph>), and <codeph>list-item</codeph>; also internal table and ruby types, legacy combinations such as <codeph>inline-block</codeph> and <codeph>inline-table</codeph>, plus <codeph>math</codeph>
                             </entry>
                             <entry>
                                 <xref href="https://www.w3.org/TR/css-display-4/#the-display-properties" scope="external" format="html">CSS Display 4 §2</xref>
@@ -51,7 +51,7 @@
                             <entry>
                                 <codeph>visibility</codeph>
                             </entry>
-                            <entry>Controls whether a box is visible while preserving its place in layout.</entry>
+                            <entry>Hides a box and keeps its place in the layout. On a table row or row group, <codeph>collapse</codeph> removes the rows and their space.</entry>
                             <entry namest="c3" nameend="c4">
                                 <codeph>visible</codeph>, <codeph>hidden</codeph>, <codeph>force-hidden</codeph>, or <codeph>collapse</codeph>
                             </entry>
@@ -59,42 +59,9 @@
                                 <xref href="https://www.w3.org/TR/css-display-4/#visibility" scope="external" format="html">CSS Display 4 §5</xref>
                             </entry>
                         </row>
-                        <row valign="middle">
-                            <entry>
-                                <codeph>order</codeph>
-                            </entry>
-                            <entry>Changes the order of flex and grid items for layout and painting.</entry>
-                            <entry namest="c3" nameend="c4">An integer</entry>
-                            <entry>
-                                <xref href="https://www.w3.org/TR/css-display-4/#order-property" scope="external" format="html">CSS Display 4 §3</xref>
-                            </entry>
-                        </row>
-                        <row valign="middle">
-                            <entry>
-                                <codeph>reading-flow</codeph>
-                            </entry>
-                            <entry>Chooses the reading order of children in a block, flex, or grid container.</entry>
-                            <entry namest="c3" nameend="c4">
-                                <codeph>normal</codeph>, <codeph>source-order</codeph>, <codeph>flex-visual</codeph>, <codeph>flex-flow</codeph>, <codeph>grid-rows</codeph>, <codeph>grid-columns</codeph>, or <codeph>grid-order</codeph>
-                            </entry>
-                            <entry>
-                                <xref href="https://www.w3.org/TR/css-display-4/#reading-flow" scope="external" format="html">CSS Display 4 §4</xref>
-                            </entry>
-                        </row>
-                        <row valign="middle">
-                            <entry>
-                                <codeph>reading-order</codeph>
-                            </entry>
-                            <entry>Assigns an integer ordering value to a direct child of a reading-flow container.</entry>
-                            <entry namest="c3" nameend="c4">An integer</entry>
-                            <entry>
-                                <xref href="https://www.w3.org/TR/css-display-4/#reading-order" scope="external" format="html">CSS Display 4 §4.1</xref>
-                            </entry>
-                        </row>
                     </tbody>
                 </tgroup>
             </table>
-            <p>An integer is a whole number without a fractional part. Negative values, zero, and positive values are allowed for <codeph>order</codeph>; CSS Display defines how ordering is applied.</p>
         </section>
         <section id="positioning-properties">
             <title>Positioning properties</title>

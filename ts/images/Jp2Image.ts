@@ -41,7 +41,7 @@ export class Jp2Image implements ImageFormat {
     }
 
     size(read: ImageReader): ImageSize | undefined {
-        const header: readonly [number, number] | undefined = this.header(read);
+        const header: readonly [number, number, number] | undefined = this.header(read);
         return header === undefined ? undefined : this.images.rasterSize(false, header[0], header[1]);
     }
 
@@ -54,39 +54,68 @@ export class Jp2Image implements ImageFormat {
         // it is, without ColorSpace or BitsPerComponent, which "these packagings contain".
         const data: Buffer = request.data;
         if (data.subarray(0, CODESTREAM.length).equals(CODESTREAM)) {
-            throw this.images.missing(request.href, "putting a JPEG 2000 codestream in a JP2 file");
+            this.images.unsupported(request.href, "putting a JPEG 2000 codestream in a JP2 file");
+            return this.images.placeholder(request.href);
         }
         if (this.images.isMultiple(request)) {
-            throw this.images.missing(request.href, "JPEG 2000 decoding");
+            this.images.unsupported(request.href, "JPEG 2000 decoding");
+            return this.images.placeholder(request.href);
         }
-        const header: readonly [number, number] | undefined = this.header((position: number, length: number) => data.subarray(position, position + length));
+        const header: readonly [number, number, number] | undefined = this.header((position: number, length: number) => data.subarray(position, position + length));
         if (header === undefined) {
             this.images.report(request.href, "is a JPEG 2000 file without an image header box");
             return undefined;
         }
+        // ISO 32000-2 Table 87: without SMaskInData the opacity channel of the file is ignored.
         const object: number = this.images.document.file.addStream("/Type /XObject /Subtype /Image /Width " + header[0] + " /Height " + header[1] + " /Filter /JPXDecode"
-            + (this.images.interpolates(request.rendering) ? " /Interpolate true" : ""), data, false);
+            + (header[2] === 0 ? "" : " /SMaskInData " + header[2]) + (this.images.interpolates(request.rendering) ? " /Interpolate true" : ""), data, false);
         return { key: "Im" + object, object, width: header[0], height: header[1] };
     }
 
     samples(href: string): readonly [ImageSamples, ColorSpaceResource] | undefined {
-        throw this.images.missing(href, "JPEG 2000 decoding");
+        this.images.unsupported(href, "JPEG 2000 decoding");
+        return this.images.placeholderSamples(href);
     }
 
     alpha(href: string): ImageAlpha | undefined {
-        throw this.images.missing(href, "JPEG 2000 decoding");
+        this.images.unsupported(href, "JPEG 2000 decoding");
+        return this.images.placeholderAlpha(href);
     }
 
-    private header(read: ImageReader): readonly [number, number] | undefined {
+    private header(read: ImageReader): readonly [number, number, number] | undefined {
+        // ITU-T T.800 A.5.1: in a bare codestream the SIZ segment gives the size of the reference grid and the image's offset on it.
+        const start: Buffer = read(0, 24);
+        if (start.length === 24 && start.subarray(0, CODESTREAM.length).equals(CODESTREAM)) {
+            return [start.readUInt32BE(8) - start.readUInt32BE(16), start.readUInt32BE(12) - start.readUInt32BE(20), 0];
+        }
         // The image header box inside the JP2 header box holds the height before the width.
         for (const box of this.boxes.children(read, 0, Number.MAX_SAFE_INTEGER)) {
             if (box[0] !== "jp2h") {
                 continue;
             }
-            const header: IsoBox | undefined = this.boxes.children(read, box[1], box[2]).find((child: IsoBox) => child[0] === "ihdr");
+            const children: ReadonlyArray<IsoBox> = this.boxes.children(read, box[1], box[2]);
+            const header: IsoBox | undefined = children.find((child: IsoBox) => child[0] === "ihdr");
             const fields: Buffer = header === undefined ? Buffer.alloc(0) : read(header[1], 8);
-            return fields.length === 8 ? [fields.readUInt32BE(4), fields.readUInt32BE(0)] : undefined;
+            return fields.length === 8 ? [fields.readUInt32BE(4), fields.readUInt32BE(0), this.opacity(read, children)] : undefined;
         }
         return undefined;
+    }
+
+    private opacity(read: ImageReader, boxes: ReadonlyArray<IsoBox>): number {
+        // The channel definition box gives each channel a type, 1 for opacity and 2 for premultiplied opacity, and the colour
+        // it is for, 0 being the whole image; SMaskInData takes those two numbers, and only for the whole image.
+        const definition: IsoBox | undefined = boxes.find((child: IsoBox) => child[0] === "cdef");
+        const count: Buffer = definition === undefined ? Buffer.alloc(0) : read(definition[1], 2);
+        if (definition === undefined || count.length < 2) {
+            return 0;
+        }
+        const channels: Buffer = read(definition[1] + 2, count.readUInt16BE(0) * 6);
+        for (let at: number = 0; at + 6 <= channels.length; at += 6) {
+            const type: number = channels.readUInt16BE(at + 2);
+            if ((type === 1 || type === 2) && channels.readUInt16BE(at + 4) === 0) {
+                return type;
+            }
+        }
+        return 0;
     }
 }

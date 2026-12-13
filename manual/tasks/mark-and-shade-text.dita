@@ -1,13 +1,204 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
 <task id="mark-and-shade-text">
-    <title>Mark text with emphasis and shadows</title>
-    <shortdesc>Emphasis marks put a small dot or another mark beside each character of a text. They take the place of italics in Chinese, Japanese and Korean text. A text shadow draws a copy of the text, and of its underlines, behind the text. Both work in horizontal and in vertical lines. The <xref href="../references/vertical-chapter-reference.dita#vertical-chapter-reference">vertical text reference</xref> lists the properties used here.</shortdesc>
+    <title>Mark text with lines, emphasis and shadows</title>
+    <shortdesc>Lines can be drawn under, over and through a text. Emphasis marks put a small dot or another mark beside each character of a text. They take the place of italics in Chinese, Japanese and Korean text. A text shadow draws a copy of the text, and of its underlines, behind the text. All of them work in horizontal and in vertical lines. The <xref href="../references/vertical-chapter-reference.dita#vertical-chapter-reference">vertical text reference</xref> lists properties used here.</shortdesc>
     <taskbody>
         <context>
             <p>The element names in the examples, such as <codeph>em</codeph>, are placeholders. Use the names that occur in your <xref href="../glossaries/XML.dita">XML</xref>.</p>
         </context>
         <steps>
+            <step id="draw-lines">
+                <cmd>Draw lines on the text</cmd>
+                <info>
+                    <p>The <codeph>text-decoration</codeph> property draws lines on the text of an element:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">em {
+    text-decoration: underline;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The lines are <codeph>underline</codeph>, <codeph>overline</codeph> and <codeph>line-through</codeph>. <codeph>text-decoration-line</codeph> chooses them, <codeph>text-decoration-style</codeph> gives them a style and <codeph>text-decoration-color</codeph> a color. The styles are <codeph>solid</codeph>, <codeph>double</codeph>, <codeph>dotted</codeph>, <codeph>dashed</codeph> and <codeph>wavy</codeph>. A line without a color has the color of the text. This rule draws a wavy red line under a misspelled word:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">term {
+    text-decoration-line: underline;
+    text-decoration-style: wavy;
+    text-decoration-color: red;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The <codeph>text-decoration</codeph> property sets these values together, in any order. These rules strike out a text in red and underline a total twice:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">del {
+    text-decoration: line-through #c00000;
+}
+
+total {
+    text-decoration: underline double;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The font says how thick a line is. <codeph>text-decoration-thickness</codeph> takes a length or a percentage of the font size instead. This heading has a dotted line 2pt thick over and under it:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">heading {
+    text-decoration-line: overline underline;
+    text-decoration-style: dotted;
+    text-decoration-thickness: 2pt;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The thickness can be part of the <codeph>text-decoration</codeph> value too:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">draft {
+    text-decoration: underline dashed #336699 1pt;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>text-decoration-fill-color</codeph> sets the color that fills a line. This underline is orange:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">under {
+    text-decoration: underline;
+    text-decoration-thickness: 6pt;
+    text-decoration-fill-color: #e0a000;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>text-decoration-stroke-color</codeph> draws an outline around a line, and <codeph>text-decoration-stroke-width</codeph> sets how thick the outline is. This underline is gray with a red outline:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">edged {
+    text-decoration: underline;
+    text-decoration-thickness: 6pt;
+    text-decoration-fill-color: #cccccc;
+    text-decoration-stroke-color: #c00000;
+    text-decoration-stroke-width: 1pt;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The outline of a line accepts the other stroke settings too. These rules draw three underlines with an outline 2pt thick. The first outline is dashed, the second one is outside its line, and the third underline is pale and crosses the letters:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">dashed, outside, faint {
+    text-decoration: underline;
+    text-decoration-thickness: 10pt;
+    text-decoration-fill-color: #e0c060;
+    text-decoration-stroke-color: #c00000;
+    text-decoration-stroke-width: 2pt;
+}
+
+dashed {
+    text-decoration-stroke-dasharray: 8pt 4pt;
+}
+
+outside {
+    text-decoration-stroke-align: outset;
+}
+
+faint {
+    text-underline-offset: -12pt;
+    text-decoration-fill-opacity: 0.4;
+    text-decoration-stroke-opacity: 0.4;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>text-decoration-stroke-dash-corner</codeph> puts a dash of the length you give at each corner of a line:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">cornered {
+    text-decoration: underline;
+    text-decoration-thickness: 10pt;
+    text-decoration-fill-color: #e0c060;
+    text-decoration-stroke-color: #c00000;
+    text-decoration-stroke-width: 2pt;
+    text-decoration-stroke-dasharray: 2pt 6pt;
+    text-decoration-stroke-dash-corner: 14pt;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>text-decoration-fill</codeph> and <codeph>text-decoration-stroke</codeph> are the short forms that set the colors. The corners of an outline are sharp unless you change them: <codeph>text-decoration-stroke-linejoin</codeph> rounds them, and a <codeph>text-decoration-stroke-miterlimit</codeph> of 1 cuts them off:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">short, rounded, cut {
+    text-decoration: underline;
+    text-decoration-thickness: 10pt;
+    text-decoration-fill: #e0c060;
+    text-decoration-stroke: #c00000;
+    text-decoration-stroke-width: 6pt;
+}
+
+rounded {
+    text-decoration-stroke-linejoin: round;
+}
+
+cut {
+    text-decoration-stroke-miterlimit: 1;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>text-decoration-stroke-linecap</codeph> shapes the ends of the dashes. Round ends on dashes of no length make a row of dots:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">dots {
+    text-decoration: underline;
+    text-decoration-thickness: 10pt;
+    text-decoration-fill: #e0c060;
+    text-decoration-stroke: #c00000;
+    text-decoration-stroke-width: 4pt;
+    text-decoration-stroke-dasharray: 0 9pt;
+    text-decoration-stroke-linecap: round;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>text-decoration-stroke-dashoffset</codeph> moves the start of the dash pattern along the outline:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">moved {
+    text-decoration: underline;
+    text-decoration-thickness: 10pt;
+    text-decoration-fill: #e0c060;
+    text-decoration-stroke: #c00000;
+    text-decoration-stroke-width: 3pt;
+    text-decoration-stroke-dasharray: 30pt 20pt;
+    text-decoration-stroke-dashoffset: 25pt;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>text-decoration-stroke-dash-justify</codeph> changes the lengths of the dashes so that the pattern fits a whole number of times around the line:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">line {
+    text-decoration: underline;
+    text-decoration-thickness: 10pt;
+    text-decoration-fill: #e0c060;
+    text-decoration-stroke: #c00000;
+    text-decoration-stroke-width: 3pt;
+    text-decoration-stroke-dasharray: 90pt 40pt;
+    text-decoration-stroke-dash-justify: stretch dashes;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The lines of an element run across the text of its children. An underline also crosses the parts of the letters that go below the line of text.</p>
+                </info>
+            </step>
             <step id="choose-an-emphasis-mark">
                 <cmd>Choose the mark</cmd>
                 <info>
@@ -39,6 +230,82 @@
                     <pre outputclass="language-css21">em {
     text-emphasis: filled dot #c00000;
     text-emphasis-position: under;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>text-emphasis-fill-color</codeph> sets the color that fills the marks. These marks are blue and the letters stay black:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">marked {
+    text-emphasis-style: filled circle;
+    text-emphasis-fill-color: #336699;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>text-emphasis-stroke-color</codeph> draws an outline around each mark, and <codeph>text-emphasis-stroke-width</codeph> sets how thick the outline is. These marks are gray with a red outline:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">ringed {
+    text-emphasis-style: filled circle;
+    text-emphasis-fill-color: #cccccc;
+    text-emphasis-stroke-color: #c00000;
+    text-emphasis-stroke-width: 1pt;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The marks accept the other fill and stroke settings too. These marks are pale and have a dashed outline:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">marked {
+    text-emphasis-style: filled circle;
+    text-emphasis-fill-color: #336699;
+    text-emphasis-fill-opacity: 0.3;
+    text-emphasis-stroke-color: #c00000;
+    text-emphasis-stroke-width: 1pt;
+    text-emphasis-stroke-dasharray: 3pt 2pt;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>text-emphasis-fill</codeph> and <codeph>text-emphasis-stroke</codeph> are the short forms that set the colors. <codeph>text-emphasis-stroke-align: outset</codeph> puts the whole outline outside the marks:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">marked {
+    text-emphasis-style: filled circle;
+    text-emphasis-fill: #e0c060;
+    text-emphasis-stroke: #c00000;
+    text-emphasis-stroke-width: 2pt;
+    text-emphasis-stroke-align: outset;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The other outline settings of the marks have the same names as those of the letters with <codeph>text-emphasis-</codeph> before them: <codeph>stroke-linejoin</codeph>, <codeph>stroke-miterlimit</codeph>, <codeph>stroke-linecap</codeph>, <codeph>stroke-dashoffset</codeph>, <codeph>stroke-dash-corner</codeph>, <codeph>stroke-dash-justify</codeph> and <codeph>stroke-opacity</codeph>. These marks are triangles with a dotted outline:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">dots {
+    text-emphasis-style: filled triangle;
+    text-emphasis-fill: #e0c060;
+    text-emphasis-stroke: #c00000;
+    text-emphasis-stroke-width: 3pt;
+    text-emphasis-stroke-dasharray: 0 6pt;
+    text-emphasis-stroke-linecap: round;
+    text-emphasis-stroke-dashoffset: 3pt;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>Marks without these properties take the <codeph>fill-color</codeph>, <codeph>stroke-color</codeph> and <codeph>stroke-width</codeph> of the text, so they look like its letters:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">matched {
+    text-emphasis-style: filled circle;
+    fill-color: #cccccc;
+    stroke-color: #c00000;
+    stroke-width: 1pt;
 }
 </pre>
                 </stepxmp>
@@ -96,7 +363,7 @@
             </step>
         </steps>
         <result>
-            <p>The text of your document has marks and shadows in horizontal and vertical lines.</p>
+            <p>The text of your document has lines, marks and shadows in horizontal and vertical lines.</p>
         </result>
     </taskbody>
 </task>

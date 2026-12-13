@@ -55,7 +55,6 @@ const HEAD_MAGIC: number = 0x5F0F3CF5;
 export class StandardPdfFont extends PdfFont {
 
     private readonly file: PdfFile;
-    private readonly instance: FontInstance;
     private readonly data: StandardFontData;
     private readonly syntax: PdfSyntax = new PdfSyntax();
     private readonly parts: Array<EncodingPart> = [];
@@ -65,9 +64,8 @@ export class StandardPdfFont extends PdfFont {
     private readonly missingPlaced: Map<string, readonly [number, number]> = new Map<string, readonly [number, number]>();
 
     constructor(file: PdfFile, instance: FontInstance, data: StandardFontData) {
-        super();
+        super(instance, false);
         this.file = file;
-        this.instance = instance;
         this.data = data;
     }
 
@@ -90,6 +88,22 @@ export class StandardPdfFont extends PdfFont {
     width(glyph: number): number {
         // The metrics of the standard fonts have 1000 units to the em, the unit of glyph space.
         return this.instance.advances[glyph] ?? 0;
+    }
+
+    codeBytes(object: number): number | undefined {
+        if (this.parts.some((part: EncodingPart): boolean => part.resource.object === object)) {
+            return 1;
+        }
+        return this.missingParts.some((part: MissingPart): boolean => part.resource.object === object) ? 2 : undefined;
+    }
+
+    glyph(object: number, code: number): number | undefined {
+        const part: EncodingPart | undefined = this.parts.find((known: EncodingPart): boolean => known.resource.object === object);
+        return part === undefined ? 0 : part.glyphs[code];
+    }
+
+    metrics(glyph: number): readonly [number, number, number] {
+        return [this.width(glyph), 0, 0];
     }
 
     write(): void {

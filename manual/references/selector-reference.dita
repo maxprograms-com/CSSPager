@@ -350,7 +350,7 @@
                         </row>
                         <row valign="middle">
                             <entry><codeph>:heading</codeph>, <codeph>:heading()</codeph></entry>
-                            <entry>Headings, as a document language defines them. CSSPager does not give XML elements a heading role.</entry>
+                            <entry>Headings, as a document language defines them.</entry>
                             <entry>A list of levels for <codeph>:heading()</codeph>.</entry>
                             <entry>Never matches</entry>
                             <entry><xref href="https://www.w3.org/TR/selectors-5/#headings" scope="external" format="html">Selectors 5 §7</xref></entry>

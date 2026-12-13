@@ -94,13 +94,6 @@
                             <entry><codeph>auto</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-break-4/#propdef-margin-break" scope="external" format="html">CSS Fragmentation 4 §5.2</xref></entry>
                         </row>
-                        <row>
-                            <entry><codeph>margin-trim</codeph></entry>
-                            <entry>Removes the margins of the children that touch the edges of the container.</entry>
-                            <entry><codeph>none</codeph>, <codeph>block</codeph>, <codeph>inline</codeph>, or one or more of <codeph>block-start</codeph>, <codeph>block-end</codeph>, <codeph>inline-start</codeph> and <codeph>inline-end</codeph></entry>
-                            <entry><codeph>none</codeph></entry>
-                            <entry><xref href="https://www.w3.org/TR/css-box-4/#propdef-margin-trim" scope="external" format="html">CSS Box Model 4 §3.3</xref></entry>
-                        </row>
                     </tbody>
                 </tgroup>
             </table>

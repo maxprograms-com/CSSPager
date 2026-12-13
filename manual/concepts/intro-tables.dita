@@ -59,7 +59,7 @@
             </tgroup>
         </table>
         <p>You do not need to give a value to every element. CSSPager adds what is missing. A cell outside a row gets a row around it, text that is directly in a table or in a row gets a cell around it, and rows that are outside a row group are fine. White space between the parts of a table is ignored, so you can indent your XML.</p>
-        <p>Each cell takes the next free column of its row, and a row that has fewer cells than the table has columns is completed with empty cells. CSS gives a cell no span: a stylesheet cannot make one cell cover two columns or two rows.</p>
+        <p>Each cell takes the next free column of its row, and a row that has fewer cells than the table has columns is completed with empty cells.</p>
         <!-- TODO: cells that span columns or rows are not possible in CSS -->
         <p>The topics of this chapter follow the steps of the work:</p>
         <ul>

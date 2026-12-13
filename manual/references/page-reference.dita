@@ -339,6 +339,27 @@
                             <entry><xref href="https://www.w3.org/TR/css-break-4/#break-within" scope="external" format="html">CSS Fragmentation 4 §3.2</xref></entry>
                         </row>
                         <row>
+                            <entry><codeph>page-break-before</codeph></entry>
+                            <entry>The older name of <codeph>break-before</codeph>. <codeph>always</codeph> starts a new page.</entry>
+                            <entry><codeph>auto</codeph>, <codeph>always</codeph>, <codeph>avoid</codeph>, <codeph>left</codeph> or <codeph>right</codeph></entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-break-4/#page-break-properties" scope="external" format="html">CSS Fragmentation 4 §3.4</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>page-break-after</codeph></entry>
+                            <entry>The older name of <codeph>break-after</codeph>. <codeph>always</codeph> starts a new page.</entry>
+                            <entry>As <codeph>page-break-before</codeph></entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-break-4/#page-break-properties" scope="external" format="html">CSS Fragmentation 4 §3.4</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>page-break-inside</codeph></entry>
+                            <entry>The older name of <codeph>break-inside</codeph>.</entry>
+                            <entry><codeph>auto</codeph> or <codeph>avoid</codeph></entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-break-4/#page-break-properties" scope="external" format="html">CSS Fragmentation 4 §3.4</xref></entry>
+                        </row>
+                        <row>
                             <entry><codeph>orphans</codeph></entry>
                             <entry>Sets how many lines of a paragraph must stay at the bottom of a page. If fewer fit, the whole paragraph goes to the next page.</entry>
                             <entry>An integer of 1 or more</entry>

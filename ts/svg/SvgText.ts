@@ -97,6 +97,7 @@ export class SvgText {
     private turn: number = 0;
     private wrapped: boolean = false;
     private shaped: boolean = false;
+    private user?: XMLElement;
     private hyphens: Map<number, readonly [Hyphen, number]> = new Map<number, readonly [Hyphen, number]>();
     private host?: BlockLayout;
     private wrapper?: InlineLayout;
@@ -295,6 +296,7 @@ export class SvgText {
         const dominant: string = this.keyword(style.values["dominant-baseline"]) ?? "auto";
         this.dominant = this.metrics.baseline(style.values, dominant === "auto" && this.centralBaseline(style.values) ? "central" : BASELINES[dominant] ?? dominant);
         const mirror: number = this.rightToLeft(style.values) ? -1 : 1;
+        this.user = node.element;
         const shape: Outline | undefined = this.insideShape(style, [mirror * this.inline[0], -this.forward * this.over[0], mirror * this.inline[1],
             -this.forward * this.over[1], 0, 0]);
         this.shaped = shape !== undefined;
@@ -539,7 +541,7 @@ export class SvgText {
             const placed: SvgPath = this.geometry.projectPath(path, this.painter.elementTransform(shapeNode, shapeStyle, target[1]), tolerance);
             return [this.tagged(this.geometry.edges(placed, matrix, tolerance), 0), [this.keyword(shapeStyle.values["fill-rule"]) === "evenodd"], true];
         }
-        const alpha: ImageAlpha | undefined = this.painter.imagePainter().alpha(image, style, reference[2], reference[3]);
+        const alpha: ImageAlpha | undefined = this.painter.imagePainter(this.user as XMLElement).alpha(image, style, reference[2], reference[3]);
         return alpha === undefined ? undefined : this.alphaShape(alpha, style, reference, matrix);
     }
 

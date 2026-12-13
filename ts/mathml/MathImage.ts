@@ -303,11 +303,13 @@ export class MathImage implements ImageFormat {
     }
 
     samples(href: string): readonly [ImageSamples, ColorSpaceResource] | undefined {
-        throw this.images.missing(href, "the rendering of a formula into samples");
+        this.images.unsupported(href, "the rendering of a formula into samples");
+        return this.images.placeholderSamples(href);
     }
 
     alpha(href: string): ImageAlpha | undefined {
-        throw this.images.missing(href, "the rendering of a formula into an alpha channel");
+        this.images.unsupported(href, "the rendering of a formula into an alpha channel");
+        return this.images.placeholderAlpha(href);
     }
 
     private fileContent(root: SourceElement, style: ComputedStyle, language: Language, setup: PageSetup): ReadonlyMap<SourceElement, GeneratedBoxes> | undefined {

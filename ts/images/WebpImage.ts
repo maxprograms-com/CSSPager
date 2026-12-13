@@ -92,7 +92,8 @@ export class WebpImage implements ImageFormat {
     samples(href: string, data: Buffer): readonly [ImageSamples, ColorSpaceResource] | undefined {
         const file: WebpFile = this.read(data);
         if (file.animated) {
-            throw this.images.missing(href, "the decoding of animated WebP images");
+            this.images.unsupported(href, "the decoding of animated WebP images");
+            return this.images.placeholderSamples(href);
         }
         try {
             const image: ImageSamples = this.decode(file);

@@ -44,7 +44,6 @@ const PARALLEL: number = 1e-9;
 const ON_EDGE: number = 1e-6;
 const TOLERANCE: number = 0.05;
 const GRID: number = 0.01;
-// The vectors of §3.9.4 for the corners in the order top left, top right, bottom right and bottom left.
 const V3: ReadonlyArray<Point> = [[0, 1], [-1, 0], [0, -1], [1, 0]];
 const V2: ReadonlyArray<Point> = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 
@@ -237,13 +236,62 @@ export class CornerContour {
             const insetX: number = adjusted(across, corner === 0 || corner === 3 ? left : right);
             const insetY: number = adjusted(down, corner < 2 ? top : bottom);
             const horizontal: boolean = V2[corner][0] !== 0;
-            return CornerContour.clipOut(horizontal ? across : down, horizontal ? down : across, horizontal ? insetX : insetY, horizontal ? insetY : insetX,
-                CornerContour.tip(edge, corner), V3[corner], V2[corner], shape);
+            const startRadius: number = horizontal ? across : down;
+            const endRadius: number = horizontal ? down : across;
+            const startInset: number = horizontal ? insetX : insetY;
+            const endInset: number = horizontal ? insetY : insetX;
+            const tip: Point = CornerContour.tip(edge, corner);
+            if (startInset < -ON_EDGE || endInset < -ON_EDGE) {
+                return CornerContour.clipOut(startRadius, endRadius, startInset, endInset, tip, V3[corner], V2[corner], shape);
+            }
+            const original: Point = [tip[0] - V3[corner][0] * endInset - V2[corner][0] * startInset, tip[1] - V3[corner][1] * endInset - V2[corner][1] * startInset];
+            // The orientations of §3.9.4 count from the top right corner.
+            return CornerContour.addCorner(startRadius, endRadius, startInset, endInset, original, V3[corner], V2[corner], (corner + 3) % 4, shape);
         });
     }
 
+    private static addCorner(startRadius: number, endRadius: number, startThickness: number, endThickness: number, original: Point, v3: Point, v2: Point,
+        orientation: number, curvature: number): Array<Point> {
+        // CSS Borders 4 §3.9.4, "add corner to path"; the caller cuts the curve at the rectangle it is trimmed by.
+        const offset: (from: Point, along: number, across: number, thickness: number) => Point = (from: Point, along: number, across: number, thickness: number): Point => {
+            const length: number = Math.hypot(along, across);
+            return [from[0] + (v3[0] * along + v2[0] * across) * thickness / length, from[1] + (v3[1] * along + v2[1] * across) * thickness / length];
+        };
+        const cornerStart: Point = [original[0] + v3[0] * endRadius, original[1] + v3[1] * endRadius];
+        const cornerEnd: Point = [original[0] + v2[0] * startRadius, original[1] + v2[1] * startRadius];
+        if (curvature === -Infinity) {
+            // The spec's lines are not offset at all, against §3.7: "a linearly increasing distance" between unequal widths.
+            const thickness: number = startThickness + (endThickness - startThickness) * startRadius / (startRadius + endRadius);
+            const vertex: Point = [cornerStart[0] + v2[0] * (startRadius + thickness) + v3[0] * thickness,
+                cornerStart[1] + v2[1] * (startRadius + thickness) + v3[1] * thickness];
+            return [offset(cornerStart, 1, 0, startThickness), vertex, offset(cornerEnd, 0, 1, endThickness)];
+        }
+        const control: number = CornerContour.halfCorner(Math.max(-1, Math.min(1, curvature))) * 2 - 0.5;
+        const start: Point = offset(cornerStart, 1 - control, control, startThickness);
+        const end: Point = offset(cornerEnd, control, 1 - control, endThickness);
+        const left: number = Math.min(start[0], end[0]);
+        const top: number = Math.min(start[1], end[1]);
+        const width: number = Math.abs(end[0] - start[0]);
+        const height: number = Math.abs(end[1] - start[1]);
+        const exponent: number = 2 * 0.5 ** Math.abs(curvature);
+        const points: Array<Point> = [];
+        // T = sin² spreads the points along a curve that is steep at its ends.
+        for (let step: number = 0; step <= STEPS; step++) {
+            const angle: number = step / STEPS * Math.PI / 2;
+            const a: number = Math.sin(angle) ** exponent;
+            const b: number = 1 - Math.cos(angle) ** exponent;
+            let x: number = (curvature > 0 ? a : b) - 0.5;
+            let y: number = (curvature > 0 ? b : a) - 0.5;
+            for (let turn: number = 0; turn < orientation; turn++) {
+                [x, y] = [-y, x];
+            }
+            points.push([left + (x + 0.5) * width, top + (y + 0.5) * height]);
+        }
+        return points;
+    }
+
     private static clipOut(startRadius: number, endRadius: number, startInset: number, endInset: number, target: Point, v3: Point, v2: Point, shape: number): Array<Point> {
-        // §3.9.4, "the border-aligned corner clip-out path".
+        // The published §3.9.4 trims an outset contour away entirely, so an outset follows the draft's "corner clip-out path".
         const moved: (from: Point, vector: Point, length: number) => Point = (from: Point, vector: Point, length: number): Point =>
             [from[0] + vector[0] * length, from[1] + vector[1] * length];
         const original: Point = moved(moved(target, v3, -endInset), v2, -startInset);

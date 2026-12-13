@@ -47,6 +47,7 @@ interface ImagePart {
 export interface ElementSources {
     natural(id: string, style: ComputedStyle): Natural | undefined;
     paint(id: string, target: readonly [number, number, number, number], style: ComputedStyle, pdf: PdfPage, images: ImagePainter): void;
+    shape(id: string, style: ComputedStyle, images: ImagePainter, width: number, height: number): ImageAlpha | undefined;
 }
 
 export interface RasterImage {
@@ -257,6 +258,9 @@ export class ImagePainter {
         }
         if (image.kind !== "function") {
             return undefined;
+        }
+        if (image.name === "element") {
+            return this.elements?.shape(this.referenced(image), style, this, width, height);
         }
         if (GradientPainter.NAMES.has(image.name)) {
             const sampler: ((x: number, y: number) => number) | undefined = this.gradients.alphaAt(image, [0, 0, width, height], style);

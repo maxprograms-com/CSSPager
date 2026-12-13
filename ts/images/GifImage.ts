@@ -45,14 +45,17 @@ export class GifImage implements ImageFormat {
     }
 
     draw(request: ImageRequest): ImageResource | undefined {
-        throw this.images.missing(request.href, "GIF decoding");
+        this.images.unsupported(request.href, "GIF decoding");
+        return this.images.placeholder(request.href);
     }
 
     samples(href: string): readonly [ImageSamples, ColorSpaceResource] | undefined {
-        throw this.images.missing(href, "GIF decoding");
+        this.images.unsupported(href, "GIF decoding");
+        return this.images.placeholderSamples(href);
     }
 
     alpha(href: string): ImageAlpha | undefined {
-        throw this.images.missing(href, "GIF decoding");
+        this.images.unsupported(href, "GIF decoding");
+        return this.images.placeholderAlpha(href);
     }
 }

@@ -167,6 +167,13 @@
                             <entry><xref href="https://www.w3.org/TR/css-sizing-4/#propdef-aspect-ratio" scope="external" format="html">CSS Sizing 4 §4.1</xref></entry>
                         </row>
                         <row>
+                            <entry><codeph>contain</codeph></entry>
+                            <entry>Cuts an element off from the rest of the document in some respects. <codeph>size</codeph> and <codeph>inline-size</codeph> size it as if it were empty, in both directions or along the line. <codeph>layout</codeph> keeps its margins, floats and positioned boxes inside it. <codeph>style</codeph> keeps its counters and quotation marks to itself. <codeph>paint</codeph> cuts its content at the edge that <codeph>overflow-clip-margin</codeph> gives. <codeph>content</codeph> is <codeph>layout</codeph>, <codeph>style</codeph> and <codeph>paint</codeph>, and <codeph>strict</codeph> adds <codeph>size</codeph>.</entry>
+                            <entry><codeph>none</codeph>, <codeph>strict</codeph>, <codeph>content</codeph>, or one or more of <codeph>size</codeph> or <codeph>inline-size</codeph>, <codeph>layout</codeph>, <codeph>style</codeph> and <codeph>paint</codeph></entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-contain-2/#contain-property" scope="external" format="html">CSS Containment 2 §2</xref></entry>
+                        </row>
+                        <row>
                             <entry><codeph>contain-intrinsic-width</codeph></entry>
                             <entry>Sets the width that a box with size containment has instead of the size of its content.</entry>
                             <entry>An optional <codeph>auto</codeph>, then <codeph>none</codeph> or a non-negative length</entry>
@@ -201,20 +208,43 @@
                             <entry><codeph>none</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-sizing-4/#propdef-contain-intrinsic-size" scope="external" format="html">CSS Sizing 4 §5.2</xref></entry>
                         </row>
-                        <!-- TODO: frame-sizing and min-intrinsic-sizing are read and have no effect in the PDF; check them when the engine uses them -->
+                    </tbody>
+                </tgroup>
+            </table>
+        </section>
+        <section id="content-clipping">
+            <title>Content that runs out of a box</title>
+            <table id="content-clipping__table">
+                <tgroup cols="5">
+                    <thead conkeyref="ref-headers/head-properties"><row><entry/><entry/><entry/><entry/><entry/></row></thead>
+                    <tbody>
                         <row>
-                            <entry><codeph>frame-sizing</codeph></entry>
-                            <entry>Chooses the size of a replaced element that is used for its sizing.</entry>
-                            <entry><codeph>auto</codeph>, <codeph>content-width</codeph>, <codeph>content-height</codeph>, <codeph>content-block-size</codeph> or <codeph>content-inline-size</codeph></entry>
-                            <entry><codeph>auto</codeph></entry>
-                            <entry><xref href="https://www.w3.org/TR/css-sizing-4/#propdef-frame-sizing" scope="external" format="html">CSS Sizing 4 §5.3</xref></entry>
+                            <entry><codeph>overflow</codeph></entry>
+                            <entry>Sets <codeph>overflow-x</codeph> and <codeph>overflow-y</codeph>. One value applies to both.</entry>
+                            <entry>One or two of <codeph>visible</codeph>, <codeph>hidden</codeph>, <codeph>clip</codeph>, <codeph>scroll</codeph> and <codeph>auto</codeph></entry>
+                            <entry><codeph>visible</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-overflow-3/#propdef-overflow" scope="external" format="html">CSS Overflow 3 §3.1</xref></entry>
                         </row>
                         <row>
-                            <entry><codeph>min-intrinsic-sizing</codeph></entry>
-                            <entry>Chooses when the minimum size that a box contributes to its container is compressed.</entry>
-                            <entry><codeph>legacy</codeph>, <codeph>zero-if-scroll</codeph>, <codeph>zero-if-extrinsic</codeph> or both of the last two</entry>
-                            <entry><codeph>legacy</codeph></entry>
-                            <entry><xref href="https://www.w3.org/TR/css-sizing-4/#propdef-min-intrinsic-sizing" scope="external" format="html">CSS Sizing 4 §5.5</xref></entry>
+                            <entry><codeph>overflow-x</codeph>, <codeph>overflow-y</codeph>, <codeph>overflow-inline</codeph>, <codeph>overflow-block</codeph></entry>
+                            <entry>Say whether the content that runs out of one direction is shown. <codeph>visible</codeph> shows it. <codeph>hidden</codeph>, <codeph>scroll</codeph> and <codeph>auto</codeph> cut it at the inner edge of the border, and <codeph>clip</codeph> at the edge that <codeph>overflow-clip-margin</codeph> gives.</entry>
+                            <entry><codeph>visible</codeph>, <codeph>hidden</codeph>, <codeph>clip</codeph>, <codeph>scroll</codeph> or <codeph>auto</codeph></entry>
+                            <entry><codeph>visible</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-overflow-3/#overflow-properties" scope="external" format="html">CSS Overflow 3 §3.1</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>overflow-clip-margin</codeph>, <codeph>overflow-clip-margin-inline</codeph>, <codeph>overflow-clip-margin-block</codeph></entry>
+                            <entry>Sets the clip margin of the four sides, or of the two sides of one direction.</entry>
+                            <entry><codeph>content-box</codeph>, <codeph>padding-box</codeph> or <codeph>border-box</codeph>, a length that is not negative, or both</entry>
+                            <entry><codeph>0px</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-overflow-4/#overflow-clip-margin" scope="external" format="html">CSS Overflow 4 §3.2</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>overflow-clip-margin-top</codeph>, <codeph>overflow-clip-margin-right</codeph>, <codeph>overflow-clip-margin-bottom</codeph>, <codeph>overflow-clip-margin-left</codeph>, <codeph>overflow-clip-margin-block-start</codeph>, <codeph>overflow-clip-margin-block-end</codeph>, <codeph>overflow-clip-margin-inline-start</codeph>, <codeph>overflow-clip-margin-inline-end</codeph></entry>
+                            <entry>Set where the content of one side is cut when its direction is <codeph>clip</codeph>: the edge of a box, and a distance outside it. Without a keyword the box is the padding box, or the content box of an image.</entry>
+                            <entry><codeph>content-box</codeph>, <codeph>padding-box</codeph> or <codeph>border-box</codeph>, a length that is not negative, or both</entry>
+                            <entry><codeph>0px</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-overflow-4/#overflow-clip-margin" scope="external" format="html">CSS Overflow 4 §3.2</xref></entry>
                         </row>
                     </tbody>
                 </tgroup>
@@ -268,8 +298,8 @@
                         </row>
                         <row>
                             <entry><codeph>continue</codeph></entry>
-                            <entry>With <codeph>discard</codeph>, the content after the first break of the block is not shown. That break comes from <codeph>max-lines</codeph>, from <codeph>break-before</codeph> set to <codeph>region</codeph> or <codeph>always</codeph> on a block inside it, or from a height or a maximum height that the content does not fit in. A multi-column element shows only the columns its height holds. A page break does not discard anything. With <codeph>auto</codeph> and <codeph>overflow</codeph>, content that does not fit overflows the block.</entry>
-                            <entry><codeph>auto</codeph>, <codeph>discard</codeph>, <codeph>-webkit-discard</codeph>, <codeph>overflow</codeph>, <codeph>paginate</codeph> or <codeph>fragments</codeph></entry>
+                            <entry>With <codeph>discard</codeph>, the content after the first break of the block is not shown. That break comes from <codeph>max-lines</codeph>, from <codeph>break-before</codeph> set to <codeph>region</codeph> or <codeph>always</codeph> on a block inside it, or from a height or a maximum height that the content does not fit in. A multi-column element shows only the columns its height holds. A page break does not discard anything. With any other value, content that does not fit overflows the block.</entry>
+                            <entry><codeph>auto</codeph>, <codeph>discard</codeph> or <codeph>overflow</codeph></entry>
                             <entry><codeph>auto</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-overflow-4/#continue" scope="external" format="html">CSS Overflow 4 §5.3</xref></entry>
                         </row>
@@ -279,13 +309,6 @@
                             <entry><codeph>none</codeph>, <codeph>auto</codeph> (an ellipsis, U+2026) or a string</entry>
                             <entry><codeph>none</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-overflow-4/#block-ellipsis" scope="external" format="html">CSS Overflow 4 §4.2</xref></entry>
-                        </row>
-                        <row>
-                            <entry><codeph>-webkit-line-clamp</codeph></entry>
-                            <entry>The older form of <codeph>line-clamp</codeph>, with an ellipsis always. It sets <codeph>continue</codeph> to <codeph>-webkit-discard</codeph>, which acts only when the parent is a <codeph>-webkit-box</codeph>, a display type that CSSPager does not have, so it has no effect.</entry>
-                            <entry><codeph>none</codeph> or a positive integer</entry>
-                            <entry><codeph>none</codeph></entry>
-                            <entry><xref href="https://www.w3.org/TR/css-overflow-4/#webkit-line-clamp" scope="external" format="html">CSS Overflow 4 §5.1.1</xref></entry>
                         </row>
                     </tbody>
                 </tgroup>

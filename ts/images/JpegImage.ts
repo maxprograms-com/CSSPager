@@ -152,8 +152,8 @@ export class JpegImage implements ImageFormat {
         const components: number = decoded.components;
         if (components !== 1 && components !== 3 && components !== 4) {
             // ISO 32000-2 §8.6.5.5: an ICCBased space has 1, 3 or 4 components, as the device spaces; any other count needs named inks.
-            this.images.report(href, "has " + components + " colour components, for which PDF has no colour space");
-            return undefined;
+            this.images.report(href, "has " + components + " colour components, for which PDF has no colour space, so a gray rectangle stands for it");
+            return this.images.placeholderSamples(href);
         }
         return [this.converted(decoded, components), this.space(href, info, components)];
     }

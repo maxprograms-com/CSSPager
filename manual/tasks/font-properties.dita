@@ -28,7 +28,7 @@
 </pre>
                 </stepxmp>
                 <info>
-                    <p>The last name, <codeph>serif</codeph>, is a generic family. It is a keyword, so it has no quotes. CSSPager maps three generic families to the standard fonts of PDF: <codeph>serif</codeph> is Times, <codeph>sans-serif</codeph> is Helvetica and <codeph>monospace</codeph> is Courier. The generic family <codeph>math</codeph> is the first font of the fonts folder that has a MATH table, or Times if there is none. The other generic families have no built-in font, so CSSPager skips them and tries the next family in the list.</p>
+                    <p>The last name, <codeph>serif</codeph>, is a generic family. It is a keyword, so it has no quotes. CSSPager maps three generic families to the standard fonts of PDF: <codeph>serif</codeph> is Times, <codeph>sans-serif</codeph> is Helvetica and <codeph>monospace</codeph> is Courier. The generic family <codeph>math</codeph> is the first font of the fonts folder that has a MATH table, or Times if there is none. For any other generic family, CSSPager uses the next family in the list.</p>
                     <p>CSSPager finds a family in these places, in this order: the <codeph>@font-face</codeph> rules of your stylesheet, the standard fonts of PDF, and the fonts folder that you pass with <codeph>-f</codeph>. It never uses the fonts installed in your computer. The <xref href="font-faces.dita#font-faces">next topic</xref> explains how to load your fonts.</p>
                     <p>A family may not have every character of your text. For each character, CSSPager tries the families of the list in order. If none has the character, it tries Helvetica, Symbol and ZapfDingbats, then the fonts of the fonts folder in the order of their file names, and then it draws the missing-character glyph of Helvetica. List a family for every script that your documents use.</p>
                     <div outputclass="role-h3" id="pdf-standard-fonts">The standard fonts of PDF</div>
@@ -157,6 +157,152 @@ code { font-synthesis-weight: none; }
                 <stepxmp>
                     <pre outputclass="language-css21">body { font-size: 12pt; line-height: 1.4; }
 caption { line-height: 16pt; }
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The padding and the border of an inline element do not make its line taller, so they can cover the lines around it. With <codeph>line-fit-edge: text</codeph>, the line grows to hold them:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">roomy {
+    padding: 8pt 3pt;
+    border: 1pt solid #336699;
+    background-color: #dde8f4;
+    line-fit-edge: text;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The background of an inline element is as tall as its own text, even in a line with larger text. With <codeph>inline-sizing: stretch</codeph>, it is as tall as the line:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">tall {
+    background-color: #ffe08a;
+    inline-sizing: stretch;
+}
+</pre>
+                </stepxmp>
+            </step>
+            <step id="trim-the-space">
+                <cmd>Trim the space over and under the text</cmd>
+                <info>
+                    <p>A line of text has room above its capitals and below its baseline, so a box with the same padding on all sides looks as if it had more at the top and the bottom. The <codeph>text-box</codeph> property removes that room over the first line and under the last line of a block. Write what to trim and where the text is measured. This rule puts the edges of the box at the top of the capitals and at the baseline, and the padding is counted from there:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">label {
+    text-box: trim-both cap alphabetic;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>With <codeph>ex</codeph> in place of <codeph>cap</codeph>, the top edge is at the top of the small letters, and the taller letters reach into the padding:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">tag {
+    text-box: trim-both ex alphabetic;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The two parts also have properties of their own. <codeph>text-box-trim</codeph> says what is trimmed: <codeph>trim-start</codeph> for the first line, <codeph>trim-end</codeph> for the last line, or <codeph>trim-both</codeph>. <codeph>text-box-edge</codeph> says where the edges are:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">quote {
+    text-box-trim: trim-start;
+    text-box-edge: cap alphabetic;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>No trimming happens where a padding or a border lies between the edge of the block and its line.</p>
+                </info>
+            </step>
+            <step id="align-on-the-line">
+                <cmd>Align texts of different sizes</cmd>
+                <info>
+                    <p>Texts of different sizes on a line stand on the same baseline. <codeph>alignment-baseline</codeph> aligns an inline element by another line of the text instead. With <codeph>central</codeph> the middle of a small word is at the middle of the text around it, and with <codeph>text-top</codeph> their tops are level:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">badge {
+    alignment-baseline: central;
+}
+
+note {
+    alignment-baseline: text-top;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>An inline block with several lines stands on the line by the baseline of its last line. <codeph>baseline-source: first</codeph> uses its first line:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">first {
+    display: inline-block;
+    baseline-source: first;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The <codeph>vertical-align</codeph> property sets these two and <codeph>baseline-shift</codeph>, which raises or lowers the element, in one declaration, as in <codeph>vertical-align: first central 2pt</codeph>.</p>
+                </info>
+            </step>
+            <step id="paint-the-letters">
+                <cmd>Paint the letters and their outlines</cmd>
+                <info>
+                    <p>The letters are filled with the color that <codeph>color</codeph> gives. <codeph>fill-color</codeph> fills them with another one:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">filled {
+    fill-color: #336699;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>stroke-color</codeph> draws a line along the outline of each letter, as thick as <codeph>stroke-width</codeph> says:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">outlined {
+    fill-color: #cccccc;
+    stroke-color: #c00000;
+    stroke-width: 3pt;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The line is centered on the outline, so half of it covers the letter. <codeph>stroke-align: outset</codeph> puts the whole line outside the letters, and <codeph>inset</codeph> puts it inside them:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">outset {
+    fill-color: #cccccc;
+    stroke-color: #c00000;
+    stroke-width: 3pt;
+    stroke-align: outset;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>stroke-dasharray</codeph> breaks the outline into dashes. <codeph>stroke-dash-corner</codeph> adds a dash of the length you give at every corner of each letter:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">letters {
+    fill-color: #eeeeee;
+    stroke-color: #c00000;
+    stroke-width: 2pt;
+    stroke-dasharray: 0 8pt;
+    stroke-dash-corner: 10pt;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The last dash of an outline can be cut short. <codeph>stroke-dash-justify</codeph> changes the lengths so that the pattern fits a whole number of times. Write <codeph>stretch</codeph> or <codeph>compress</codeph> to make them longer or shorter, and <codeph>dashes</codeph>, <codeph>gaps</codeph> or both to say what changes:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">fitted {
+    fill-color: #eeeeee;
+    stroke-color: #c00000;
+    stroke-width: 2pt;
+    stroke-dasharray: 14pt 10pt;
+    stroke-dash-justify: stretch dashes;
+}
 </pre>
                 </stepxmp>
             </step>

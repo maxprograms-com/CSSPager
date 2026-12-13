@@ -22,14 +22,18 @@ import type { XMLElement } from "typesxml";
 import type { CssValue } from "../css/values/CssValue.js";
 import type { StrokeStyle } from "../geometry/PathGeometry.js";
 import { PathGeometry } from "../geometry/PathGeometry.js";
-import type { ImageFormats, ImageSamples, ImageSize } from "../images/ImageFormats.js";
+import type { ImageAlpha, ImageFormats, ImageSamples, ImageSize } from "../images/ImageFormats.js";
 import { BoxSizes } from "../layout/BoxSizes.js";
+import { AlphaRenderer } from "../raster/AlphaRenderer.js";
+import type { PhysicalSides } from "../paint/BorderPainter.js";
+import { BorderImagePainter, type BorderImage } from "../paint/BorderImagePainter.js";
 import type { ColorOutput, PdfColor } from "../paint/ColorOutput.js";
 import type { TileLayer } from "../paint/ImagePainter.js";
 import { ImagePainter } from "../paint/ImagePainter.js";
 import { BaseUrls } from "../pdf/BaseUrls.js";
 import type { ColorProfiles } from "../pdf/ColorProfiles.js";
 import type { ComputedStyle } from "../pdf/ComputedStyle.js";
+import type { Rectangle } from "../pdf/PageCanvas.js";
 import type { ColorSpaceResource } from "../writer/PdfColorSpaces.js";
 import { PdfColorSpaces } from "../writer/PdfColorSpaces.js";
 import type { PdfDocument } from "../writer/PdfDocument.js";
@@ -70,8 +74,10 @@ const NEAREST_RENDERING: ReadonlySet<string> = new Set<string>(["crisp-edges", "
 const DEFAULT_VIEWPORT: readonly [number, number] = [300, 150];
 const CONTAINERS: ReadonlySet<string> = new Set<string>(["svg", "g", "a", "switch"]);
 const RENDERABLE: ReadonlySet<string> = new Set<string>([...CONTAINERS, ...SHAPES, "use", "image", "text"]);
-const STACKING_PROPERTIES: ReadonlyArray<string> = ["clip-path", "mask", "mask-image", "filter", "transform", "translate", "rotate", "scale", "perspective"];
-const REFERRING_PROPERTIES: ReadonlyArray<string> = ["mask-image", "mask", "clip-path", "fill", "stroke", "marker-start", "marker-mid", "marker-end"];
+const STACKING_PROPERTIES: ReadonlyArray<string> = ["clip-path", "mask", "mask-image", "mask-border", "mask-border-source", "filter", "transform", "translate",
+    "rotate", "scale", "perspective"];
+const REFERRING_PROPERTIES: ReadonlyArray<string> = ["mask-image", "mask", "mask-border-source", "clip-path", "fill", "stroke", "marker-start", "marker-mid",
+    "marker-end"];
 const REFERRING_ELEMENTS: ReadonlySet<string> = new Set<string>(["use", "pattern", "linearGradient", "radialGradient", "textPath"]);
 
 interface ElementPlace {
@@ -118,6 +124,7 @@ export class SvgPainter {
     private readonly geometry: SvgGeometry = new SvgGeometry();
     private readonly text: SvgText;
     private maskPainter?: ImagePainter;
+    private readonly sizes: BoxSizes = new BoxSizes(() => undefined);
     private readonly active: Set<XMLElement> = new Set<XMLElement>();
 
     constructor(document: PdfDocument, formats: ImageFormats, colors: ColorOutput, images: SvgImage) {
@@ -251,6 +258,10 @@ export class SvgPainter {
             resource = this.document.finishForm(form, area, SvgGeometry.IDENTITY);
         });
         return resource;
+    }
+
+    alphaOf(width: number, height: number, draw: (page: PdfPage) => void): ImageAlpha {
+        return new AlphaRenderer(this.document).alpha(width, height, draw);
     }
 
     paintServerForm(styles: SvgStyles, element: XMLElement, id: string, width: number, height: number): ImageResource {
@@ -817,17 +828,22 @@ export class SvgPainter {
         if (clip === null || mask === null || opacity <= 0) {
             return;
         }
-        if (clip === undefined && mask === undefined && opacity === 1 && blend === "Normal" && (!blending || this.keyword(style.values["isolation"]) !== "isolate")) {
+        const border: readonly [ImageResource, boolean] | undefined = this.borderMask(node, style);
+        if (clip === undefined && mask === undefined && border === undefined && opacity === 1 && blend === "Normal"
+            && (!blending || this.keyword(style.values["isolation"]) !== "isolate")) {
             draw();
             return;
         }
         let group: ImageResource | undefined = this.group(draw);
-        if (group !== undefined && mask !== undefined) {
-            const masked: ImageResource = group;
-            group = this.group(() => {
-                this.pdf.content.graphicsState(this.pdf.useMask(mask[0].object, mask[1]));
-                this.pdf.content.paintXObject(this.pdf.useImage(masked));
-            });
+        // CSS Masking 1 §8: mask-border-source and mask-image apply one after the other.
+        for (const soft of [mask, border]) {
+            if (group !== undefined && soft !== undefined) {
+                const masked: ImageResource = group;
+                group = this.group(() => {
+                    this.pdf.content.graphicsState(this.pdf.useMask(soft[0].object, soft[1]));
+                    this.pdf.content.paintXObject(this.pdf.useImage(masked));
+                });
+            }
         }
         if (group !== undefined) {
             if (clip !== undefined) {
@@ -848,7 +864,7 @@ export class SvgPainter {
         const overflow: boolean = ["overflow-x", "overflow-y"].some((property: string) => !["visible", "clip"].includes(this.keyword(values[property]) ?? "visible"));
         const set: (property: string) => boolean = (property: string): boolean => values[property] !== undefined && this.keyword(values[property]) !== "none";
         return this.keyword(values["transform-style"]) === "preserve-3d" && !overflow && this.fraction(values["opacity"]) >= 1 && !set("filter") && !set("clip-path")
-            && this.keyword(values["isolation"]) !== "isolate" && !set("mask-image") && !set("mask") && this.blendMode(style) === "Normal";
+            && this.keyword(values["isolation"]) !== "isolate" && !set("mask-image") && !set("mask") && !set("mask-border-source") && this.blendMode(style) === "Normal";
     }
 
     private participate(node: SvgNode, style: ComputedStyle, own: Matrix4, draw: () => void): void {
@@ -2545,6 +2561,30 @@ export class SvgPainter {
         return [combined, true];
     }
 
+    private borderMask(node: SvgNode, style: ComputedStyle): readonly [ImageResource, boolean] | undefined {
+        const source: CssValue | undefined = style.values["mask-border-source"];
+        // The box of an svg element of the document is masked as a whole where the document is painted.
+        if (source === undefined || source.kind === "ident" || (node.element === this.styles.root && this.styles.isEmbedded())) {
+            return undefined;
+        }
+        const painter: BorderImagePainter = new BorderImagePainter(this.imagePainter(node.element), this.formats, this.document, this.sizes);
+        const image: BorderImage | undefined = painter.image(style, "mask-border");
+        // CSS Masking 1 §8: without a layout box the border box is the stroke bounding box, and the border widths are 0.
+        const box: Box | undefined = this.ownBox(node, style, "stroke");
+        const area: Box | undefined = this.localArea();
+        if (image === undefined || box === undefined || area === undefined) {
+            return undefined;
+        }
+        const bounds: Rectangle = { x: box[0], y: box[1], width: box[2], height: box[3] };
+        const borders: PhysicalSides = [0, 0, 0, 0];
+        if (!painter.drawable(image, bounds, borders, style, "mask-border")) {
+            return undefined;
+        }
+        const form: PdfPage = this.document.startForm(area[2], area[3], false);
+        this.drawIn(form, SvgGeometry.IDENTITY, area, () => painter.paint(image, bounds, borders, style, this.pdf, "mask-border"));
+        return [this.document.finishForm(form, area, SvgGeometry.IDENTITY), true];
+    }
+
     private layer(reference: CssValue, index: number, node: SvgNode, style: ComputedStyle): readonly [ImageResource, boolean] | null {
         // CSS Masking 1 §7.2: mask-mode, when it is not match-source, replaces the mask-type of the mask element.
         if (this.keyword(reference) === "none") {
@@ -2571,8 +2611,7 @@ export class SvgPainter {
         if (area === undefined || origin === undefined || clip === undefined) {
             return null;
         }
-        const painter: ImagePainter = this.imagePainter();
-        painter.elements = new SvgElementImages(this, this.styles.isEmbedded() ? this.images.hostElements() : undefined, this.styles, node.element);
+        const painter: ImagePainter = this.imagePainter(node.element);
         const layer: TileLayer = painter.maskTile(this.layerOf(style.values["mask-position"], index), this.layerOf(style.values["mask-size"], index),
             this.layerOf(style.values["mask-repeat"], index));
         const form: PdfPage = this.document.startForm(area[2], area[3], false);
@@ -2597,11 +2636,12 @@ export class SvgPainter {
         return box === undefined || box[2] <= 0 || box[3] <= 0 ? undefined : box;
     }
 
-    imagePainter(): ImagePainter {
+    imagePainter(user: XMLElement): ImagePainter {
         if (this.maskPainter === undefined) {
             this.maskPainter = new ImagePainter(this.formats, new BoxSizes(() => undefined), this.document, this.colors);
             this.maskPainter.resolver = (reference: string): string => this.styles.resolve(reference);
         }
+        this.maskPainter.elements = new SvgElementImages(this, this.styles.isEmbedded() ? this.images.hostElements() : undefined, this.styles, user);
         return this.maskPainter;
     }
 

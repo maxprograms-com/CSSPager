@@ -1049,14 +1049,14 @@ export class PathGeometry {
     private routed(edge: readonly [Point, Point], hot: ReadonlyMap<string, HotCell>): Array<Point> {
         // The centres of the hot cells that the edge touches, in the order it reaches them.
         const [a, b]: readonly [Point, Point] = edge;
-        const touched: Array<readonly [readonly [number, number], Point]> = [];
+        const touched: Array<readonly [readonly [number, number, number, number], Point]> = [];
         const left: number = Math.floor(Math.min(a[0], b[0]) / SUBDIVISION);
         const right: number = Math.floor(Math.max(a[0], b[0]) / SUBDIVISION);
         const bottom: number = Math.floor(Math.min(a[1], b[1]) / SUBDIVISION);
         const top: number = Math.floor(Math.max(a[1], b[1]) / SUBDIVISION);
         const visit: (cell: HotCell) => void = (cell: HotCell): void => {
-            const entry: readonly [number, number] | undefined = this.entry(a, b, cell.column * SUBDIVISION, cell.row * SUBDIVISION, (cell.column + 1) * SUBDIVISION,
-                (cell.row + 1) * SUBDIVISION);
+            const entry: readonly [number, number, number, number] | undefined = this.entry(a, b, cell.column * SUBDIVISION, cell.row * SUBDIVISION,
+                (cell.column + 1) * SUBDIVISION, (cell.row + 1) * SUBDIVISION);
             if (entry !== undefined) {
                 touched.push([entry, cell.centre]);
             }
@@ -1077,8 +1077,10 @@ export class PathGeometry {
                 }
             }
         }
-        touched.sort((first: readonly [readonly [number, number], Point], second: readonly [readonly [number, number], Point]) =>
-            first[0][0] * second[0][1] - second[0][0] * first[0][1]);
+        // A cell met only at a point of its side is entered together with a neighbour; it is left first, and taken in the other
+        // order an edge that starts there would not join the one before, so its contour would not close.
+        touched.sort((first: readonly [readonly [number, number, number, number], Point], second: readonly [readonly [number, number, number, number], Point]) =>
+            first[0][0] * second[0][1] - second[0][0] * first[0][1] || first[0][2] * second[0][3] - second[0][2] * first[0][3]);
         const centres: Array<Point> = [];
         for (const [, centre] of touched) {
             if (centres[centres.length - 1] !== centre) {
@@ -1088,7 +1090,7 @@ export class PathGeometry {
         return centres;
     }
 
-    private entry(a: Point, b: Point, left: number, bottom: number, right: number, top: number): readonly [number, number] | undefined {
+    private entry(a: Point, b: Point, left: number, bottom: number, right: number, top: number): readonly [number, number, number, number] | undefined {
         // Liang and Barsky, with the parameters as fractions of integers. A cell holds its left and bottom sides only, as the floor of
         // a point gives its cell, so a segment that meets the square only on its right or top side, at its middle there, misses it.
         let enter: readonly [number, number] = [0, 1];
@@ -1116,7 +1118,7 @@ export class PathGeometry {
         const whole: bigint = 2n * BigInt(enter[1]) * BigInt(leave[1]);
         const x: bigint = BigInt(a[0]) * whole + BigInt(dx) * middle;
         const y: bigint = BigInt(a[1]) * whole + BigInt(dy) * middle;
-        return x < BigInt(right) * whole && y < BigInt(top) * whole ? enter : undefined;
+        return x < BigInt(right) * whole && y < BigInt(top) * whole ? [enter[0], enter[1], leave[0], leave[1]] : undefined;
     }
 
     private framed(point: Point, turned: boolean): Point {

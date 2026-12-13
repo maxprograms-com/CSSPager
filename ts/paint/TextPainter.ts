@@ -107,6 +107,7 @@ const TOLERANCE: number = 0.001;
 const HIDDEN: ReadonlySet<string> = new Set<string>(["hidden", "collapse", "force-hidden"]);
 const DASH: number = 3;
 const DECORATION: string = "text-decoration-";
+const EMPHASIS: string = "text-emphasis-";
 const MATCH_TEXT: string = "match-text";
 const SOFT_HYPHEN: string = "\u00AD";
 const SPAN: string = "Span";
@@ -693,13 +694,7 @@ export class TextPainter {
         if (!this.isNone(this.paintValue(owner, DECORATION, "fill-image"))) {
             throw new Error("The painting of " + DECORATION + "fill-image is not implemented");
         }
-        // Text Decoration 4 §2.3: text-decoration-color "sets the color of underlines, overlines, and line-throughs"; at its
-        // initial currentcolor, match-text takes fill-color as Fill and Stroke 3 §5 says.
-        const own: CssValue | undefined = owner.values[DECORATION + "fill-color"];
-        const decoration: CssValue | undefined = owner.values["text-decoration-color"];
-        const given: boolean = decoration !== undefined && !(decoration.kind === "ident" && decoration.lower === "currentcolor");
-        const color: CssValue | undefined = own !== undefined && !(own.kind === "ident" && own.lower === MATCH_TEXT) ? own
-            : (given ? decoration : owner.values["fill-color"]);
+        const color: CssValue | undefined = this.copyColor(owner, DECORATION);
         const opacity: number = this.opacity(this.paintValue(owner, DECORATION, "fill-opacity"));
         const path: PathData = { verbs: [], points: [] };
         const bounds: Box = this.decorationPath(kind, left, right, top, thickness, outward, path);
@@ -724,17 +719,32 @@ export class TextPainter {
         }
         pdf.content.restore();
         // A wavy line is a band filled by stroking its curve, so its own stroke goes along the edge of that band.
+        this.strokeShape(owner, DECORATION, (): PathData => kind === "wavy" ? this.geometry.outline(path, thickness, FLATNESS) : path, bounds, pdf);
+    }
+
+    private copyColor(style: ComputedStyle, prefix: string): CssValue | undefined {
+        // Text Decoration 4 §2.3 and §3.2 color the lines and the marks with their own color property; at its initial
+        // currentcolor, match-text takes fill-color as Fill and Stroke 3 §5 says.
+        const own: CssValue | undefined = style.values[prefix + "fill-color"];
+        if (own !== undefined && !(own.kind === "ident" && own.lower === MATCH_TEXT)) {
+            return own;
+        }
+        const specific: CssValue | undefined = style.values[prefix + "color"];
+        return specific !== undefined && !(specific.kind === "ident" && specific.lower === "currentcolor") ? specific : style.values["fill-color"];
+    }
+
+    private strokeShape(style: ComputedStyle, prefix: string, outlined: () => PathData, bounds: Box, pdf: PdfPage): void {
         let shape: PathData | undefined;
-        this.strokeLayers(owner, DECORATION, pdf, (layer: number, width: number, paint: CssValue, alpha: number): void => {
+        this.strokeLayers(style, prefix, pdf, (layer: number, width: number, paint: CssValue, alpha: number): void => {
             // §4.2.2: an inset or outset stroke lies inside or outside the outline, so it is drawn twice as wide and clipped
             // to the shape or to what is around it.
-            const align: string = this.keywords(this.paintValue(owner, DECORATION, "stroke-align"))[0] ?? "center";
-            const stroke: StrokeStyle = this.strokeOf(owner, DECORATION, layer, align === "center" ? width : 2 * width, align === "inset");
+            const align: string = this.keywords(this.paintValue(style, prefix, "stroke-align"))[0] ?? "center";
+            const stroke: StrokeStyle = this.strokeOf(style, prefix, layer, align === "center" ? width : 2 * width, align === "inset");
             const drawable: boolean = this.drawable(stroke);
-            if (drawable ? !this.colors.stroke(paint, owner, pdf, alpha) : !this.colors.fill(paint, owner, pdf, alpha)) {
+            if (drawable ? !this.colors.stroke(paint, style, pdf, alpha) : !this.colors.fill(paint, style, pdf, alpha)) {
                 return;
             }
-            shape = shape ?? (kind === "wavy" ? this.geometry.outline(path, thickness, FLATNESS) : path);
+            shape = shape ?? outlined();
             if (align !== "center") {
                 if (align === "outset") {
                     const reach: number = this.reach(stroke);
@@ -889,7 +899,8 @@ export class TextPainter {
             pdf.content.save();
             this.concatenate(placement.matrix, pdf);
         }
-        this.strokeText(placement.glyphs, style, this.fillText(placement.glyphs, style, pdf), pdf);
+        const filled: boolean = this.fillText(placement.glyphs, values["fill-color"], this.opacity(values["fill-opacity"]), style, false, pdf);
+        this.strokeText(placement.glyphs, style, filled, pdf);
         if (placement.matrix !== undefined) {
             pdf.content.restore();
         }
@@ -899,26 +910,29 @@ export class TextPainter {
     }
 
     private drawMarks(marks: ReadonlyArray<readonly [number, number]>, run: TextRun, shaped: Hyphen | undefined, style: ComputedStyle, pdf: PdfPage): void {
-        // CSS Text Decoration 4 §3.1: the marks are the glyphs of the shape at 50% of the size of the text, or a synthesized shape;
-        // §3.2: their color is text-emphasis-color, which is currentcolor unless it is given.
+        // CSS Text Decoration 4 §3.1: the marks are the glyphs of the shape at 50% of the size of the text, or a synthesized shape.
         const mark: EmphasisStyle = this.emphasis.style(style.values) as EmphasisStyle;
-        const given: CssValue | undefined = style.values["text-emphasis-color"];
-        const color: CssValue | undefined = given === undefined || (given.kind === "ident" && given.lower === "currentcolor") ? style.values["color"] : given;
+        if (!this.isNone(this.paintValue(style, EMPHASIS, "fill-image"))) {
+            throw new Error("The painting of " + EMPHASIS + "fill-image is not implemented");
+        }
+        const color: CssValue | undefined = this.copyColor(style, EMPHASIS);
+        const opacity: number = this.opacity(this.paintValue(style, EMPHASIS, "fill-opacity"));
         for (const spot of marks) {
             pdf.content.save();
             if (mark.shape === "string") {
-                this.markString(shaped, spot, color, style, pdf);
+                this.markString(shaped, spot, color, opacity, style, pdf);
             } else {
-                this.markShape(mark, spot, run.size / 2, color, style, pdf);
+                this.markShape(mark, spot, run.size / 2, color, opacity, style, pdf);
             }
             pdf.content.restore();
         }
     }
 
-    private markString(shaped: Hyphen | undefined, spot: readonly [number, number], color: CssValue | undefined, style: ComputedStyle, pdf: PdfPage): void {
+    private markString(shaped: Hyphen | undefined, spot: readonly [number, number], color: CssValue | undefined, opacity: number, style: ComputedStyle,
+        pdf: PdfPage): void {
         // The string was shaped at half the size of the text, each part in the font that font matching gave it; its middle goes on the
         // spot, and each part is centered across the line on its own central baseline.
-        if (shaped === undefined || shaped.parts.length === 0 || !this.colors.fill(color, style, pdf, 1)) {
+        if (shaped === undefined || shaped.parts.length === 0) {
             return;
         }
         const glyphs: Array<PlacedGlyph> = [];
@@ -930,43 +944,65 @@ export class TextPainter {
                 pen += part.advances[index];
             }
         }
-        this.show(glyphs, pdf, FILL, true);
+        this.fillText(glyphs, color, opacity, style, true, pdf);
+        const outlined: Array<PlacedGlyph> = glyphs.filter((placed: PlacedGlyph) => this.colorGlyphs.outlined(placed.font));
+        this.strokeLayers(style, EMPHASIS, pdf, (layer: number, width: number, paint: CssValue, alpha: number): void => {
+            if (outlined.length > 0) {
+                this.outline(outlined, style, EMPHASIS, layer, width, paint, alpha, true, pdf);
+            }
+        });
     }
 
-    private markShape(mark: EmphasisStyle, spot: readonly [number, number], size: number, color: CssValue | undefined, style: ComputedStyle, pdf: PdfPage): void {
-        // The shapes of the glyphs that §3.1 names, drawn in a square of the given size: a filled shape is filled and an open one is
-        // its outline, a double circle is a ring with a disc or a ring inside it, and a sesame is a slanted drop.
+    private markShape(mark: EmphasisStyle, spot: readonly [number, number], size: number, color: CssValue | undefined, opacity: number, style: ComputedStyle,
+        pdf: PdfPage): void {
+        // The shapes of the glyphs that §3.1 names, drawn in a square of the given size: an open shape is the area between an outer
+        // contour and an inner one wound against it, a double circle has a disc or a ring inside its ring, and a sesame is a drop.
         const x: number = spot[0];
         const y: number = spot[1];
         const line: number = 0.08 * size;
-        const solid: PathData = { verbs: [], points: [] };
-        const lines: PathData = { verbs: [], points: [] };
-        const target: PathData = mark.filled ? solid : lines;
-        const inset: number = mark.filled ? 0 : line / 2;
+        const path: PathData = { verbs: [], points: [] };
+        const round: (radiusX: number, radiusY: number, angle: number, open: boolean) => void = (radiusX: number, radiusY: number, angle: number, open: boolean): void => {
+            this.ellipse(path, x, y, radiusX, radiusY, angle);
+            if (open) {
+                this.ellipse(path, x, y, radiusX - line, line - radiusY, angle);
+            }
+        };
         if (mark.shape === "dot") {
-            this.ellipse(target, x, y, 0.19 * size - inset, 0.19 * size - inset, 0);
+            round(0.19 * size, 0.19 * size, 0, !mark.filled);
         } else if (mark.shape === "circle") {
-            this.ellipse(target, x, y, 0.36 * size - inset, 0.36 * size - inset, 0);
+            round(0.36 * size, 0.36 * size, 0, !mark.filled);
         } else if (mark.shape === "double-circle") {
-            this.ellipse(lines, x, y, 0.4 * size - line / 2, 0.4 * size - line / 2, 0);
-            this.ellipse(target, x, y, 0.2 * size - inset, 0.2 * size - inset, 0);
+            round(0.4 * size, 0.4 * size, 0, true);
+            round(0.2 * size, 0.2 * size, 0, !mark.filled);
         } else if (mark.shape === "triangle") {
-            const half: number = 0.4 * size - inset;
-            target.verbs.push(PathGeometry.MOVE, PathGeometry.LINE, PathGeometry.LINE, PathGeometry.CLOSE);
-            target.points.push(x, y - 0.36 * size + inset, x + half, y + 0.3 * size - inset, x - half, y + 0.3 * size - inset);
+            this.triangle(path, x, y, size, mark.filled ? 0 : line);
         } else {
-            this.ellipse(target, x, y, 0.11 * size - inset, 0.3 * size - inset, Math.PI / 7);
+            round(0.11 * size, 0.3 * size, Math.PI / 7, !mark.filled);
         }
-        if (solid.verbs.length > 0 && this.colors.fill(color, style, pdf, 1)) {
-            this.geometry.trace(solid, pdf.content);
-            pdf.content.fill(false);
+        pdf.content.save();
+        if (this.colors.fill(color, style, pdf, opacity)) {
+            this.geometry.trace(path, pdf.content);
+            pdf.content.fill(this.keywords(this.paintValue(style, EMPHASIS, "fill-rule"))[0] === "evenodd");
         }
-        if (lines.verbs.length > 0 && this.colors.stroke(color, style, pdf, 1)) {
-            pdf.content.lineWidth(line);
-            pdf.content.lineJoin(MITER_JOIN);
-            this.geometry.trace(lines, pdf.content);
-            pdf.content.stroke();
+        pdf.content.restore();
+        this.strokeShape(style, EMPHASIS, (): PathData => path, [x - size / 2, y - size / 2, size, size], pdf);
+    }
+
+    private triangle(path: PathData, x: number, y: number, size: number, line: number): void {
+        const half: number = 0.4 * size;
+        const top: number = y - 0.36 * size;
+        const base: number = y + 0.3 * size;
+        path.verbs.push(PathGeometry.MOVE, PathGeometry.LINE, PathGeometry.LINE, PathGeometry.CLOSE);
+        path.points.push(x, top, x + half, base, x - half, base);
+        if (line <= 0) {
+            return;
         }
+        // The inner edge at an even distance is the triangle scaled about its incenter.
+        const radius: number = half * (base - top) / (half + Math.hypot(half, base - top));
+        const centre: number = base - radius;
+        const scale: number = (radius - line) / radius;
+        path.verbs.push(PathGeometry.MOVE, PathGeometry.LINE, PathGeometry.LINE, PathGeometry.CLOSE);
+        path.points.push(x, centre + (top - centre) * scale, x - half * scale, centre + (base - centre) * scale, x + half * scale, centre + (base - centre) * scale);
     }
 
     private ellipse(path: PathData, x: number, y: number, radiusX: number, radiusY: number, angle: number): void {
@@ -1219,7 +1255,7 @@ export class TextPainter {
             const placement: Placement = this.pieceGlyphs(line, piece, transform);
             let own: Box | undefined = this.mapped(this.ink(placement.glyphs, this.strokeReach(style, "")), placement.matrix);
             // §3.1: a mark is half the size of the text, centered on its spot.
-            const half: number = piece.run.size / 4;
+            const half: number = piece.run.size / 4 + this.strokeReach(style, EMPHASIS);
             for (const spot of placement.marks ?? []) {
                 own = this.union(own, [spot[0] - half, spot[1] - half, 2 * half, 2 * half]);
             }
@@ -1322,19 +1358,17 @@ export class TextPainter {
         }
     }
 
-    private fillText(glyphs: ReadonlyArray<PlacedGlyph>, style: ComputedStyle, pdf: PdfPage): boolean {
+    private fillText(glyphs: ReadonlyArray<PlacedGlyph>, color: CssValue | undefined, opacity: number, style: ComputedStyle, replica: boolean, pdf: PdfPage): boolean {
         // CSS Fill and Stroke 3 §3.3.1: the fill color is drawn when the final layer of fill-image is none, and §3.4.1:
         // fill-opacity is "the opacity of the painting operation used to fill".
-        const values: Values = style.values;
-        const opacity: number = this.opacity(values["fill-opacity"]);
         pdf.content.save();
-        const filled: boolean = this.colors.fill(values["fill-color"], style, pdf, opacity);
+        const filled: boolean = this.colors.fill(color, style, pdf, opacity);
         const colored: Set<PlacedGlyph> = new Set<PlacedGlyph>(filled ? glyphs.filter((placed: PlacedGlyph) => this.colorGlyphs.colored(placed.font, placed.glyph)) : []);
         // A font without outlines is written with no font program, so a viewer would fill its glyphs with another font's;
         // such a glyph that has no color image is only text.
         const plain: Array<PlacedGlyph> = filled ? glyphs.filter((placed: PlacedGlyph) => !colored.has(placed) && this.colorGlyphs.outlined(placed.font)) : [];
         if (plain.length > 0) {
-            this.show(plain, pdf, FILL, false);
+            this.show(plain, pdf, FILL, replica);
         }
         pdf.content.restore();
         // OpenType COLR: a color glyph is shown "prior to final presentation of glyphs" instead of its base glyph, which
@@ -1342,7 +1376,7 @@ export class TextPainter {
         const invisible: Array<PlacedGlyph> = filled ? glyphs.filter((placed: PlacedGlyph) => colored.has(placed) === this.colorGlyphs.outlined(placed.font)) : [];
         if (invisible.length > 0) {
             pdf.content.save();
-            this.show(invisible, pdf, INVISIBLE, false);
+            this.show(invisible, pdf, INVISIBLE, replica);
             pdf.content.restore();
         }
         if (colored.size > 0) {
@@ -1357,7 +1391,7 @@ export class TextPainter {
         let shown: boolean = filled;
         const outlined: Array<PlacedGlyph> = glyphs.filter((placed: PlacedGlyph) => this.colorGlyphs.outlined(placed.font));
         this.strokeLayers(style, "", pdf, (layer: number, width: number, color: CssValue, opacity: number): void => {
-            if (outlined.length > 0 && this.outline(outlined, style, layer, width, color, opacity, shown, pdf)) {
+            if (outlined.length > 0 && this.outline(outlined, style, "", layer, width, color, opacity, shown, pdf)) {
                 shown = true;
             }
         });
@@ -1397,11 +1431,12 @@ export class TextPainter {
         }
     }
 
-    private outline(glyphs: ReadonlyArray<PlacedGlyph>, style: ComputedStyle, layer: number, width: number, color: CssValue, opacity: number, shown: boolean, pdf: PdfPage): boolean {
+    private outline(glyphs: ReadonlyArray<PlacedGlyph>, style: ComputedStyle, prefix: string, layer: number, width: number, color: CssValue, opacity: number,
+        shown: boolean, pdf: PdfPage): boolean {
         // §4.2.2: an inset or outset stroke lies inside or outside the outline, so it is drawn twice as wide and kept to the
         // glyphs or to what is around them. What PDF's stroke draws is drawn by it; the rest is the stroke shape, filled.
-        const align: string = this.keywords(style.values["stroke-align"])[0] ?? "center";
-        const stroke: StrokeStyle = this.strokeOf(style, "", layer, align === "center" ? width : 2 * width, align === "inset");
+        const align: string = this.keywords(this.paintValue(style, prefix, "stroke-align"))[0] ?? "center";
+        const stroke: StrokeStyle = this.strokeOf(style, prefix, layer, align === "center" ? width : 2 * width, align === "inset");
         if (align !== "inset" && this.drawable(stroke)) {
             // SVG 2 §11.9: the equivalent path of text has "one subpath per glyph" around its shape, and PDF strokes a glyph's
             // contours as they are, so a run with a glyph whose contours overlap is stroked as a path.

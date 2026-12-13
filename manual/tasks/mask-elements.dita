@@ -117,7 +117,30 @@
 </pre>
                 </stepxmp>
             </step>
+            <step id="mask-border">
+                <cmd>Mask the border of a box with one image</cmd>
+                <info>
+                    <p>The <codeph>mask-border</codeph> property cuts one image into nine slices and fits them to a box, as <codeph>border-image</codeph> does. The corners go to the corners of the box and the edges run along its sides, so the same image masks boxes of every size. By default the mask is read from the alpha of the image.</p>
+                    <ul>
+                        <li><codeph>mask-border-source</codeph> names the image.</li>
+                        <li><codeph>mask-border-slice</codeph> says how far from each edge of the image the cuts are made. The middle slice leaves the middle of the box unmasked. With <codeph>fill</codeph>, the middle slice masks it.</li>
+                        <li><codeph>mask-border-width</codeph> sets how wide the edges of the mask are on the box.</li>
+                        <li><codeph>mask-border-outset</codeph> extends the mask beyond the border of the box.</li>
+                        <li><codeph>mask-border-repeat</codeph> says how the edge slices run along the sides: <codeph>stretch</codeph>, <codeph>repeat</codeph>, <codeph>round</codeph> or <codeph>space</codeph>.</li>
+                        <li><codeph>mask-border-mode</codeph> is <codeph>alpha</codeph> or <codeph>luminance</codeph>.</li>
+                    </ul>
+                    <p>The shorthand <codeph>mask-border</codeph> writes the source, then the slice, the width and the outset separated by <codeph>/</codeph>, then the repeat and the mode. A box with <codeph>mask-image</codeph> and <codeph>mask-border</codeph> gets both masks, one after the other. The first rule below gives a box a soft edge. The second cuts its edge like that of a postage stamp.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">.soft {
+    mask-border: url(mask-soft.svg) 30 / 24pt;
+}
+.stamp {
+    mask-border: url(mask-frame.svg) 30 / 10pt round;
+}
+</pre>
+                </stepxmp>
+            </step>
         </steps>
-        <!-- TODO: mask-border -->
     </taskbody>
 </task>
