@@ -123,7 +123,75 @@
                     <p>The <codeph>corner</codeph> property and the properties <codeph>corner-top-left</codeph>, <codeph>corner-top</codeph> and the like set the radius of a corner or of a side too.</p>
                     <p>The rounded corner clips the background of the box, and the border follows the curve. If the radii of a side are larger than the side, CSSPager makes all the radii of the box smaller in the same proportion, until they fit. The inner edge of a border has a radius that is the outer radius less the width of the border.</p>
                     <!-- TODO: corner-shape and the corner-*-shape properties are read and ignored; the corners are always round -->
-                    <!-- TODO: border-image and its longhands, border-clip and its variants, border-limit and border-shape have no effect in the PDF -->
+                    <!-- TODO: border-clip and its variants, border-limit and border-shape have no effect in the PDF -->
+                </info>
+            </step>
+            <step id="use-an-image">
+                <cmd>Draw a border with an image</cmd>
+                <info>
+                    <p>The <codeph>border-image</codeph> property draws an image in place of the border styles. CSSPager cuts the image into nine parts with two horizontal and two vertical lines. The four corner parts go to the corners of the border, and the four edge parts go along its sides.</p>
+                    <p>The number after the image says how far from each edge of the image to cut. This note uses an image that is 90 units wide and high, so a cut at 30 makes nine equal parts:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">note {
+    border: 12pt solid gray;
+    border-image: url(diamonds.svg) 30;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>A number counts pixels of a bitmap image, or units of the size of a vector image. A percentage is a part of the width or of the height of the image. Write one to four values for the top, right, bottom and left cuts, as in <codeph>margin</codeph>.</p>
+                    <p>The image parts are as wide as the borders, so give the box a border width and a border style. CSSPager shows that border if it cannot read the image.</p>
+                    <p>The edge parts are stretched to the length of their sides. Add <codeph>round</codeph> to repeat them a whole number of times, scaled to fit exactly:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">tip {
+    border: 12pt solid gray;
+    border-image: url(diamonds.svg) 30 round;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <fig id="border-image-parts">
+                        <title>A border image with stretched and with repeated edges</title>
+                        <image href="../images/border-image.svg" placement="break" scale="75">
+                            <alt>On the left, an image of eight diamonds divided into nine squares by two horizontal and two vertical lines. In the middle, a box whose corners show the corner diamonds and whose sides each show one long diamond. On the right, a box whose sides show rows of small diamonds.</alt>
+                        </image>
+                    </fig>
+                    <p>The other choices are <codeph>repeat</codeph>, which centers the copies and cuts those at the ends, and <codeph>space</codeph>, which keeps whole copies and shares the remaining space between them. Write two keywords to treat the top and bottom edges differently from the left and right ones.</p>
+                    <p>The middle part of the image is not drawn. Add <codeph>fill</codeph> to draw it over the background of the box, behind its content:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">card {
+    border: 18pt solid #2c5f8a;
+    border-image: url(ornament.svg) 30 fill;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>After the cuts you can write a slash and the width of the image border, and a second slash and the outset, which is how far the image reaches outside the box. Neither one moves the text. Here the box has a border of 1pt, and the image is 12pt wide and starts 6pt outside it:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">sidebar {
+    border: 1pt solid gray;
+    padding: 12pt;
+    border-image: url(diamonds.svg) 30 / 12pt / 6pt round;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The image can be any value that <codeph>background-image</codeph> takes, a gradient included:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">warning {
+    border: 4pt solid #c0392b;
+    border-image: linear-gradient(#2c5f8a, #c0392b) 1;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>border-radius</codeph> does not round a border image. Where a box breaks between columns or pages, the image is cut with the box, unless you set <codeph>box-decoration-break: clone</codeph>. A table with <codeph>border-collapse: collapse</codeph> and its cells have no border image.</p>
+                    <p>The <codeph>border</codeph> property removes a border image, so write <codeph>border-image</codeph> after it.</p>
                 </info>
             </step>
             <step id="outline-a-box">

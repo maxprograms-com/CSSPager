@@ -20,7 +20,7 @@
 
 import { XMLAttribute } from "typesxml";
 import type { CssValue } from "../css/values/CssValue.js";
-import type { ImageFormats } from "../images/ImageFormats.js";
+import type { ElementDependencies, ImageFormat, ImageFormats } from "../images/ImageFormats.js";
 import { SourceElement } from "../parse/SourceElement.js";
 import type { ElementBox }from "../pdf/BoxTree.js";
 import type { ComputedStyle } from "../pdf/ComputedStyle.js";
@@ -28,15 +28,15 @@ import { SelectorMatcher } from "../pdf/SelectorMatcher.js";
 import { SvgImage } from "../svg/SvgImage.js";
 import type { ImageResource, PdfPage } from "../writer/PdfPage.js";
 import type { PageLayout } from "../pages/PageDriver.js";
-import type { ImagePainter, Natural } from "./ImagePainter.js";
+import type { ElementSources, ImagePainter, Natural } from "./ImagePainter.js";
 import type { ElementCopy, PagePainter } from "./PagePainter.js";
 
 const PAINT_SERVERS: ReadonlySet<string> = new Set<string>(["linearGradient", "radialGradient", "pattern"]);
-const IMAGE_PROPERTIES: ReadonlyArray<string> = ["background-image", "shape-outside"];
+const IMAGE_PROPERTIES: ReadonlyArray<string> = ["background-image", "border-image-source", "shape-outside"];
 const NO_NATURAL: Natural = [undefined, undefined, undefined];
 const LAYOUT_LIMIT: number = 8;
 
-export class ElementImages {
+export class ElementImages implements ElementSources {
 
     private readonly root: SourceElement;
     private readonly prefixes: ReadonlyMap<string, string>;
@@ -100,12 +100,12 @@ export class ElementImages {
             return false;
         }
         const box: ElementBox | undefined = this.principals.get(element);
-        return this.isPaintServer(element) || (box !== undefined && makesImage(box));
+        return this.isPaintServer(element) || (box === undefined ? this.formats.elementFormat(element)?.isElementSource?.(element) === true : makesImage(box));
     }
 
-    natural(id: string, style: ComputedStyle): Natural | undefined {
+    natural(id: string, style: ComputedStyle, user?: SourceElement): Natural | undefined {
         const element: SourceElement | undefined = this.element(id);
-        if (element === undefined || this.cyclic(element, style)) {
+        if (element === undefined || this.cyclic(element, style, user)) {
             return undefined;
         }
         if (this.isPaintServer(element)) {
@@ -118,9 +118,9 @@ export class ElementImages {
         return this.given.get(id);
     }
 
-    paint(id: string, target: readonly [number, number, number, number], style: ComputedStyle, pdf: PdfPage, images: ImagePainter): void {
+    paint(id: string, target: readonly [number, number, number, number], style: ComputedStyle, pdf: PdfPage, images: ImagePainter, user?: SourceElement): void {
         const element: SourceElement | undefined = this.element(id);
-        if (element === undefined || this.cyclic(element, style) || this.drawing.has(id)) {
+        if (element === undefined || this.cyclic(element, style, user) || this.drawing.has(id)) {
             return;
         }
         if (this.isPaintServer(element)) {
@@ -139,6 +139,9 @@ export class ElementImages {
             this.drawing.add(id);
             form = this.painter.elementForm(copy);
             this.drawing.delete(id);
+            if (form === undefined) {
+                return;
+            }
             this.forms.set(id, form);
         }
         pdf.content.save();
@@ -182,8 +185,8 @@ export class ElementImages {
         return this.ids.get(id);
     }
 
-    private cyclic(element: SourceElement, style: ComputedStyle): boolean {
-        // CSS Images 4 §2.7.3: an element depends on its children and on what its element() functions reference.
+    private cyclic(element: SourceElement, style: ComputedStyle, user?: SourceElement): boolean {
+        // CSS Images 4 §2.7.3: an element depends on its children, on what its element() functions reference, and on what SVG has it refer to.
         if (this.users === undefined) {
             if (this.boxes === undefined) {
                 return false;
@@ -191,9 +194,8 @@ export class ElementImages {
             this.users = new Map<ComputedStyle, ElementBox>();
             this.index(this.boxes);
         }
-        const user: ElementBox | undefined = this.users.get(style);
-        const target: ElementBox | undefined = this.principals.get(element);
-        return user !== undefined && target !== undefined && this.reaches(target, user, new Set<ElementBox>());
+        const from: ElementBox | SourceElement | undefined = user ?? this.users.get(style);
+        return from !== undefined && this.reaches(element, from, new Set<SourceElement>());
     }
 
     private index(box: ElementBox): void {
@@ -208,32 +210,63 @@ export class ElementImages {
         }
     }
 
-    private reaches(from: ElementBox, user: ElementBox, seen: Set<ElementBox>): boolean {
-        if (from === user) {
+    private reaches(element: SourceElement, user: ElementBox | SourceElement, seen: Set<SourceElement>): boolean {
+        if (element === user) {
             return true;
         }
-        if (seen.has(from)) {
+        if (seen.has(element)) {
             return false;
         }
-        seen.add(from);
+        seen.add(element);
+        const box: ElementBox | undefined = this.principals.get(element);
+        return box === undefined ? this.treeReaches(element, user, seen) : this.boxReaches(box, user, seen);
+    }
+
+    private boxReaches(box: ElementBox, user: ElementBox | SourceElement, seen: Set<SourceElement>): boolean {
+        if (box === user || (box.element !== undefined && box.element === user)) {
+            return true;
+        }
+        // The descendants of an element that another format draws, such as those of an svg element, make no boxes.
+        if (box.element !== undefined && box.pseudoElement === undefined && this.formats.ownsElement(box.element) && this.treeReaches(box.element, user, seen)) {
+            return true;
+        }
         const found: Array<string> = [];
         for (const property of IMAGE_PROPERTIES) {
-            this.references(from.style.values[property], found);
+            this.references(box.style.values[property], found);
         }
-        for (const child of from.children) {
+        for (const child of box.children) {
             if (child.kind === "box") {
-                if (this.reaches(child, user, seen)) {
+                if (this.boxReaches(child, user, seen)) {
                     return true;
                 }
             } else if (child.kind === "deferred") {
                 this.references(child.value, found);
             }
         }
-        return found.some((id: string): boolean => {
-            const element: SourceElement | undefined = this.element(id);
-            const target: ElementBox | undefined = element === undefined ? undefined : this.principals.get(element);
-            return target !== undefined && this.reaches(target, user, seen);
-        });
+        return found.some((id: string): boolean => this.idReaches(id, user, seen));
+    }
+
+    private treeReaches(element: SourceElement, user: ElementBox | SourceElement, seen: Set<SourceElement>): boolean {
+        const pending: Array<SourceElement> = [element];
+        while (pending.length > 0) {
+            const current: SourceElement = pending.pop() as SourceElement;
+            if (current === user) {
+                return true;
+            }
+            const format: ImageFormat | undefined = this.formats.elementFormat(current);
+            const found: ElementDependencies | undefined = format?.elementDependencies?.(current);
+            if (found !== undefined && (found.ids.some((id: string): boolean => this.idReaches(id, user, seen))
+                || found.elements.some((target: SourceElement): boolean => this.reaches(target, user, seen)))) {
+                return true;
+            }
+            pending.push(...current.getChildren() as Array<SourceElement>);
+        }
+        return false;
+    }
+
+    private idReaches(id: string, user: ElementBox | SourceElement, seen: Set<SourceElement>): boolean {
+        const element: SourceElement | undefined = this.element(id);
+        return element !== undefined && this.reaches(element, user, seen);
     }
 
     private references(value: CssValue | undefined, found: Array<string>): void {

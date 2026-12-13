@@ -517,6 +517,58 @@
                 </tgroup>
             </table>
         </section>
+        <section id="box-border-images">
+            <title>Border images</title>
+            <table id="box-border-images__table">
+                <tgroup cols="5">
+                    <thead conkeyref="ref-headers/head-properties"><row><entry/><entry/><entry/><entry/><entry/></row></thead>
+                    <tbody>
+                        <row>
+                            <entry><codeph>border-image</codeph></entry>
+                            <entry>Sets the five border image properties. A part that you leave out takes its initial value.</entry>
+                            <entry>An image, the slices with an optional <codeph>/</codeph> width and <codeph>/</codeph> outset, and the repetition, in any order. The width can be empty between the two slashes.</entry>
+                            <entry>See the individual properties</entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-border-image" scope="external" format="html">CSS Borders 4 §4.7</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>border-image-source</codeph></entry>
+                            <entry>Sets the image that is drawn in place of the border styles.</entry>
+                            <entry><codeph>none</codeph> or an image</entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-border-image-source" scope="external" format="html">CSS Borders 4 §4.1</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>border-image-slice</codeph></entry>
+                            <entry>Sets how far from the top, right, bottom and left edges of the image it is cut. <codeph>fill</codeph> draws the middle part.</entry>
+                            <entry>One to four non-negative numbers or percentages, and an optional <codeph>fill</codeph></entry>
+                            <entry><codeph>100%</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-border-image-slice" scope="external" format="html">CSS Borders 4 §4.2</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>border-image-width</codeph></entry>
+                            <entry>Sets the width of the image border on each side. A number multiplies the border width. A percentage is a part of the area that the image covers. <codeph>auto</codeph> is the size of the slice, or the border width if the image has no size. Widths that would overlap are all reduced in the same proportion.</entry>
+                            <entry>One to four non-negative lengths, percentages or numbers, or <codeph>auto</codeph></entry>
+                            <entry><codeph>1</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-border-image-width" scope="external" format="html">CSS Borders 4 §4.3</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>border-image-outset</codeph></entry>
+                            <entry>Sets how far the image reaches outside the border box. A number multiplies the border width. The outset takes no space.</entry>
+                            <entry>One to four non-negative lengths or numbers</entry>
+                            <entry><codeph>0</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-border-image-outset" scope="external" format="html">CSS Borders 4 §4.4</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>border-image-repeat</codeph></entry>
+                            <entry>Sets how the edge and middle parts fill their areas. The first keyword is for the horizontal direction and the second for the vertical one.</entry>
+                            <entry>One or two of <codeph>stretch</codeph>, <codeph>repeat</codeph>, <codeph>round</codeph> and <codeph>space</codeph></entry>
+                            <entry><codeph>stretch</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-border-image-repeat" scope="external" format="html">CSS Borders 4 §4.5</xref></entry>
+                        </row>
+                    </tbody>
+                </tgroup>
+            </table>
+        </section>
         <section id="box-radii">
             <title>Rounded corners</title>
             <table id="box-radii__table">
@@ -863,6 +915,6 @@
                 </tgroup>
             </table>
         </section>
-        <!-- TODO: border-image and its longhands, border-clip and its variants, border-limit and border-shape have no rows until CSSPager paints them -->
+        <!-- TODO: border-clip and its variants, border-limit and border-shape have no rows until CSSPager paints them -->
     </refbody>
 </reference>

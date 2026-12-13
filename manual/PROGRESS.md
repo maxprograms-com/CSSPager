@@ -395,12 +395,12 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] border-color
 - [x] border-end-end-radius
 - [x] border-end-start-radius
-- [ ] border-image
-- [ ] border-image-outset
-- [ ] border-image-repeat
-- [ ] border-image-slice
-- [ ] border-image-source
-- [ ] border-image-width
+- [x] border-image
+- [x] border-image-outset
+- [x] border-image-repeat
+- [x] border-image-slice
+- [x] border-image-source
+- [x] border-image-width
 - [x] border-inline
 - [ ] border-inline-clip
 - [x] border-inline-color

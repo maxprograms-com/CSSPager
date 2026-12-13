@@ -39,6 +39,7 @@ import type { ColorStop, PdfShadings, ShadingRepeat, ShadingResource } from "../
 import { PdfSyntax } from "../writer/PdfSyntax.js";
 import type { Box, Facet, Homography, Matrix, Matrix4, SvgPath } from "./SvgGeometry.js";
 import { SvgGeometry } from "./SvgGeometry.js";
+import { SvgElementImages } from "./SvgElementImages.js";
 import type { SvgImage } from "./SvgImage.js";
 import type { SvgNode, SvgStyles } from "./SvgStyles.js";
 import { SvgText } from "./SvgText.js";
@@ -66,6 +67,21 @@ const LARGEST_IMAGE: number = 4096 * 4096;
 const MAX_TAPS: number = 16;
 const NEAREST_RENDERING: ReadonlySet<string> = new Set<string>(["crisp-edges", "optimizespeed"]);
 
+const DEFAULT_VIEWPORT: readonly [number, number] = [300, 150];
+const CONTAINERS: ReadonlySet<string> = new Set<string>(["svg", "g", "a", "switch"]);
+const RENDERABLE: ReadonlySet<string> = new Set<string>([...CONTAINERS, ...SHAPES, "use", "image", "text"]);
+const STACKING_PROPERTIES: ReadonlyArray<string> = ["clip-path", "mask", "mask-image", "filter", "transform", "translate", "rotate", "scale", "perspective"];
+const REFERRING_PROPERTIES: ReadonlyArray<string> = ["mask-image", "mask", "clip-path", "fill", "stroke", "marker-start", "marker-mid", "marker-end"];
+const REFERRING_ELEMENTS: ReadonlySet<string> = new Set<string>(["use", "pattern", "linearGradient", "radialGradient", "textPath"]);
+
+interface ElementPlace {
+    node: SvgNode;
+    style: ComputedStyle;
+    parent: ComputedStyle;
+    viewport: readonly [number, number];
+    scale: readonly [number, number];
+}
+
 type Plane = readonly [() => void, Box, Matrix4];
 
 type Space = readonly [Array<Plane | undefined>, Matrix4, boolean];
@@ -85,6 +101,7 @@ export class SvgPainter {
     private scale: number = 1;
     private space?: Space;
     private projection?: Homography;
+    private untransformed?: XMLElement;
     private collecting: boolean = false;
     private growth: number = 0;
     private links: Array<readonly [PageRectangle, string, boolean]> = [];
@@ -199,6 +216,223 @@ export class SvgPainter {
             this.growth = savedGrowth;
         }
         return ink === undefined || growth <= 0 ? ink : [ink[0] - growth / 2, ink[1] - growth / 2, ink[2] + growth, ink[3] + growth];
+    }
+
+    isElementSource(styles: SvgStyles, element: XMLElement): boolean {
+        // CSS Images 4 §2.7: an element that is rendered and generates a stacking context.
+        let found: boolean = false;
+        this.inDocument(styles, DEFAULT_VIEWPORT[0], DEFAULT_VIEWPORT[1], undefined, undefined, () => {
+            const place: ElementPlace | undefined = this.elementPlace(element, DEFAULT_VIEWPORT[0], DEFAULT_VIEWPORT[1]);
+            found = place !== undefined && this.stacks(place.node, place.style);
+        });
+        return found;
+    }
+
+    elementSize(styles: SvgStyles, element: XMLElement, width: number, height: number): readonly [number, number] | undefined {
+        let size: readonly [number, number] | undefined;
+        this.asElement(styles, element, width, height, (place: ElementPlace, box: Box) => {
+            size = [box[2] * Math.abs(place.scale[0]), box[3] * Math.abs(place.scale[1])];
+        });
+        return size;
+    }
+
+    elementForm(styles: SvgStyles, element: XMLElement, width: number, height: number): ImageResource | undefined {
+        // CSS Images 4 §2.7: the element and its descendants over a transparent canvas, its decorated box flush with the image.
+        let resource: ImageResource | undefined;
+        this.asElement(styles, element, width, height, (place: ElementPlace, box: Box) => {
+            const [across, down]: readonly [number, number] = place.scale;
+            const area: Box = [0, 0, box[2] * Math.abs(across), box[3] * Math.abs(down)];
+            if (!(area[2] > 0) || !(area[3] > 0)) {
+                return;
+            }
+            const form: PdfPage = this.document.startForm(area[2], area[3], false);
+            this.drawIn(form, SvgGeometry.IDENTITY, area, () => this.transformed([across, 0, 0, down, -box[0] * across, -box[1] * down],
+                () => this.render(place.node, place.parent)), SvgGeometry.IDENTITY);
+            resource = this.document.finishForm(form, area, SvgGeometry.IDENTITY);
+        });
+        return resource;
+    }
+
+    paintServerForm(styles: SvgStyles, element: XMLElement, id: string, width: number, height: number): ImageResource {
+        // CSS Images 4 §2.7.1: the coordinate systems of a paint server start at the corner of the concrete object size, which they take.
+        const area: Box = [0, 0, width, height];
+        const form: PdfPage = this.document.startForm(width, height, false);
+        this.apart(() => this.withProfiles(styles, () => this.inDocument(styles, width, height, undefined, undefined, () => this.drawIn(form, SvgGeometry.IDENTITY, area, () => {
+            const [node, style]: readonly [SvgNode, ComputedStyle] = styles.placed(element);
+            this.pdf.content.save();
+            if (this.paintWith({ kind: "url", href: "#" + encodeURIComponent(id) }, 1, false, node, style, area)
+                && this.outline(this.geometry.rectangle(0, 0, width, height, 0, 0))) {
+                this.painted(false);
+            }
+            this.pdf.content.restore();
+        }, SvgGeometry.IDENTITY))));
+        return this.document.finishForm(form, area, SvgGeometry.IDENTITY);
+    }
+
+    references(styles: SvgStyles, element: XMLElement): readonly [ReadonlyArray<string>, ReadonlyArray<XMLElement>] {
+        // CSS Images 4 §2.7.3: what an SVG element renders of another one, through element() or through a reference of SVG.
+        const ids: Array<string> = [];
+        const targets: Array<XMLElement> = [];
+        if (!styles.isSvg(element)) {
+            return [ids, targets];
+        }
+        const refer: (href: string) => void = (href: string): void => {
+            const url: string = styles.resolve(href);
+            const hash: number = url.indexOf("#");
+            const address: string = url.substring(0, hash);
+            const target: XMLElement | undefined = hash < 0 || (address.length > 0 && address !== styles.url.split("#")[0]) ? undefined
+                : styles.element(BaseUrls.percentDecoded(url.substring(hash + 1)).toString("utf8"));
+            if (target !== undefined) {
+                targets.push(target);
+            }
+        };
+        const read: (value: CssValue | undefined) => void = (value: CssValue | undefined): void => {
+            if (value === undefined) {
+                return;
+            }
+            if (value.kind === "url") {
+                refer(value.href);
+            } else if (value.kind === "list") {
+                value.items.forEach(read);
+            } else if (value.kind === "function") {
+                if (value.name === "element" && value.args[0]?.kind === "hash") {
+                    ids.push(value.args[0].value);
+                }
+                value.args.forEach(read);
+            }
+        };
+        const style: ComputedStyle = styles.placed(element)[1];
+        for (const property of REFERRING_PROPERTIES) {
+            read(style.values[property]);
+        }
+        const href: string | undefined = REFERRING_ELEMENTS.has(styles.localName(element)) ? styles.href(element) : undefined;
+        if (href !== undefined) {
+            refer(href);
+        }
+        return [ids, targets];
+    }
+
+    private asElement(styles: SvgStyles, element: XMLElement, width: number, height: number, use: (place: ElementPlace, box: Box) => void): void {
+        // CSS Images 4 §2.7: the transforms of the element and its ancestors are ignored, and its size is the one it has in the document.
+        this.apart(() => this.withProfiles(styles, () => this.inDocument(styles, width, height, undefined, undefined, () => {
+            const place: ElementPlace | undefined = this.elementPlace(element, width, height);
+            if (place === undefined) {
+                return;
+            }
+            this.untransformed = element;
+            this.inDocument(styles, place.viewport[0], place.viewport[1], undefined, undefined, () => {
+                const box: Box | undefined = this.bbox(place.node, place.style, "decorated");
+                if (box !== undefined) {
+                    use(place, box);
+                }
+            });
+        })));
+    }
+
+    apart(draw: () => void): void {
+        // A drawing of its own, which can be asked for while this painter is drawing something else.
+        const saved: readonly [number, Array<readonly [PageRectangle, string, boolean]>, number, number, Matrix, Matrix, number, boolean] =
+            [this.scale, this.links, this.formHeight, this.quiet, this.ctm, this.origin, this.growth, this.collecting];
+        const projection: Homography | undefined = this.projection;
+        const space: Space | undefined = this.space;
+        const tiling: (() => void) | undefined = this.tiling;
+        const untransformed: XMLElement | undefined = this.untransformed;
+        this.scale = 1;
+        this.links = [];
+        this.formHeight = 0;
+        this.quiet = 1;
+        this.ctm = SvgGeometry.IDENTITY;
+        this.origin = SvgGeometry.IDENTITY;
+        this.growth = 0;
+        this.collecting = false;
+        delete this.projection;
+        delete this.space;
+        delete this.untransformed;
+        try {
+            draw();
+        } finally {
+            [this.scale, this.links, this.formHeight, this.quiet, this.ctm, this.origin, this.growth, this.collecting] = saved;
+            this.setProjection(projection);
+            if (space === undefined) {
+                delete this.space;
+            } else {
+                this.space = space;
+            }
+            if (tiling === undefined) {
+                delete this.tiling;
+            } else {
+                this.tiling = tiling;
+            }
+            if (untransformed === undefined) {
+                delete this.untransformed;
+            } else {
+                this.untransformed = untransformed;
+            }
+        }
+    }
+
+    private elementPlace(element: XMLElement, width: number, height: number): ElementPlace | undefined {
+        // The element inside its document, with the size its percentages refer to and the scale of the viewports around it;
+        // undefined when it is not rendered where it stands.
+        const styles: SvgStyles = this.styles;
+        const chain: Array<SvgNode> = [];
+        for (let node: SvgNode | undefined = styles.placed(element)[0]; node !== undefined; node = node.element === styles.root ? undefined : node.parent) {
+            chain.unshift(node);
+        }
+        if (chain.length < 2 || chain[0].element !== styles.root) {
+            return undefined;
+        }
+        let viewport: readonly [number, number] = [width, height];
+        let across: number = 1;
+        let down: number = 1;
+        for (let index: number = 0; index < chain.length; index++) {
+            const node: SvgNode = chain[index];
+            const last: boolean = index === chain.length - 1;
+            const name: string = styles.localName(node.element);
+            const style: ComputedStyle = styles.style(node);
+            if (!styles.isSvg(node.element) || !(last ? RENDERABLE : CONTAINERS).has(name) || !this.passes(node.element) || this.keyword(style.values["display"]) === "none"
+                || (last && this.boxless(style))) {
+                return undefined;
+            }
+            if (index > 0 && styles.localName(chain[index - 1].element) === "switch"
+                && chain[index - 1].element.getChildren().find((child: XMLElement) => styles.isSvg(child) && this.passes(child)) !== node.element) {
+                return undefined;
+            }
+            if (last) {
+                return { node, style, parent: styles.style(chain[index - 1]), viewport, scale: [across, down] };
+            }
+            if (name === "svg" && !this.boxless(style)) {
+                let found: readonly [Matrix, number, number] | undefined;
+                this.inDocument(styles, viewport[0], viewport[1], undefined, undefined, () => {
+                    found = this.placement(node.element, index === 0 ? [0, 0, width, height] : this.rectangle(style), undefined);
+                });
+                if (found === undefined) {
+                    return undefined;
+                }
+                across *= found[0][0];
+                down *= found[0][3];
+                viewport = [found[1], found[2]];
+            }
+        }
+        return undefined;
+    }
+
+    private stacks(node: SvgNode, style: ComputedStyle): boolean {
+        // SVG 2 §3.4.1, with the properties of other specifications that make a stacking context for an SVG element.
+        const name: string = this.styles.localName(node.element);
+        const values: Readonly<Record<string, CssValue>> = style.values;
+        const set: (property: string, initial: string) => boolean = (property: string, initial: string): boolean =>
+            values[property] !== undefined && this.keyword(values[property]) !== initial;
+        const overflows: boolean = name === "svg" && ["overflow-x", "overflow-y"].some((property: string) => set(property, "visible"));
+        // CSS Will Change 1 §2: naming in will-change a property that can make a stacking context makes one.
+        const change: CssValue | undefined = values["will-change"];
+        const announced: boolean = change !== undefined && (change.kind === "list" ? change.items : [change]).some((item: CssValue) => {
+            const property: string = this.keyword(item) ?? "";
+            return STACKING_PROPERTIES.includes(property) || ["opacity", "isolation", "mix-blend-mode", "transform-style"].includes(property);
+        });
+        return name === "image" || name === "use" || overflows || announced || set("clip", "auto") || this.fraction(values["opacity"]) < 1
+            || STACKING_PROPERTIES.some((property: string) => set(property, "none")) || this.keyword(values["transform-style"]) === "preserve-3d"
+            || this.keyword(values["isolation"]) === "isolate" || this.blendMode(style) !== "Normal";
     }
 
     private drawIn(pdf: PdfPage, ctm: Matrix, area: Box, draw: () => void, base: Matrix = this.imageMatrix()): void {
@@ -834,7 +1068,8 @@ export class SvgPainter {
     private spatial(node: SvgNode, style: ComputedStyle): Matrix4 {
         // CSS Transforms 2 §11: on clipPath, the gradients and pattern a transform with three-dimensional functions is ignored.
         const values: Readonly<Record<string, CssValue>> = style.values;
-        if (this.boxless(style) || ["transform", "translate", "rotate", "scale"].every((property: string) => values[property] === undefined || this.keyword(values[property]) === "none")) {
+        if (node.element === this.untransformed || this.boxless(style)
+            || ["transform", "translate", "rotate", "scale"].every((property: string) => values[property] === undefined || this.keyword(values[property]) === "none")) {
             return SvgGeometry.IDENTITY4;
         }
         const matrix: Matrix4 = this.geometry.spatial(values, this.reference(node, style));
@@ -856,7 +1091,7 @@ export class SvgPainter {
     private perspective(node: SvgNode): Matrix4 {
         // CSS Transforms 2 §4.1.1: the perspective of the parent, about its perspective-origin in its reference box.
         const parent: SvgNode | undefined = node.parent;
-        if (parent === undefined || FLAT_TRANSFORMS.has(this.styles.localName(parent.element))) {
+        if (node.element === this.untransformed || parent === undefined || FLAT_TRANSFORMS.has(this.styles.localName(parent.element))) {
             return SvgGeometry.IDENTITY4;
         }
         const style: ComputedStyle = this.styles.style(parent);
@@ -2337,6 +2572,7 @@ export class SvgPainter {
             return null;
         }
         const painter: ImagePainter = this.imagePainter();
+        painter.elements = new SvgElementImages(this, this.styles.isEmbedded() ? this.images.hostElements() : undefined, this.styles, node.element);
         const layer: TileLayer = painter.maskTile(this.layerOf(style.values["mask-position"], index), this.layerOf(style.values["mask-size"], index),
             this.layerOf(style.values["mask-repeat"], index));
         const form: PdfPage = this.document.startForm(area[2], area[3], false);

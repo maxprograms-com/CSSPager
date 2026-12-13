@@ -24,6 +24,7 @@ import { PathGeometry } from "../geometry/PathGeometry.js";
 import type { Transform } from "../layout/BoxSizes.js";
 import { BoxSizes } from "../layout/BoxSizes.js";
 import { BoxTransforms } from "../layout/BoxTransforms.js";
+import type { ImageFormat } from "../images/ImageFormats.js";
 import type { AnchorLink, BoxFragment, CollapsedBorders, EdgeSource, LineFragment, ObjectArea, Sides, TextPiece, WholeBox } from "../layout/Fragment.js";
 import type { MarginForms, PageLayout } from "../pages/PageDriver.js";
 import type { PageSetup } from "../PdfGenerator.js";
@@ -39,6 +40,8 @@ import { PdfSyntax } from "../writer/PdfSyntax.js";
 import type { ImageResource, PageRectangle, PdfPage } from "../writer/PdfPage.js";
 import type { BackgroundPlace } from "./BackgroundPainter.js";
 import { BackgroundPainter } from "./BackgroundPainter.js";
+import type { BorderImage } from "./BorderImagePainter.js";
+import { BorderImagePainter } from "./BorderImagePainter.js";
 import type { CornerRadii, PhysicalSides } from "./BorderPainter.js";
 import { BorderPainter } from "./BorderPainter.js";
 import { GapDecorations } from "./GapDecorations.js";
@@ -71,6 +74,13 @@ export interface ElementCopy {
     width: number;
     height: number;
     placements: ReadonlyArray<Placement>;
+    vector?: VectorElement;
+}
+
+interface VectorElement {
+    element: SourceElement;
+    width: number;
+    height: number;
 }
 
 interface Placement {
@@ -146,7 +156,7 @@ const SIDE_NAMES: ReadonlyArray<string> = ["block-start", "inline-end", "block-e
 const PHYSICAL_NAMES: ReadonlyArray<string> = ["top", "right", "bottom", "left"];
 const RULE_WIDTHS: ReadonlyMap<string, number> = new Map<string, number>([["thin", 1], ["medium", 3], ["thick", 5]]);
 const HIDDEN: ReadonlySet<string> = new Set<string>(["hidden", "collapse", "force-hidden"]);
-const UNPAINTED: ReadonlyArray<string> = ["filter", "backdrop-filter", "mask-image", "mask-border-source", "border-image-source"];
+const UNPAINTED: ReadonlyArray<string> = ["filter", "backdrop-filter", "mask-image", "mask-border-source"];
 const OUTLINE_MEDIUM: number = 3;
 const REGION_FLATNESS: number = 0.05;
 const PIECE_TOLERANCE: number = 0.001;
@@ -179,6 +189,7 @@ export class PagePainter {
     private readonly backgrounds: BackgroundPainter;
     private readonly borders: BorderPainter;
     private readonly images: ImagePainter;
+    private readonly borderImages: BorderImagePainter;
     private readonly shadows: ShadowPainter;
     private annotated?: PdfPage;
     private readonly geometry: SvgGeometry = new SvgGeometry();
@@ -202,6 +213,7 @@ export class PagePainter {
         this.borders = new BorderPainter(colors);
         this.images = new ImagePainter(setup.images, this.sizes, document, colors);
         this.images.elements = setup.elements;
+        this.borderImages = new BorderImagePainter(this.images, setup.images, document, this.sizes);
         this.backgrounds = new BackgroundPainter(colors, this.borders, this.images, document);
         this.shadows = new ShadowPainter(this.sizes, this.borders, colors, document,
             (rectangle: Rectangle, distance: number, radii: CornerRadii): readonly [Rectangle, CornerRadii] => this.spread(rectangle, [-distance, -distance, -distance, -distance], radii));
@@ -396,6 +408,11 @@ export class PagePainter {
     elementCopy(pages: ReadonlyArray<PageLayout>, element: SourceElement): ElementCopy | undefined {
         // CSS Images 4 §2.7: the border boxes of all the fragments, those on several pages placed as if the page areas were joined
         // in the pagination direction; an element that makes no stacking context gives an invalid image.
+        const format: ImageFormat | undefined = this.setup.images.elementFormat(element);
+        const outermost: SourceElement | undefined = format?.outermost?.(element);
+        if (format !== undefined && outermost !== undefined && outermost !== element) {
+            return this.vectorCopy(pages, element, outermost, format);
+        }
         const placements: Array<Placement> = [];
         let joined: number = 0;
         for (const page of pages) {
@@ -424,10 +441,7 @@ export class PagePainter {
         if (first === undefined || !this.makesImage(first.fragment.box)) {
             return undefined;
         }
-        const boxes: Array<Box> = placements.map((placement: Placement): Box => {
-            const fragment: BoxFragment = placement.fragment;
-            return this.sizes.mapped(placement.transform, fragment.inline, fragment.block, fragment.inlineSize, fragment.blockSize);
-        });
+        const boxes: Array<Box> = placements.map((placement: Placement): Box => this.decoratedBox(placement.fragment, placement.transform));
         const left: number = Math.min(...boxes.map((box: Box) => box[0]));
         const top: number = Math.min(...boxes.map((box: Box) => box[1]));
         const origin: Transform = [1, 0, 0, 1, -left, -top];
@@ -444,8 +458,47 @@ export class PagePainter {
         };
     }
 
+    private vectorCopy(pages: ReadonlyArray<PageLayout>, element: SourceElement, outermost: SourceElement, format: ImageFormat): ElementCopy | undefined {
+        // CSS Images 4 §2.7: an element of the SVG rendering model has the box that SVG gives it, at the size it has in the document.
+        if (format.isElementSource?.(element) !== true) {
+            return undefined;
+        }
+        const found: Array<Placement> = [];
+        for (const page of pages) {
+            for (const fragment of [page.content, page.footnotes, ...(page.floats ?? []), page.fixed]) {
+                if (fragment !== undefined && found.length === 0) {
+                    const layer: Layer = this.pageLayer(fragment, page, page.canvas);
+                    this.find(outermost, fragment, layer.transform, layer.frame, undefined, found);
+                }
+            }
+        }
+        if (found.length === 0) {
+            return undefined;
+        }
+        const viewport: Box = this.images.objectBox(found[0].fragment, found[0].transform, found[0].frame);
+        const size: readonly [number, number] | undefined = format.elementSize?.(element, viewport[2], viewport[3]);
+        return size === undefined ? undefined : { width: size[0], height: size[1], placements: [], vector: { element, width: viewport[2], height: viewport[3] } };
+    }
+
+    private decoratedBox(fragment: BoxFragment, transform: Transform): Box {
+        // CSS Images 4 §2.7: the decorated bounding box "contains the border image areas of all the fragments".
+        const mapped: Box = this.sizes.mapped(transform, fragment.inline, fragment.block, fragment.inlineSize, fragment.blockSize);
+        const rectangle: Rectangle = { x: mapped[0], y: mapped[1], width: mapped[2], height: mapped[3] };
+        const whole: WholeGeometry | undefined = this.wholeGeometry(fragment, transform);
+        const shape: Rectangle = whole?.area ?? rectangle;
+        const area: Rectangle = this.borderImages.area(shape, whole?.border ?? this.edges(fragment)[0], fragment.box.style);
+        const shown: Rectangle = whole === undefined ? area : this.sliced(rectangle, shape, area);
+        return [shown.x, shown.y, shown.width, shown.height];
+    }
+
     makesImage(box: ElementBox): boolean {
-        return box.element?.getParent() === undefined || this.stacks(box) || (this.isPositioned(box) && this.zIndex(box) !== undefined);
+        return box.element?.getParent() === undefined || this.stacks(box) || (this.isPositioned(box) && this.zIndex(box) !== undefined)
+            || this.isOutermost(box);
+    }
+
+    private isOutermost(box: ElementBox): boolean {
+        // SVG 2 §3.4.1: an outermost svg element always establishes a stacking context.
+        return box.element !== undefined && box.pseudoElement === undefined && this.setup.images.elementFormat(box.element)?.outermost?.(box.element) === box.element;
     }
 
     private find(element: SourceElement, fragment: BoxFragment, transform: Transform, frame: number, line: InlineSlice | undefined, found: Array<Placement>): void {
@@ -473,8 +526,12 @@ export class PagePainter {
         }
     }
 
-    elementForm(copy: ElementCopy): ImageResource {
+    elementForm(copy: ElementCopy): ImageResource | undefined {
         // CSS Images 4 §2.7: the element and its descendants over a transparent canvas, without the transforms of the element or its ancestors.
+        const vector: VectorElement | undefined = copy.vector;
+        if (vector !== undefined) {
+            return this.setup.images.elementFormat(vector.element)?.elementForm?.(vector.element, vector.width, vector.height);
+        }
         const saved: readonly [PdfPage | undefined, Rectangle, Homography | undefined, boolean, Matrix, Rectangle, BoxContent | undefined, Collected | undefined, Space | undefined] =
             [this.annotated, this.reach, this.lens, this.moved, this.base, this.page, this.drawing, this.collected, this.space];
         const form: PdfPage = this.document.startForm(copy.width, copy.height, false);
@@ -756,6 +813,7 @@ export class PagePainter {
             box = this.geometry.union(box, [area[0], area[1], area[2], area[3]]);
             box = this.geometry.union(box, this.outlineInk(fragment, transform));
             box = this.geometry.union(box, this.shadowInk(fragment, transform));
+            box = this.geometry.union(box, this.borderImageInk(fragment, transform));
             const inner: Transform = this.sizes.compose(transform, this.sizes.inside(fragment, frame));
             const own: number = this.sizes.frame(fragment.box.style);
             for (const child of fragment.children ?? []) {
@@ -1280,6 +1338,26 @@ export class PagePainter {
         return ink === undefined ? undefined : [ink.x, ink.y, ink.width, ink.height];
     }
 
+    private borderImageInk(fragment: BoxFragment, transform: Transform): Box | undefined {
+        if (this.borderImage(fragment) === undefined) {
+            return undefined;
+        }
+        const area: readonly [number, number, number, number] = this.sizes.mapped(transform, fragment.inline, fragment.block, fragment.inlineSize, fragment.blockSize);
+        const ink: Rectangle = this.borderImages.area({ x: area[0], y: area[1], width: area[2], height: area[3] }, this.edges(fragment)[0], fragment.box.style);
+        return [ink.x, ink.y, ink.width, ink.height];
+    }
+
+    private borderImage(fragment: BoxFragment): BorderImage | undefined {
+        // CSS Borders 4 §4.8: with collapsed borders, internal table elements take no border image, and tables are recommended not to.
+        const box: ElementBox = fragment.box;
+        const internal: string | undefined = box.display.internal;
+        const tabular: boolean = internal === undefined ? box.display.inner === "table" : internal.startsWith("table-") && internal !== "table-caption";
+        if (fragment.collapsed !== undefined || (tabular && this.keyword(box.style.values["border-collapse"]) === "collapse")) {
+            return undefined;
+        }
+        return this.borderImages.image(box.style);
+    }
+
     private atomically(entry: Layer, pdf: PdfPage): void {
         // Appendix E.2: floats, atomic inlines and positioned boxes with z-index auto paint "as if it created a new stacking
         // context", their positioned and stacking descendants staying in the parent stacking context.
@@ -1625,6 +1703,7 @@ export class PagePainter {
         const clip: ClipArea | undefined = this.clipArea(fragment, transform);
         let ink: Box | undefined = this.geometry.union([area[0], area[1], area[2], area[3]], content === undefined || clip === undefined ? content : PagePainter.cut(content, clip));
         ink = this.geometry.union(ink, this.shadowInk(fragment, transform));
+        ink = this.geometry.union(ink, this.borderImageInk(fragment, transform));
         // CSS Masking 1 §5.1: a clip-path cuts all that the box paints, its border box with the rest.
         const region: Array<Array<readonly [SvgPath, boolean]>> | null | undefined = this.clipRegion(fragment, transform);
         if (region !== undefined && ink !== undefined) {
@@ -2129,13 +2208,22 @@ export class PagePainter {
             const [inside, corners]: readonly [Rectangle, CornerRadii] = this.borders.inner(shape, borders, radii);
             this.shadows.inner(shadows, inside, corners, style, pdf);
         }
+        const image: BorderImage | undefined = this.borderImage(fragment);
         if (fragment.collapsed !== undefined) {
             this.collapsed(fragment.collapsed, rectangle, own, pdf);
-        } else if (!(box.display.inner === "table" && box.display.internal === undefined && this.keyword(style.values["border-collapse"]) === "collapse")) {
+        } else if (image === undefined && !(box.display.inner === "table" && box.display.internal === undefined && this.keyword(style.values["border-collapse"]) === "collapse")) {
             // CSS 2 §17.6.2: in the collapsing model the borders of the table are those of its cells at its edges.
             this.borders.paint(shape, borders, styles, colors, style, pdf, radii);
         }
         if (whole !== undefined) {
+            pdf.content.restore();
+        }
+        if (image !== undefined) {
+            pdf.content.save();
+            if (whole !== undefined) {
+                this.slab(rectangle, shape, this.borderImages.area(shape, borders, style), pdf);
+            }
+            this.borderImages.paint(image, shape, borders, style, pdf);
             pdf.content.restore();
         }
         if (fragment.rules !== undefined) {
@@ -2144,16 +2232,20 @@ export class PagePainter {
     }
 
     private slab(fragment: Rectangle, whole: Rectangle, ink: Rectangle | undefined, pdf: PdfPage): void {
-        // CSS Fragmentation 4 §5.4: a sliced box shows its part of the whole box's shadow, cut where it breaks and open where the whole box ends.
-        const far: Rectangle = ink ?? whole;
+        const shown: Rectangle = this.sliced(fragment, whole, ink ?? whole);
+        pdf.content.rectangle(shown.x, shown.y, shown.width, shown.height);
+        pdf.content.clip(false);
+    }
+
+    private sliced(fragment: Rectangle, whole: Rectangle, far: Rectangle): Rectangle {
+        // CSS Fragmentation 4 §5.4: a sliced box shows its part of what the whole box paints, cut where it breaks and open where the whole box ends.
         const left: number = fragment.x > whole.x + PIECE_TOLERANCE ? fragment.x : Math.min(far.x, fragment.x);
         const top: number = fragment.y > whole.y + PIECE_TOLERANCE ? fragment.y : Math.min(far.y, fragment.y);
         const right: number = fragment.x + fragment.width < whole.x + whole.width - PIECE_TOLERANCE ? fragment.x + fragment.width
             : Math.max(far.x + far.width, fragment.x + fragment.width);
         const bottom: number = fragment.y + fragment.height < whole.y + whole.height - PIECE_TOLERANCE ? fragment.y + fragment.height
             : Math.max(far.y + far.height, fragment.y + fragment.height);
-        pdf.content.rectangle(left, top, right - left, bottom - top);
-        pdf.content.clip(false);
+        return { x: left, y: top, width: right - left, height: bottom - top };
     }
 
     private columnRules(fragment: BoxFragment, transform: Transform, frame: number, pdf: PdfPage): void {

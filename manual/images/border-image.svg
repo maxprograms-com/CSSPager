@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="180" viewBox="0 0 480 180">
+    <g font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="middle">
+        <g transform="translate(15 20)">
+            <g transform="scale(1.3333)">
+                <g fill="#c0392b">
+                    <path d="M15 1L29 15L15 29L1 15Z"/>
+                    <path d="M75 1L89 15L75 29L61 15Z"/>
+                    <path d="M15 61L29 75L15 89L1 75Z"/>
+                    <path d="M75 61L89 75L75 89L61 75Z"/>
+                </g>
+                <g fill="#e67e22">
+                    <path d="M45 1L59 15L45 29L31 15Z"/>
+                    <path d="M75 31L89 45L75 59L61 45Z"/>
+                    <path d="M45 61L59 75L45 89L31 75Z"/>
+                    <path d="M15 31L29 45L15 59L1 45Z"/>
+                </g>
+            </g>
+            <path d="M40 -8V128M80 -8V128M-8 40H128M-8 80H128" fill="none" stroke="#336699" stroke-dasharray="4 3"/>
+            <text x="60" y="146" fill="#222222">the image, cut at 30</text>
+        </g>
+        <g transform="translate(170 20)">
+            <g fill="#c0392b">
+                <path d="M15 1L29 15L15 29L1 15Z" transform="scale(0.6)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(122 0) scale(0.6)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(0 102) scale(0.6)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(122 102) scale(0.6)"/>
+            </g>
+            <g fill="#e67e22">
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(18 0) scale(3.4667 0.6)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(18 102) scale(3.4667 0.6)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(0 18) scale(0.6 2.8)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(122 18) scale(0.6 2.8)"/>
+            </g>
+            <text x="70" y="146" fill="#222222">stretch: one copy per side</text>
+        </g>
+        <g transform="translate(325 20)">
+            <g fill="#c0392b">
+                <path d="M15 1L29 15L15 29L1 15Z" transform="scale(0.6)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(122 0) scale(0.6)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(0 102) scale(0.6)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(122 102) scale(0.6)"/>
+            </g>
+            <g fill="#e67e22">
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(18 0) scale(0.5778 0.6)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(35.333 0) scale(0.5778 0.6)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(52.667 0) scale(0.5778 0.6)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(70 0) scale(0.5778 0.6)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(87.333 0) scale(0.5778 0.6)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(104.667 0) scale(0.5778 0.6)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(18 102) scale(0.5778 0.6)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(35.333 102) scale(0.5778 0.6)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(52.667 102) scale(0.5778 0.6)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(70 102) scale(0.5778 0.6)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(87.333 102) scale(0.5778 0.6)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(104.667 102) scale(0.5778 0.6)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(0 18) scale(0.6 0.56)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(0 34.8) scale(0.6 0.56)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(0 51.6) scale(0.6 0.56)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(0 68.4) scale(0.6 0.56)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(0 85.2) scale(0.6 0.56)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(122 18) scale(0.6 0.56)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(122 34.8) scale(0.6 0.56)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(122 51.6) scale(0.6 0.56)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(122 68.4) scale(0.6 0.56)"/>
+                <path d="M15 1L29 15L15 29L1 15Z" transform="translate(122 85.2) scale(0.6 0.56)"/>
+            </g>
+            <text x="70" y="146" fill="#222222">round: whole copies</text>
+        </g>
+    </g>
+</svg>

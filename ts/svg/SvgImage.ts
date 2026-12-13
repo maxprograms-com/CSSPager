@@ -25,7 +25,8 @@ import { SelectorCompiler } from "../css/SelectorCompiler.js";
 import type { ContainerQuery, Declaration, DeclaredValue, FontFaceRule, FontFeatureValuesRule, StyleRule, Stylesheet } from "../css/Stylesheet.js";
 import { StylesheetReader } from "../css/StylesheetReader.js";
 import type { CssValue } from "../css/values/CssValue.js";
-import type { ElementSource, ImageAlpha, ImageDrawing, ImageFormat, ImageFormats, ImageReader, ImageRequest, ImageSamples, ImageSize, UnboxedPlace } from "../images/ImageFormats.js";
+import type { ElementImages } from "../paint/ElementImages.js";
+import type { ElementDependencies, ElementSource, ImageAlpha, ImageDrawing, ImageFormat, ImageFormats, ImageReader, ImageRequest, ImageSamples, ImageSize, UnboxedPlace } from "../images/ImageFormats.js";
 import type { ColorOutput } from "../paint/ColorOutput.js";
 import type { SourceElement } from "../parse/SourceElement.js";
 import type { XmlRootHandler } from "../parse/XmlRootHandler.js";
@@ -54,6 +55,7 @@ const SVG_DEFINITIONS: DefinitionOverlay = { properties: SVG_PROPERTIES, types: 
 const SVG_NAMESPACE: string = "http://www.w3.org/2000/svg";
 const SVG_ROOT: string = "svg";
 const DISPLAY_NONE: CssValue = { kind: "ident", name: "none", lower: "none" };
+const NO_DEPENDENCIES: ElementDependencies = { ids: [], elements: [] };
 
 export class SvgImage implements ImageFormat {
 
@@ -143,15 +145,49 @@ export class SvgImage implements ImageFormat {
         // CSS Masking 1 §6.1: a clipPath can be referenced "even when the display property on the clipPath element or any of its ancestors is
         // set to none"; its styles are those of the outermost svg element that holds it.
         const element: SourceElement | undefined = this.documentElement(id);
+        const root: SourceElement | undefined = element === undefined ? undefined : this.outermost(element);
+        return element === undefined || root === undefined ? undefined : [element, this.documentStyles(root)];
+    }
+
+    outermost(element: SourceElement): SourceElement | undefined {
         let root: SourceElement | undefined;
         for (let current: SourceElement | undefined = element; current !== undefined && this.images.elementFormat(current) === this; current = current.getParent()) {
             if (current.getLocalName() === SVG_ROOT) {
                 root = current;
             }
         }
-        if (element === undefined || root === undefined) {
-            return undefined;
+        return root;
+    }
+
+    isElementSource(element: SourceElement): boolean {
+        const root: SourceElement | undefined = this.outermost(element);
+        return root !== undefined && root !== element && this.painter.isElementSource(this.documentStyles(root), element);
+    }
+
+    elementSize(element: SourceElement, width: number, height: number): readonly [number, number] | undefined {
+        const root: SourceElement | undefined = this.outermost(element);
+        return root === undefined ? undefined : this.painter.elementSize(this.documentStyles(root), element, width, height);
+    }
+
+    elementForm(element: SourceElement, width: number, height: number): ImageResource | undefined {
+        const root: SourceElement | undefined = this.outermost(element);
+        return root === undefined ? undefined : this.painter.elementForm(this.documentStyles(root), element, width, height);
+    }
+
+    elementDependencies(element: SourceElement): ElementDependencies {
+        const root: SourceElement | undefined = this.outermost(element);
+        if (root === undefined) {
+            return NO_DEPENDENCIES;
         }
+        const [ids, elements]: readonly [ReadonlyArray<string>, ReadonlyArray<XMLElement>] = this.painter.references(this.documentStyles(root), element);
+        return { ids, elements: elements as ReadonlyArray<SourceElement> };
+    }
+
+    hostElements(): ElementImages {
+        return this.setup().elements;
+    }
+
+    private documentStyles(root: SourceElement): SvgStyles {
         let styles: SvgStyles | undefined = this.clipSources.get(root);
         if (styles === undefined) {
             const known: ComputedStyle | undefined = this.boxStyles.get(root);
@@ -162,7 +198,7 @@ export class SvgImage implements ImageFormat {
             this.images.diagnostics.push(...styles.diagnostics);
             this.clipSources.set(root, styles);
         }
-        return [element, styles];
+        return styles;
     }
 
     private documentElement(id: string): SourceElement | undefined {

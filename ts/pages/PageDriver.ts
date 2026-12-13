@@ -226,11 +226,11 @@ export class PageDriver {
         }
         this.unfinished.length = 0;
         this.built.length = 0;
+        // The composite of a sliced box needs its fragments on all pages, both to size an element() image and to paint the pages.
+        this.wholeBoxes(this.allPages);
         const resized: boolean = this.setup.elements.laidOut(this.painter, this.allPages);
         const settled: boolean = this.setup.floats.settle(position - 1) && !this.restring && !resized;
         if (painting && state.painting && settled) {
-            // The composite of a sliced box needs its fragments on all pages, so the pages are painted once the layout is complete.
-            this.wholeBoxes(this.held.map((entry: readonly [PageLayout, Omit<LaterMargins, "page" | "annotations" | "earlier"> | undefined]) => entry[0]));
             for (const [page, later] of this.held) {
                 this.emit(page, later);
             }

@@ -118,6 +118,16 @@ export interface ImageFormat {
         boxes: (kind: string) => readonly [number, number, number, number] | undefined, rtl: boolean, scale: number): ImageResource | null | undefined;
     clipOutlines?(href: string, place: readonly [number, number, number, number], boxes: (kind: string) => readonly [number, number, number, number] | undefined,
         rtl: boolean): Array<Array<readonly [PathData, boolean]>> | null | undefined;
+    outermost?(element: SourceElement): SourceElement | undefined;
+    isElementSource?(element: SourceElement): boolean;
+    elementSize?(element: SourceElement, width: number, height: number): readonly [number, number] | undefined;
+    elementForm?(element: SourceElement, width: number, height: number): ImageResource | undefined;
+    elementDependencies?(element: SourceElement): ElementDependencies;
+}
+
+export interface ElementDependencies {
+    ids: ReadonlyArray<string>;
+    elements: ReadonlyArray<SourceElement>;
 }
 
 const NO_MULTIPLE: readonly [number, number] = [1, 1];

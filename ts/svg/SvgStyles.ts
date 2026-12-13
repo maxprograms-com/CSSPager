@@ -404,6 +404,18 @@ export class SvgStyles {
         this.viewport = [width, height];
     }
 
+    viewportSize(): readonly [number, number] {
+        return this.viewport;
+    }
+
+    isEmbedded(): boolean {
+        return this.hostRoot !== undefined;
+    }
+
+    ownElement(id: string): XMLElement | undefined {
+        return this.ids.get(id);
+    }
+
     rootNode(): SvgNode {
         // The root of an embedded image has the document's elements above it, for the selectors of the document's style sheet.
         if (this.rootPlace === undefined) {

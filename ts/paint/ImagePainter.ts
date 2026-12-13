@@ -22,17 +22,17 @@ import { CssUnits } from "../css/values/CssUnits.js";
 import type { ColorValue, CssValue, FunctionValue } from "../css/values/CssValue.js";
 import type { Matrix } from "../geometry/PathGeometry.js";
 import { PathGeometry } from "../geometry/PathGeometry.js";
-import type { ImageAlpha, ImageDrawing, ImageFormats, ImageSize } from "../images/ImageFormats.js";
+import type { ImageAlpha, ImageDrawing, ImageFormats, ImageSamples, ImageSize } from "../images/ImageFormats.js";
 import { BoxSizes } from "../layout/BoxSizes.js";
 import type { Transform } from "../layout/BoxSizes.js";
 import type { BoxFragment, ObjectArea } from "../layout/Fragment.js";
 import type { BoxNode } from "../pdf/BoxTree.js";
 import type { ComputedStyle } from "../pdf/ComputedStyle.js";
 import type { Rectangle } from "../pdf/PageCanvas.js";
+import type { ColorSpaceResource } from "../writer/PdfColorSpaces.js";
 import type { PdfDocument } from "../writer/PdfDocument.js";
 import type { ImageResource, PageRectangle, PdfPage } from "../writer/PdfPage.js";
 import type { ColorOutput } from "./ColorOutput.js";
-import type { ElementImages } from "./ElementImages.js";
 import { GradientPainter } from "./GradientPainter.js";
 
 export type Natural = readonly [number | undefined, number | undefined, number | undefined];
@@ -42,6 +42,17 @@ type Region = readonly [number, number, number, number];
 interface ImagePart {
     href: string;
     region?: Region;
+}
+
+export interface ElementSources {
+    natural(id: string, style: ComputedStyle): Natural | undefined;
+    paint(id: string, target: readonly [number, number, number, number], style: ComputedStyle, pdf: PdfPage, images: ImagePainter): void;
+}
+
+export interface RasterImage {
+    key: string;
+    image: ImageSamples;
+    space: ColorSpaceResource;
 }
 
 export interface TileLayer {
@@ -83,8 +94,9 @@ export class ImagePainter {
     private readonly gradients: GradientPainter;
     private readonly units: CssUnits = new CssUnits();
     private readonly geometry: PathGeometry = new PathGeometry();
+    private readonly rasters: Map<string, RasterImage | null> = new Map<string, RasterImage | null>();
     resolver?: (reference: string) => string;
-    elements?: ElementImages;
+    elements?: ElementSources;
 
     constructor(images: ImageFormats, sizes: BoxSizes, document: PdfDocument, colors: ColorOutput) {
         this.images = images;
@@ -132,6 +144,77 @@ export class ImagePainter {
             return this.located(image.href);
         }
         return image.kind === "function" && image.name === "image" ? this.part(image)?.href : undefined;
+    }
+
+    isRaster(value: CssValue, style: ComputedStyle): boolean {
+        const href: string | undefined = this.source(value, style);
+        return href !== undefined && this.images.size(href)?.raster === true;
+    }
+
+    raster(value: CssValue, style: ComputedStyle): RasterImage | undefined {
+        // The pixels are those the image is shown with, turned, cut to its fragment and flipped, so that a part of them can be cut.
+        const chosen: CssValue | undefined = this.chosen(value, style)?.[0];
+        const tagged: FunctionValue | undefined = chosen !== undefined && chosen.kind === "function" && chosen.name === "image" ? chosen : undefined;
+        const part: ImagePart | undefined = tagged !== undefined ? this.part(tagged)
+            : (chosen !== undefined && chosen.kind === "url" ? { href: this.located(chosen.href) } : undefined);
+        if (part === undefined) {
+            return undefined;
+        }
+        const orientation: number = this.orientation(style.values["image-orientation"], part.href, true);
+        const vertical: boolean = (this.sizes.frame(style) & BoxSizes.VERTICAL) !== 0;
+        const flip: string = tagged !== undefined && this.flipped(tagged, style) ? (vertical ? "y" : "x") : "";
+        const region: Region = part.region ?? WHOLE;
+        const key: string = part.href + "|" + orientation + "|" + region.join(",") + "|" + flip;
+        let raster: RasterImage | null | undefined = this.rasters.get(key);
+        if (raster === undefined) {
+            const sampled: readonly [ImageSamples, ColorSpaceResource] | undefined = this.images.samples(part.href);
+            raster = sampled === undefined ? null : { key, image: this.shown(sampled[0], orientation, region, flip), space: sampled[1] };
+            this.rasters.set(key, raster);
+        }
+        return raster ?? undefined;
+    }
+
+    private shown(image: ImageSamples, orientation: number, region: Region, flip: string): ImageSamples {
+        const left: number = Math.min(image.width - 1, Math.floor(region[0] * image.width));
+        const top: number = Math.min(image.height - 1, Math.floor(region[1] * image.height));
+        const across: number = Math.max(1, Math.min(image.width - left, Math.round(region[2] * image.width)));
+        const down: number = Math.max(1, Math.min(image.height - top, Math.round(region[3] * image.height)));
+        if (orientation === 1 && flip === "" && across === image.width && down === image.height) {
+            return image;
+        }
+        const [xs, xt, x0, ys, yt, y0]: readonly [number, number, number, number, number, number] = ORIENTATIONS[orientation - 1];
+        const width: number = xs === 0 ? down : across;
+        const height: number = xs === 0 ? across : down;
+        const bytes: number = image.bits / 8;
+        const pixelBytes: number = image.channels * bytes;
+        const pixels: Buffer = Buffer.alloc(width * height * pixelBytes);
+        const alpha: Buffer | undefined = image.alpha === undefined ? undefined : Buffer.alloc(width * height * bytes);
+        for (let row: number = 0; row < height; row++) {
+            const v: number = ((flip === "y" ? height - 1 - row : row) + 0.5) / height - y0;
+            for (let column: number = 0; column < width; column++) {
+                const u: number = ((flip === "x" ? width - 1 - column : column) + 0.5) / width - x0;
+                // The matrix of an orientation only turns and mirrors, so its transpose is its inverse.
+                const from: number = (top + Math.floor((xt * u + yt * v) * down)) * image.width + left + Math.floor((xs * u + ys * v) * across);
+                const to: number = row * width + column;
+                image.pixels.copy(pixels, to * pixelBytes, from * pixelBytes, (from + 1) * pixelBytes);
+                if (alpha !== undefined && image.alpha !== undefined) {
+                    image.alpha.copy(alpha, to * bytes, from * bytes, (from + 1) * bytes);
+                }
+            }
+        }
+        const result: ImageSamples = { width, height, channels: image.channels, bits: image.bits, pixels };
+        if (alpha !== undefined) {
+            result.alpha = alpha;
+        }
+        return result;
+    }
+
+    private flipped(value: FunctionValue, style: ComputedStyle): boolean {
+        // CSS Images 4 §2.5.4: an image tagged with a direction is flipped in the inline direction on an element of the other one.
+        const first: CssValue | undefined = value.args[0];
+        const tag: CssValue | undefined = first !== undefined && first.kind === "list" ? first.items[0] : undefined;
+        const rtl: boolean = (this.sizes.frame(style) & BoxSizes.RIGHT_TO_LEFT) !== 0;
+        return tag !== undefined && tag.kind === "ident" && (tag.lower === "rtl") !== rtl && (tag.lower === "ltr" || tag.lower === "rtl");
     }
 
     private part(value: FunctionValue): ImagePart | undefined {
@@ -576,7 +659,6 @@ export class ImagePainter {
     }
 
     private imageFunction(value: FunctionValue, target: readonly [number, number, number, number], style: ComputedStyle, pdf: PdfPage, decorative: boolean): ImageMarks {
-        // §2.5.4: an image tagged with a direction is flipped in the inline direction on an element of the other one.
         const part: ImagePart | undefined = this.part(value);
         if (part === undefined) {
             pdf.content.save();
@@ -587,16 +669,11 @@ export class ImagePainter {
             pdf.content.restore();
             return NO_MARKS;
         }
-        const first: CssValue | undefined = value.args[0];
-        const tag: CssValue | undefined = first !== undefined && first.kind === "list" ? first.items[0] : undefined;
-        const frame: number = this.sizes.frame(style);
-        const rtl: boolean = (frame & BoxSizes.RIGHT_TO_LEFT) !== 0;
-        const flip: boolean = tag !== undefined && tag.kind === "ident" && (tag.lower === "rtl") !== rtl && (tag.lower === "ltr" || tag.lower === "rtl");
-        const vertical: boolean = (frame & BoxSizes.VERTICAL) !== 0;
+        const vertical: boolean = (this.sizes.frame(style) & BoxSizes.VERTICAL) !== 0;
         pdf.content.save();
         pdf.content.rectangle(target[0], target[1], target[2], target[3]);
         pdf.content.clip(false);
-        if (flip) {
+        if (this.flipped(value, style)) {
             pdf.content.transform(vertical ? 1 : -1, 0, 0, vertical ? -1 : 1, vertical ? 0 : 2 * target[0] + target[2], vertical ? 2 * target[1] + target[3] : 0);
         }
         const marks: ImageMarks = this.draw(part.href, target, style.values, decorative, pdf, undefined, undefined, part.region);
@@ -702,6 +779,20 @@ export class ImagePainter {
         return value !== undefined && value.kind === "url" && this.images.unclipped(value.href);
     }
 
+    objectBox(fragment: BoxFragment, transform: Transform, frame: number): readonly [number, number, number, number] {
+        const inner: Transform = this.sizes.compose(transform, this.sizes.inside(fragment, frame));
+        const [inlineSize, blockSize]: readonly [number, number] = this.contentSizes(fragment, frame);
+        const area: ObjectArea = fragment.object ?? [0, 0, inlineSize, blockSize];
+        return this.sizes.mapped(inner, area[0], area[1], area[2], area[3]);
+    }
+
+    private contentSizes(fragment: BoxFragment, frame: number): readonly [number, number] {
+        // The sizes of the fragment are in the axes of its container and its edges in its own, which an orthogonal flow turns.
+        const turned: boolean = this.sizes.isOrthogonal(this.sizes.frame(fragment.box.style), frame);
+        return [(turned ? fragment.blockSize : fragment.inlineSize) - this.edge(fragment, INLINE_START) - this.edge(fragment, INLINE_END),
+            (turned ? fragment.inlineSize : fragment.blockSize) - this.edge(fragment, BLOCK_START) - this.edge(fragment, BLOCK_END)];
+    }
+
     paint(fragment: BoxFragment, transform: Transform, frame: number, pdf: PdfPage, page?: Rectangle, shapes: boolean = false): ImageMarks {
         // The result is the links and the destinations inside the image, where the image is drawn; the page box is given where
         // a fixed background inside the image is placed by it.
@@ -713,13 +804,9 @@ export class ImagePainter {
         const chosen: CssValue | undefined = value.kind === "function" && value.name === "image-set" ? this.chosen(value, fragment.box.style)?.[0] : undefined;
         value = chosen !== undefined && chosen.kind === "url" ? { kind: "url", href: this.located(chosen.href) } : value;
         const inner: Transform = this.sizes.compose(transform, this.sizes.inside(fragment, frame));
-        // The sizes of the fragment are in the axes of its container and its edges in its own, which an orthogonal flow turns.
-        const turned: boolean = this.sizes.isOrthogonal(this.sizes.frame(fragment.box.style), frame);
-        const inlineSize: number = (turned ? fragment.blockSize : fragment.inlineSize) - this.edge(fragment, INLINE_START) - this.edge(fragment, INLINE_END);
-        const blockSize: number = (turned ? fragment.inlineSize : fragment.blockSize) - this.edge(fragment, BLOCK_START) - this.edge(fragment, BLOCK_END);
-        const area: ObjectArea = fragment.object ?? [0, 0, inlineSize, blockSize];
+        const [inlineSize, blockSize]: readonly [number, number] = this.contentSizes(fragment, frame);
         const box: readonly [number, number, number, number] = this.sizes.mapped(inner, 0, 0, inlineSize, blockSize);
-        const target: readonly [number, number, number, number] = this.sizes.mapped(inner, area[0], area[1], area[2], area[3]);
+        const target: readonly [number, number, number, number] = this.objectBox(fragment, transform, frame);
         if (value.kind !== "url") {
             pdf.content.save();
             pdf.content.rectangle(box[0], box[1], box[2], box[3]);
