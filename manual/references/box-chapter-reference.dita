@@ -15,6 +15,7 @@
         <section id="box-chapter-self-alignment" conkeyref="ref-display/self-alignment-properties"/>
         <section conkeyref="ref-box-model/box-borders"/>
         <section conkeyref="ref-box-model/box-radii"/>
+        <section conkeyref="ref-box-model/box-border-shapes"/>
         <section conkeyref="ref-box-model/box-outlines"/>
         <section conkeyref="ref-backgrounds/background-layers"/>
         <section conkeyref="ref-backgrounds/background-placement"/>

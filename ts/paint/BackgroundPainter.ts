@@ -25,9 +25,16 @@ import type { ComputedStyle } from "../pdf/ComputedStyle.js";
 import type { Rectangle } from "../pdf/PageCanvas.js";
 import type { PdfDocument } from "../writer/PdfDocument.js";
 import type { PdfPage } from "../writer/PdfPage.js";
-import type { BorderPainter, CornerRadii, PhysicalSides } from "./BorderPainter.js";
+import type { BorderPainter, PhysicalSides } from "./BorderPainter.js";
 import type { ColorOutput } from "./ColorOutput.js";
+import type { Corners } from "./CornerContour.js";
+import { CornerContour } from "./CornerContour.js";
 import type { ImagePainter } from "./ImagePainter.js";
+
+export interface BackgroundShape {
+    bounds: Rectangle;
+    clip: (box: string, pdf: PdfPage) => void;
+}
 
 export interface BackgroundPlace {
     base: Matrix;
@@ -35,9 +42,9 @@ export interface BackgroundPlace {
     whole?: readonly [Rectangle, PhysicalSides, PhysicalSides];
     sizing?: Rectangle;
     shapes?: (pdf: PdfPage, text: boolean, border: boolean) => void;
+    outline?: BackgroundShape;
 }
 
-const NO_RADII: CornerRadii = [0, 0, 0, 0, 0, 0, 0, 0];
 const NO_SIDES: PhysicalSides = [0, 0, 0, 0];
 const UNPLACED: BackgroundPlace = { base: PathGeometry.IDENTITY };
 export class BackgroundPainter {
@@ -60,8 +67,10 @@ export class BackgroundPainter {
         this.document = document;
     }
 
-    paint(rectangle: Rectangle, borders: PhysicalSides, padding: PhysicalSides, style: ComputedStyle, pdf: PdfPage, clip?: string, radii: CornerRadii = NO_RADII,
+    paint(rectangle: Rectangle, borders: PhysicalSides, padding: PhysicalSides, style: ComputedStyle, pdf: PdfPage, clip?: string, corners: Corners = CornerContour.NONE,
         place: BackgroundPlace = UNPLACED): void {
+        // A border shape reaches beyond the border box, so what is painted covers both.
+        const area: Rectangle = place.outline === undefined ? rectangle : this.around(rectangle, place.outline.bounds);
         // CSS Backgrounds 4 §3: the color under all the layers, clipped as the bottom layer is, and the layers from the last to
         // the first. Compositing 1 §3.4: with a blend mode the layers blend with each other and the color in an isolated group.
         const values: Readonly<Record<string, CssValue>> = style.values;
@@ -71,14 +80,14 @@ export class BackgroundPainter {
         let target: PdfPage = pdf;
         let base: Matrix = place.base;
         if (blended) {
-            target = this.document.startForm(rectangle.width, rectangle.height, false);
+            target = this.document.startForm(area.width, area.height, false);
             base = PathGeometry.IDENTITY;
         }
         const colorClip: CssValue = clip === undefined ? this.pick(values["background-clip"], images.length - 1) : { kind: "ident", name: clip, lower: clip };
         target.content.save();
-        if (this.clipTo(colorClip, rectangle, borders, padding, radii, target, place)) {
+        if (this.clipTo(colorClip, rectangle, borders, padding, corners, target, place)) {
             if (this.colors.fill(values["background-color"], style, target)) {
-                target.content.rectangle(rectangle.x, rectangle.y, rectangle.width, rectangle.height);
+                target.content.rectangle(area.x, area.y, area.width, area.height);
                 target.content.fill(false);
             }
         }
@@ -94,26 +103,32 @@ export class BackgroundPainter {
                 target.content.graphicsState(target.useState(1, 1, mode));
             }
             const layerClip: CssValue = clip === undefined ? this.pick(values["background-clip"], layer) : colorClip;
-            if (this.clipTo(layerClip, rectangle, borders, padding, radii, target, place)) {
+            if (this.clipTo(layerClip, rectangle, borders, padding, corners, target, place)) {
                 const masked: boolean = this.list(layerClip, " ").some((word: CssValue) => this.keyword(word) === "text" || this.keyword(word) === "border-area");
                 if (masked) {
                     // Cairo and Quartz lose a soft mask over a tiling pattern, and keep it over a form that holds one.
-                    const form: PdfPage = this.document.startForm(rectangle.width, rectangle.height, false);
-                    this.layer(image, layer, rectangle, borders, padding, style, form, { ...place, base: PathGeometry.IDENTITY });
-                    target.content.paintXObject(target.useImage(this.document.finishForm(form, [rectangle.x, rectangle.y, rectangle.width, rectangle.height],
+                    const form: PdfPage = this.document.startForm(area.width, area.height, false);
+                    this.layer(image, layer, rectangle, area, borders, padding, style, form, { ...place, base: PathGeometry.IDENTITY });
+                    target.content.paintXObject(target.useImage(this.document.finishForm(form, [area.x, area.y, area.width, area.height],
                         PathGeometry.IDENTITY)));
                 } else {
-                    this.layer(image, layer, rectangle, borders, padding, style, target, { ...place, base });
+                    this.layer(image, layer, rectangle, area, borders, padding, style, target, { ...place, base });
                 }
             }
             target.content.restore();
         }
         if (blended) {
-            pdf.content.paintXObject(pdf.useImage(this.document.finishForm(target, [rectangle.x, rectangle.y, rectangle.width, rectangle.height], PathGeometry.IDENTITY)));
+            pdf.content.paintXObject(pdf.useImage(this.document.finishForm(target, [area.x, area.y, area.width, area.height], PathGeometry.IDENTITY)));
         }
     }
 
-    private clipTo(value: CssValue, rectangle: Rectangle, borders: PhysicalSides, padding: PhysicalSides, radii: CornerRadii, pdf: PdfPage, place: BackgroundPlace): boolean {
+    private around(first: Rectangle, second: Rectangle): Rectangle {
+        const x: number = Math.min(first.x, second.x);
+        const y: number = Math.min(first.y, second.y);
+        return { x, y, width: Math.max(first.x + first.width, second.x + second.width) - x, height: Math.max(first.y + first.height, second.y + second.height) - y };
+    }
+
+    private clipTo(value: CssValue, rectangle: Rectangle, borders: PhysicalSides, padding: PhysicalSides, corners: Corners, pdf: PdfPage, place: BackgroundPlace): boolean {
         // CSS Backgrounds 4 §2.8: the painting area is a box, or the text, or the area the border paints, or both, inside the
         // border box; the shapes of the text and the border make an alpha mask.
         const words: ReadonlyArray<string> = this.list(value, " ").map((item: CssValue) => this.keyword(item));
@@ -122,22 +137,27 @@ export class BackgroundPainter {
         const box: string = text || border ? "border-box" : words[0];
         const inset: PhysicalSides = box === "content-box" ? [borders[0] + padding[0], borders[1] + padding[1], borders[2] + padding[2], borders[3] + padding[3]]
             : (box === "padding-box" ? borders : NO_SIDES);
-        const shape: readonly [Rectangle, CornerRadii] = this.borders.inner(rectangle, inset, radii);
-        if (shape[0].width <= 0 || shape[0].height <= 0) {
-            return false;
+        if (place.outline === undefined) {
+            const shape: readonly [Rectangle, Corners] = this.borders.inner(rectangle, inset, corners);
+            if (shape[0].width <= 0 || shape[0].height <= 0) {
+                return false;
+            }
+            this.borders.shape(shape[0], shape[1], pdf);
+            pdf.content.clip(false);
+        } else {
+            place.outline.clip(box, pdf);
         }
-        this.borders.shape(shape[0], shape[1], pdf);
-        pdf.content.clip(false);
         if (text || border) {
-            const mask: PdfPage = this.document.startForm(rectangle.width, rectangle.height, false);
+            const area: Rectangle = place.outline === undefined ? rectangle : this.around(rectangle, place.outline.bounds);
+            const mask: PdfPage = this.document.startForm(area.width, area.height, false);
             place.shapes?.(mask, text, border);
-            this.document.applyMask(pdf, mask, [rectangle.x, rectangle.y, rectangle.width, rectangle.height], false);
+            this.document.applyMask(pdf, mask, [area.x, area.y, area.width, area.height], false);
         }
         return true;
     }
 
-    private layer(image: CssValue, layer: number, rectangle: Rectangle, borders: PhysicalSides, padding: PhysicalSides, style: ComputedStyle, pdf: PdfPage,
-        place: BackgroundPlace): void {
+    private layer(image: CssValue, layer: number, rectangle: Rectangle, painting: Rectangle, borders: PhysicalSides, padding: PhysicalSides, style: ComputedStyle,
+        pdf: PdfPage, place: BackgroundPlace): void {
         const values: Readonly<Record<string, CssValue>> = style.values;
         // §2.9: the positioning area is a box of the element, of the whole element when it is sliced; §2.5: with fixed it is
         // the page box, since "a fixed background is fixed with respect to the page box".
@@ -151,14 +171,14 @@ export class BackgroundPainter {
             const origin: string = this.keyword(this.pick(values["background-origin"], layer));
             const inset: PhysicalSides = origin === "content-box" ? [wholeBorders[0] + wholePadding[0], wholeBorders[1] + wholePadding[1], wholeBorders[2] + wholePadding[2],
                 wholeBorders[3] + wholePadding[3]] : (origin === "border-box" ? NO_SIDES : wholeBorders);
-            area = this.borders.inner(whole, inset, NO_RADII)[0];
+            area = this.borders.inner(whole, inset, CornerContour.NONE)[0];
             // CSS Fragmentation 4 §5.4.1: a sliced box sizes an image whose size derives from the extent across the joined fragments by the widest one.
-            sizing = place.sizing === undefined ? undefined : this.borders.inner(place.sizing, inset, NO_RADII)[0];
+            sizing = place.sizing === undefined ? undefined : this.borders.inner(place.sizing, inset, CornerContour.NONE)[0];
         }
         this.images.tile(image, {
             size: this.pick(values["background-size"], layer), x: this.pick(values["background-position-x"], layer), y: this.pick(values["background-position-y"], layer),
             repeatX: this.keyword(this.pick(values["background-repeat-x"], layer)), repeatY: this.keyword(this.pick(values["background-repeat-y"], layer))
-        }, area, rectangle, place.base, style, pdf, sizing);
+        }, area, painting, place.base, style, pdf, sizing);
     }
 
     private pick(value: CssValue | undefined, layer: number): CssValue {

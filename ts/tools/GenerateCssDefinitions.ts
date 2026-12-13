@@ -34,6 +34,8 @@ const DEFINITION_NAME: RegExp = /<dfn[^>]*>([\s\S]*?)<\/dfn>/g;
 const TABLE_ROW: RegExp = /<tr[^>]*>/;
 const TABLE_CELL: RegExp = /<t[hd][^>]*>/;
 const AT_RULE_HEADING: RegExp = /<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/g;
+const SECTION_HEADING: RegExp = /<h([2-6])[^>]*\sdata-level=[^>]*>/g;
+const NOT_READY: RegExp = /<summary>\s*Not Ready For Implementation\s*<\/summary>/g;
 const DETACHED_MULTIPLIER: RegExp = /([\]>])\s+([#+*?]|\{\d)/g;
 const PRODUCTION_BLOCK: RegExp = /<pre class="?(?:[^">]*\s)?prod(?:\s[^">]*)?"?[^>]*>([\s\S]*?)<\/pre>/g;
 const PRODUCTION: RegExp = /(<[a-z0-9()-]+>|\b[a-z][a-z0-9-]*\(\))\s*=\s*([\s\S]*?)(?=\s*(?:<[a-z0-9()-]+>|\b[a-z][a-z0-9-]*\(\))\s*=|$)/g;
@@ -251,11 +253,12 @@ class CssDefinitionsGenerator {
         for (let start: number = 0; start < names.length; start += BATCH_SIZE) {
             const batch: Array<string> = names.slice(start, start + BATCH_SIZE);
             const specs: Array<WebrefSpec> = await Promise.all(batch.map(async (name: string) => await (await this.fetchOk(WEBREF_RAW + name)).json() as WebrefSpec));
-            for (const spec of specs) {
+            const texts: Array<string> = await Promise.all(specs.map(async (spec: WebrefSpec) => await (await this.fetchOk(spec.spec.url)).text()));
+            specs.forEach((spec: WebrefSpec, index: number) => {
                 const source: Source = this.sourceOf(spec.spec.url, publications);
                 extracted.push(source);
-                this.collect(spec, source);
-            }
+                this.collect(spec, source, this.notReady(texts[index], spec.spec.url));
+            });
             console.log("Read " + Math.min(start + BATCH_SIZE, names.length) + " of " + names.length + " specifications");
         }
         for (const [url, entries] of this.unreadTypes) {
@@ -273,7 +276,8 @@ class CssDefinitionsGenerator {
         }
         for (const shortname of this.missingLevels(publications, extracted)) {
             const url: string = TR_BASE + shortname + "/";
-            this.collect(this.definitionTables(await (await this.fetchOk(url)).text(), url), this.sourceOf(url, publications));
+            const page: string = await (await this.fetchOk(url)).text();
+            this.collect(this.definitionTables(page, url), this.sourceOf(url, publications), this.notReady(page, url));
             console.log("Read the definition tables of " + url);
         }
         // CSS UI 4 §6.1 makes -webkit-user-select an alias of user-select in its text, which webref does not record.
@@ -405,6 +409,33 @@ class CssDefinitionsGenerator {
         return { spec: { title: this.plainText(/<title>([\s\S]*?)<\/title>/.exec(page)?.[1] ?? url), url }, properties, atrules: [...atRules.values()], values };
     }
 
+    private notReady(page: string, url: string): ReadonlySet<string> {
+        // A mark before the first numbered section speaks of the whole draft, which is used as far as it goes; one inside a
+        // section withholds what that section defines.
+        const headings: Array<{ position: number; level: number }> = [...page.matchAll(SECTION_HEADING)]
+            .map((match: RegExpMatchArray) => ({ position: match.index ?? 0, level: Number(match[1]) }));
+        const withheld: Set<string> = new Set<string>();
+        for (const mark of page.matchAll(NOT_READY)) {
+            const at: number = mark.index ?? 0;
+            const section: { position: number; level: number } | undefined = headings.filter((heading: { position: number; level: number }) => heading.position < at).pop();
+            if (section === undefined) {
+                continue;
+            }
+            const next: { position: number; level: number } | undefined = headings.find((heading: { position: number; level: number }) =>
+                heading.position > at && heading.level <= section.level);
+            const defined: WebrefSpec = this.definitionTables(page.substring(section.position, next?.position ?? page.length), url);
+            for (const property of defined.properties ?? []) {
+                withheld.add(property.name);
+            }
+            for (const atRule of defined.atrules ?? []) {
+                for (const descriptor of atRule.descriptors ?? []) {
+                    withheld.add(atRule.name + " " + descriptor.name);
+                }
+            }
+        }
+        return withheld;
+    }
+
     private productions(page: string): Map<string, string> {
         // The production blocks of a specification; a function may be written without angle brackets, as rgb() is in CSS Color 4 §5.1.
         const productions: Map<string, string> = new Map<string, string>();
@@ -473,9 +504,12 @@ class CssDefinitionsGenerator {
         };
     }
 
-    private collect(spec: WebrefSpec, source: Source): void {
+    private collect(spec: WebrefSpec, source: Source, withheld: ReadonlySet<string>): void {
         if (spec.properties !== undefined) {
             for (const property of spec.properties) {
+                if (withheld.has(property.name)) {
+                    continue;
+                }
                 if (property.value !== undefined) {
                     this.add(this.properties, property.name, { item: property, grammar: this.plainQuotes(property.value), source });
                 } else if (property.newValues !== undefined) {
@@ -503,7 +537,8 @@ class CssDefinitionsGenerator {
                 if (atRule.descriptors !== undefined) {
                     for (const descriptor of atRule.descriptors) {
                         // CSS Fonts 4 §4.9 and §4.9.1: font-display chooses what is shown while a font downloads, which a PDF never shows.
-                        if (descriptor.value !== undefined && !SCREEN_ONLY_DESCRIPTORS.has(atRule.name + " " + descriptor.name)) {
+                        if (descriptor.value !== undefined && !SCREEN_ONLY_DESCRIPTORS.has(atRule.name + " " + descriptor.name)
+                            && !withheld.has(atRule.name + " " + descriptor.name)) {
                             this.add(this.descriptors, atRule.name + " " + descriptor.name, { item: descriptor, grammar: this.plainQuotes(descriptor.value), source });
                         }
                         this.collectTypes(source, spec.spec.url, descriptor.values);

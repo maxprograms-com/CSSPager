@@ -38,12 +38,16 @@ import type { Matrix4, SvgPath } from "../svg/SvgGeometry.js";
 import type { PdfDocument } from "../writer/PdfDocument.js";
 import { PdfSyntax } from "../writer/PdfSyntax.js";
 import type { ImageResource, PageRectangle, PdfPage } from "../writer/PdfPage.js";
-import type { BackgroundPlace } from "./BackgroundPainter.js";
+import type { BackgroundPlace, BackgroundShape } from "./BackgroundPainter.js";
 import { BackgroundPainter } from "./BackgroundPainter.js";
 import type { BorderImage } from "./BorderImagePainter.js";
 import { BorderImagePainter } from "./BorderImagePainter.js";
-import type { CornerRadii, PhysicalSides } from "./BorderPainter.js";
+import type { PhysicalSides } from "./BorderPainter.js";
 import { BorderPainter } from "./BorderPainter.js";
+import type { BorderShape, Clipping, ShapeRegion } from "./BorderShapePainter.js";
+import { BorderShapePainter } from "./BorderShapePainter.js";
+import type { CornerRadii, CornerShapes, Corners } from "./CornerContour.js";
+import { CornerContour } from "./CornerContour.js";
 import { GapDecorations } from "./GapDecorations.js";
 import type { ColorOutput } from "./ColorOutput.js";
 import type { ImageMarks } from "./ImagePainter.js";
@@ -54,12 +58,14 @@ import { TextPainter } from "./TextPainter.js";
 
 interface Clip {
     rectangle: Rectangle;
-    radii: CornerRadii;
+    corners: Corners;
+    shape?: ReadonlyArray<Clipping>;
 }
 
 export interface ClipArea {
     rectangle: Rectangle;
-    radii: CornerRadii;
+    corners: Corners;
+    shape?: ReadonlyArray<Clipping>;
     across: boolean;
     down: boolean;
 }
@@ -168,8 +174,13 @@ const MARK_GAP: number = 3;
 const MARK_ARM: number = 6;
 const MARK_STROKE: number = 0.5;
 const RADII: ReadonlyArray<string> = ["border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"];
+const SHAPE_PROPERTIES: ReadonlyArray<string> = ["corner-top-left-shape", "corner-top-right-shape", "corner-bottom-right-shape", "corner-bottom-left-shape"];
+const CORNER_SHAPES: ReadonlyMap<string, number> = new Map<string, number>([
+    ["round", 1], ["squircle", 2], ["square", Infinity], ["bevel", 0], ["scoop", -1], ["notch", -Infinity], ["infinity", Infinity], ["-infinity", -Infinity]
+]);
+// CSS Borders 4 §7.1: the order in which the sides are tried for the relevant side of border-shape.
+const RELEVANT_SIDES: ReadonlyArray<number> = [0, 3, 2, 1];
 const NO_SIDES: PhysicalSides = [0, 0, 0, 0];
-const NO_RADII: CornerRadii = [0, 0, 0, 0, 0, 0, 0, 0];
 const CLIPPING: ReadonlySet<string> = new Set<string>(["hidden", "clip", "scroll", "auto"]);
 const OPAQUE: CssValue = { kind: "color", space: "srgb", components: [0, 0, 0], alpha: 1, legacy: false };
 const OPAQUE_SIDES: ReadonlyArray<CssValue> = [OPAQUE, OPAQUE, OPAQUE, OPAQUE];
@@ -188,6 +199,7 @@ export class PagePainter {
     private readonly text: TextPainter;
     private readonly backgrounds: BackgroundPainter;
     private readonly borders: BorderPainter;
+    private readonly borderShapes: BorderShapePainter;
     private readonly images: ImagePainter;
     private readonly borderImages: BorderImagePainter;
     private readonly shadows: ShadowPainter;
@@ -210,13 +222,14 @@ export class PagePainter {
         this.document = document;
         const colors: ColorOutput = setup.colors;
         this.text = new TextPainter(document, colors, this.sizes, setup.metrics, setup.viewport, setup.palettes, setup.images);
-        this.borders = new BorderPainter(colors);
+        this.borders = new BorderPainter(colors, this.sizes);
+        this.borderShapes = new BorderShapePainter(this.borders, colors, document, setup.images);
         this.images = new ImagePainter(setup.images, this.sizes, document, colors);
         this.images.elements = setup.elements;
         this.borderImages = new BorderImagePainter(this.images, setup.images, document, this.sizes);
         this.backgrounds = new BackgroundPainter(colors, this.borders, this.images, document);
         this.shadows = new ShadowPainter(this.sizes, this.borders, colors, document,
-            (rectangle: Rectangle, distance: number, radii: CornerRadii): readonly [Rectangle, CornerRadii] => this.spread(rectangle, [-distance, -distance, -distance, -distance], radii));
+            (rectangle: Rectangle, distance: number, corners: Corners): readonly [Rectangle, Corners] => this.spread(rectangle, [-distance, -distance, -distance, -distance], corners));
     }
 
     paint(page: PageLayout, pdf: PdfPage): void {
@@ -262,7 +275,7 @@ export class PagePainter {
         }
         // "its background painting area is the bleed area, which covers the entire page box, including its margins
         // (regardless of background-clip)"; "Page backgrounds are anchored within the page box's padding area by default".
-        this.backgrounds.paint(canvas.paintArea, NO_SIDES, NO_SIDES, canvas.style, pdf, "border-box", NO_RADII,
+        this.backgrounds.paint(canvas.paintArea, NO_SIDES, NO_SIDES, canvas.style, pdf, "border-box", CornerContour.NONE,
             { base: this.base, page: sheet, whole: [canvas.borderBox, pageBorders, pagePadding] });
         // "the page-margin boxes never interleave with parts of the document content", which is one stacking context of
         // z-index 0 above the page background; each margin box makes a stacking context and takes z-index as if positioned.
@@ -279,7 +292,7 @@ export class PagePainter {
         const canvasBackground: (target: PdfPage) => void = (target: PdfPage): void => {
             // Backgrounds 4 §2.8: "the background-clip property has no effect when specified on" the root element.
             const whole: readonly [Rectangle, PhysicalSides, PhysicalSides] = this.rootArea(page);
-            this.backgrounds.paint(this.moved ? this.reach : canvas.borderBox, pageBorders, pagePadding, this.setup.root, target, "border-box", NO_RADII,
+            this.backgrounds.paint(this.moved ? this.reach : canvas.borderBox, pageBorders, pagePadding, this.setup.root, target, "border-box", CornerContour.NONE,
                 this.moved ? { base: this.base, whole } : { base: this.base, page: sheet, whole });
         };
         const rootLayer: Layer | undefined = page.content === undefined ? undefined : this.pageLayer(page.content, page, canvas);
@@ -305,7 +318,7 @@ export class PagePainter {
             pdf.content.paintXObject(pdf.useImage(forms.above));
         }
         // CSS Paged Media 3 Appendix A lists outline among the page properties, and CSS UI 4 §3.1: "the outline is always on top".
-        const around: readonly [Rectangle, CornerRadii, number] | undefined = this.outlineAround(canvas.borderBox, canvas.style);
+        const around: readonly [Rectangle, Corners, number] | undefined = this.outlineAround(canvas.borderBox, canvas.style);
         if (around !== undefined) {
             this.drawOutline(around, canvas.style, pdf);
         }
@@ -814,6 +827,7 @@ export class PagePainter {
             box = this.geometry.union(box, this.outlineInk(fragment, transform));
             box = this.geometry.union(box, this.shadowInk(fragment, transform));
             box = this.geometry.union(box, this.borderImageInk(fragment, transform));
+            box = this.geometry.union(box, this.borderShapeInk(fragment, transform));
             const inner: Transform = this.sizes.compose(transform, this.sizes.inside(fragment, frame));
             const own: number = this.sizes.frame(fragment.box.style);
             for (const child of fragment.children ?? []) {
@@ -918,37 +932,58 @@ export class PagePainter {
         const items: ReadonlyArray<CssValue> = value.kind === "list" ? value.items : [value];
         const shape: CssValue | undefined = items.find((item: CssValue) => item.kind === "function");
         const named: CssValue | undefined = items.find((item: CssValue) => item.kind === "ident");
-        const [rectangle, radii]: readonly [Rectangle, CornerRadii] = this.shapeBox(fragment, transform, named === undefined ? "border-box" : this.keyword(named));
+        const [rectangle, corners]: readonly [Rectangle, Corners] = this.shapeBox(fragment, transform, named === undefined ? "border-box" : this.keyword(named));
         if (shape === undefined) {
-            return [this.roundedPath(rectangle, radii), false];
+            return [CornerContour.curved(corners) ? CornerContour.path(rectangle, corners) : this.roundedPath(rectangle, corners.radii), false];
         }
         return this.geometry.basicShape(shape, [rectangle.x, rectangle.y, rectangle.width, rectangle.height], this.keyword(fragment.box.style.values["direction"]) === "rtl") ?? null;
     }
 
-    private shapeBox(fragment: BoxFragment, transform: Transform, name: string): readonly [Rectangle, CornerRadii] {
+    private shapeBox(fragment: BoxFragment, transform: Transform, name: string): readonly [Rectangle, Corners] {
         // CSS Shapes 1 §5: a padding box has the inner curves of the border, a content box radii less its borders and padding, and a margin box
         // radii grown with its margins; CSS Fragmentation 4 §5.4: the reference box of a sliced box is that of the whole box.
         const whole: WholeGeometry | undefined = this.wholeGeometry(fragment, transform);
         const area: readonly [number, number, number, number] = this.sizes.mapped(transform, fragment.inline, fragment.block, fragment.inlineSize, fragment.blockSize);
         const border: Rectangle = whole?.area ?? { x: area[0], y: area[1], width: area[2], height: area[3] };
-        const radii: CornerRadii = this.radii(fragment.box.style, border);
+        const corners: Corners = this.corners(fragment.box.style, border, fragment.box);
         const [borders, padding]: readonly [PhysicalSides, PhysicalSides] = whole === undefined ? this.edges(fragment) : [whole.border, whole.padding];
         switch (name) {
             case "padding-box":
-                return this.borders.inner(border, borders, radii);
+                return this.borders.inner(border, borders, corners);
+            case "half-border-box":
+                return this.borders.inner(border, [borders[0] / 2, borders[1] / 2, borders[2] / 2, borders[3] / 2], corners);
             case "content-box":
             case "fill-box":
-                return this.borders.inner(border, [borders[0] + padding[0], borders[1] + padding[1], borders[2] + padding[2], borders[3] + padding[3]], radii);
+                return this.borders.inner(border, [borders[0] + padding[0], borders[1] + padding[1], borders[2] + padding[2], borders[3] + padding[3]], corners);
             case "margin-box": {
                 const margins: PhysicalSides = whole?.margin ?? this.usedMargins(fragment);
-                return this.spread(border, [-margins[0], -margins[1], -margins[2], -margins[3]], radii);
+                return this.spread(border, [-margins[0], -margins[1], -margins[2], -margins[3]], corners);
             }
             default:
-                return [border, radii];
+                return [border, corners];
         }
     }
 
-    private spread(border: Rectangle, insets: PhysicalSides, radii: CornerRadii): readonly [Rectangle, CornerRadii] {
+    private borderShape(fragment: BoxFragment, transform: Transform): BorderShape | undefined {
+        const style: ComputedStyle = fragment.box.style;
+        if (!BorderShapePainter.shaped(style)) {
+            return undefined;
+        }
+        const relevant: number = RELEVANT_SIDES.find((side: number) => this.sizes.borderStyle(style, side) !== "none") ?? 0;
+        return this.borderShapes.resolve(style, (name: string): Rectangle => this.shapeBox(fragment, transform, name)[0], this.sizes.border(style, relevant),
+            style.values["border-" + SIDE_NAMES[relevant] + "-color"], this.keyword(style.values["direction"]) === "rtl");
+    }
+
+    private spread(border: Rectangle, insets: PhysicalSides, corners: Corners): readonly [Rectangle, Corners] {
+        const [rectangle, radii]: readonly [Rectangle, CornerRadii] = this.adjusted(border, insets, corners.radii);
+        if (!CornerContour.curved(corners)) {
+            return [rectangle, { radii, shapes: corners.shapes }];
+        }
+        // CSS Borders 4 §3.9.4: a shaped contour is built from the border box and the insets of the edge wanted from it.
+        return [rectangle, { radii: corners.radii, shapes: corners.shapes, outer: corners.outer ?? { rectangle: border, radii: corners.radii } }];
+    }
+
+    private adjusted(border: Rectangle, insets: PhysicalSides, radii: CornerRadii): readonly [Rectangle, CornerRadii] {
         // CSS Borders 4 §3, the outset-adjusted border radius: a corner that covers little of its box keeps its shape under a larger outset,
         // and one moved in has the radii less the distance, never below zero.
         const grown: (radius: number, distance: number, coverage: number) => number = (radius: number, distance: number, coverage: number): number =>
@@ -979,7 +1014,7 @@ export class PagePainter {
         // The object bounding box of a box of the CSS box model is its content box, which fill-box names, and stroke-box is its border box,
         // both in the user space whose origin is at the top left of the reference box.
         return (kind: string): Box | undefined => {
-            const [rectangle]: readonly [Rectangle, CornerRadii] = this.shapeBox(fragment, transform, kind === "fill" ? "content-box" : "border-box");
+            const [rectangle]: readonly [Rectangle, Corners] = this.shapeBox(fragment, transform, kind === "fill" ? "content-box" : "border-box");
             return [rectangle.x - place[0], rectangle.y - place[1], rectangle.width, rectangle.height];
         };
     }
@@ -1273,35 +1308,35 @@ export class PagePainter {
     }
 
     private outline(fragment: BoxFragment, transform: Transform, pdf: PdfPage): void {
-        const shape: readonly [Rectangle, CornerRadii, number] | undefined = this.outlineShape(fragment, transform);
+        const shape: readonly [Rectangle, Corners, number] | undefined = this.outlineShape(fragment, transform);
         if (shape !== undefined) {
             this.drawOutline(shape, fragment.box.style, pdf);
         }
     }
 
-    private drawOutline(shape: readonly [Rectangle, CornerRadii, number], style: ComputedStyle, pdf: PdfPage): void {
+    private drawOutline(shape: readonly [Rectangle, Corners, number], style: ComputedStyle, pdf: PdfPage): void {
         const line: string = this.keyword(style.values["outline-style"]);
         let color: CssValue | undefined = style.values["outline-color"];
         // CSS UI 4 §3.4: auto is the accent color with the style auto, and currentcolor otherwise.
         if (color === undefined || (color.kind === "ident" && color.lower === "auto")) {
             color = line === "auto" ? this.setup.colors.accent() : style.values["color"];
         }
-        const [rectangle, radii, width]: readonly [Rectangle, CornerRadii, number] = shape;
+        const [rectangle, corners, width]: readonly [Rectangle, Corners, number] = shape;
         const drawn: string = line === "auto" ? "solid" : line;
-        this.borders.paint(rectangle, [width, width, width, width], [drawn, drawn, drawn, drawn], [color, color, color, color], style, pdf, radii);
+        this.borders.paint(rectangle, [width, width, width, width], [drawn, drawn, drawn, drawn], [color, color, color, color], style, pdf, corners);
     }
 
-    private outlineShape(fragment: BoxFragment, transform: Transform): readonly [Rectangle, CornerRadii, number] | undefined {
+    private outlineShape(fragment: BoxFragment, transform: Transform): readonly [Rectangle, Corners, number] | undefined {
         const box: ElementBox = fragment.box;
         if (box.placement === "running" || box.placement === "footnote" || box.placement === "page-float"
             || (fragment.resumed === true && fragment.inlineSize === 0 && fragment.blockSize === 0)) {
             return undefined;
         }
         const area: readonly [number, number, number, number] = this.sizes.mapped(transform, fragment.inline, fragment.block, fragment.inlineSize, fragment.blockSize);
-        return this.outlineAround({ x: area[0], y: area[1], width: area[2], height: area[3] }, box.style);
+        return this.outlineAround({ x: area[0], y: area[1], width: area[2], height: area[3] }, box.style, box);
     }
 
-    private outlineAround(border: Rectangle, style: ComputedStyle): readonly [Rectangle, CornerRadii, number] | undefined {
+    private outlineAround(border: Rectangle, style: ComputedStyle, box?: ElementBox): readonly [Rectangle, Corners, number] | undefined {
         const values: Readonly<Record<string, CssValue>> = style.values;
         const line: string = this.keyword(values["outline-style"]);
         if (line === "none" || line === "" || HIDDEN.has(this.keyword(values["visibility"]))) {
@@ -1318,12 +1353,13 @@ export class PagePainter {
         // CSS UI 4 §3.5: the outside of the outline is no smaller than twice its width, "independently in each dimension".
         const across: number = Math.max(distance, -border.width / 2) + width;
         const down: number = Math.max(distance, -border.height / 2) + width;
-        const [rectangle, radii]: readonly [Rectangle, CornerRadii] = this.spread(border, [-down, -across, -down, -across], this.radii(style, border));
-        return [rectangle, radii, width];
+        const corners: Corners = this.corners(style, border, box);
+        const [rectangle, spread]: readonly [Rectangle, Corners] = this.spread(border, [-down, -across, -down, -across], corners);
+        return [rectangle, spread, width];
     }
 
     private outlineInk(fragment: BoxFragment, transform: Transform): Box | undefined {
-        const shape: readonly [Rectangle, CornerRadii, number] | undefined = this.outlineShape(fragment, transform);
+        const shape: readonly [Rectangle, Corners, number] | undefined = this.outlineShape(fragment, transform);
         return shape === undefined ? undefined : [shape[0].x, shape[0].y, shape[0].width, shape[0].height];
     }
 
@@ -1334,7 +1370,9 @@ export class PagePainter {
         }
         const area: readonly [number, number, number, number] = this.sizes.mapped(transform, fragment.inline, fragment.block, fragment.inlineSize, fragment.blockSize);
         const border: Rectangle = { x: area[0], y: area[1], width: area[2], height: area[3] };
-        const ink: Rectangle | undefined = this.shadows.ink(shadows, border, this.radii(fragment.box.style, border));
+        const shape: BorderShape | undefined = this.borderShape(fragment, transform);
+        const ink: Rectangle | undefined = shape === undefined ? this.shadows.ink(shadows, border, this.corners(fragment.box.style, border, fragment.box))
+            : this.borderShapes.ink(shadows, shape);
         return ink === undefined ? undefined : [ink.x, ink.y, ink.width, ink.height];
     }
 
@@ -1345,6 +1383,15 @@ export class PagePainter {
         const area: readonly [number, number, number, number] = this.sizes.mapped(transform, fragment.inline, fragment.block, fragment.inlineSize, fragment.blockSize);
         const ink: Rectangle = this.borderImages.area({ x: area[0], y: area[1], width: area[2], height: area[3] }, this.edges(fragment)[0], fragment.box.style);
         return [ink.x, ink.y, ink.width, ink.height];
+    }
+
+    private borderShapeInk(fragment: BoxFragment, transform: Transform): Box | undefined {
+        const shape: BorderShape | undefined = this.borderShape(fragment, transform);
+        if (shape === undefined) {
+            return undefined;
+        }
+        const area: Rectangle = this.borderShapes.bounds(this.borderShapes.outer(shape));
+        return [area.x, area.y, area.width, area.height];
     }
 
     private borderImage(fragment: BoxFragment): BorderImage | undefined {
@@ -1375,9 +1422,17 @@ export class PagePainter {
         if (clips.length > 0) {
             pdf.content.save();
             for (const clip of clips) {
-                this.borders.shape(clip.rectangle, clip.radii, pdf);
-                pdf.content.clip(false);
+                this.cutTo(clip, pdf);
             }
+        }
+    }
+
+    private cutTo(clip: Clip, pdf: PdfPage): void {
+        if (clip.shape === undefined) {
+            this.borders.shape(clip.rectangle, clip.corners, pdf);
+            pdf.content.clip(false);
+        } else {
+            this.borderShapes.clip(clip.shape, pdf);
         }
     }
 
@@ -1414,7 +1469,22 @@ export class PagePainter {
 
     private replaced(fragment: BoxFragment, transform: Transform, frame: number, pdf: PdfPage): void {
         const clipped: boolean = this.clip(fragment, transform, pdf);
+        // CSS Borders 4 §3.1: replaced element content is clipped to the curved content edge.
+        let curved: boolean = false;
+        if (fragment.box.display.inner !== "math" && !this.images.unclipped(fragment)) {
+            const [content, corners]: readonly [Rectangle, Corners] = this.shapeBox(fragment, transform, "content-box");
+            // A shaped contour can cut into the content box where the inner radii are already zero.
+            curved = CornerContour.curved(corners) || corners.radii.some((radius: number) => radius > 0);
+            if (curved) {
+                pdf.content.save();
+                this.borders.shape(content, corners, pdf);
+                pdf.content.clip(false);
+            }
+        }
         this.linked(this.images.paint(fragment, transform, frame, pdf, this.moved ? undefined : this.page));
+        if (curved) {
+            pdf.content.restore();
+        }
         if (clipped) {
             pdf.content.restore();
         }
@@ -1426,8 +1496,7 @@ export class PagePainter {
             return false;
         }
         pdf.content.save();
-        this.borders.shape(clip.rectangle, clip.radii, pdf);
-        pdf.content.clip(false);
+        this.cutTo(clip, pdf);
         return true;
     }
 
@@ -1446,7 +1515,11 @@ export class PagePainter {
             clip.y = this.reach.y;
             clip.height = this.reach.height;
         }
-        return { rectangle: clip, radii: area.across && area.down ? area.radii : NO_RADII };
+        const result: Clip = { rectangle: clip, corners: area.across && area.down ? area.corners : CornerContour.NONE };
+        if (area.shape !== undefined) {
+            result.shape = area.shape;
+        }
+        return result;
     }
 
     private clipArea(fragment: BoxFragment, transform: Transform): ClipArea | undefined {
@@ -1472,21 +1545,33 @@ export class PagePainter {
         const area: readonly [number, number, number, number] = this.sizes.mapped(transform, fragment.inline, fragment.block, fragment.inlineSize, fragment.blockSize);
         const rectangle: Rectangle = { x: area[0], y: area[1], width: area[2], height: area[3] };
         const [borders, padding]: readonly [PhysicalSides, PhysicalSides] = this.edges(fragment);
-        const insets: [number, number, number, number] = [borders[0], borders[1], borders[2], borders[3]];
+        const origins: [number, number, number, number] = [borders[0], borders[1], borders[2], borders[3]];
+        const offsets: [number, number, number, number] = [0, 0, 0, 0];
         for (let side: number = 0; side < 4; side++) {
             if (side % 2 === 0 ? edgeDown : edgeAcross) {
-                insets[side] = this.clipEdge(values["overflow-clip-margin-" + PHYSICAL_NAMES[side]], borders[side], padding[side], replaced);
+                [origins[side], offsets[side]] = this.clipEdge(values["overflow-clip-margin-" + PHYSICAL_NAMES[side]], borders[side], padding[side], replaced);
             }
         }
-        // §3.2: the overflow clip edge "is shaped in the corners exactly the same way as an outer box-shadow with a spread radius of the same
+        // CSS Borders 4 §7.1: the inner border shape clips the overflow as the corners do, which takes both axes; the margin is
+        // counted from the padding edge that the inner shape stands for.
+        const shape: BorderShape | undefined = across && down ? this.borderShape(fragment, transform) : undefined;
+        if (shape !== undefined) {
+            const region: ShapeRegion = this.borderShapes.inner(shape);
+            const margins: ReadonlyArray<number> = origins.map((origin: number, side: number) => borders[side] - origin + offsets[side]);
+            const bounds: Rectangle = this.borderShapes.bounds({ path: region.path, evenOdd: region.evenOdd, offset: region.offset + Math.max(...margins) });
+            return { rectangle: bounds, corners: CornerContour.NONE, shape: this.borderShapes.expanded(region, margins), across, down };
+        }
+        // Overflow 4 §3.2: the overflow clip edge "is shaped in the corners exactly the same way as an outer box-shadow with a spread radius of the same
         // cumulative offset from the box's border edge".
-        const [clip, radii]: readonly [Rectangle, CornerRadii] = this.spread(rectangle, insets, this.radii(fragment.box.style, rectangle));
-        return { rectangle: clip, radii, across, down };
+        const [clip, corners]: readonly [Rectangle, Corners] = this.spread(rectangle,
+            [origins[0] - offsets[0], origins[1] - offsets[1], origins[2] - offsets[2], origins[3] - offsets[3]],
+            this.corners(fragment.box.style, rectangle, fragment.box));
+        return { rectangle: clip, corners, across, down };
     }
 
-    private clipEdge(value: CssValue | undefined, border: number, padding: number, replaced: boolean): number {
+    private clipEdge(value: CssValue | undefined, border: number, padding: number, replaced: boolean): readonly [number, number] {
         // CSS Overflow 4 §3.2: <visual-box> || <length [0,∞]>, the box "padding-box on non-replaced elements, or content-box on replaced
-        // elements" when omitted; the result is how far inside the border edge the clip edge lies on this side.
+        // elements" when omitted; the result is how far inside the border edge that box lies on this side, and how far out of it the clip is.
         let box: string = replaced ? "content-box" : "padding-box";
         let offset: number = 0;
         for (const item of value === undefined ? [] : (value.kind === "list" ? value.items : [value])) {
@@ -1496,7 +1581,7 @@ export class PagePainter {
                 offset = Math.max(0, this.sizes.pixels(item, 0));
             }
         }
-        return (box === "border-box" ? 0 : (box === "content-box" ? border + padding : border)) - offset;
+        return [box === "border-box" ? 0 : (box === "content-box" ? border + padding : border), offset];
     }
 
     private veiled(fragment: BoxFragment): boolean {
@@ -1668,7 +1753,8 @@ export class PagePainter {
             const between: Placed = chain[index];
             const clip: ClipArea | undefined = this.clipArea(between.fragment, between.transform);
             const region: Array<Array<readonly [SvgPath, boolean]>> | null | undefined = this.clipRegion(between.fragment, between.transform);
-            if ((clip !== undefined && !PagePainter.touches(ink, clip, solid)) || region === null || (region !== undefined && !this.inRegion(ink, region, solid))) {
+            if ((clip !== undefined && (!PagePainter.touches(ink, clip, solid) || (clip.shape !== undefined && !this.inRegion(ink, [clip.shape], solid))))
+                || region === null || (region !== undefined && !this.inRegion(ink, region, solid))) {
                 return false;
             }
             const matrix: Matrix4 | undefined = this.matrixOf(between.fragment, between.transform, between.view);
@@ -1704,6 +1790,7 @@ export class PagePainter {
         let ink: Box | undefined = this.geometry.union([area[0], area[1], area[2], area[3]], content === undefined || clip === undefined ? content : PagePainter.cut(content, clip));
         ink = this.geometry.union(ink, this.shadowInk(fragment, transform));
         ink = this.geometry.union(ink, this.borderImageInk(fragment, transform));
+        ink = this.geometry.union(ink, this.borderShapeInk(fragment, transform));
         // CSS Masking 1 §5.1: a clip-path cuts all that the box paints, its border box with the rest.
         const region: Array<Array<readonly [SvgPath, boolean]>> | null | undefined = this.clipRegion(fragment, transform);
         if (region !== undefined && ink !== undefined) {
@@ -1780,7 +1867,10 @@ export class PagePainter {
             return true;
         }
         const area: Rectangle = clip.rectangle;
-        const radii: CornerRadii = clip.radii;
+        if (CornerContour.curved(clip.corners)) {
+            return CornerContour.meets(CornerContour.contours(area, clip.corners), kept, solid);
+        }
+        const radii: CornerRadii = clip.corners.radii;
         const right: number = area.x + area.width;
         const bottom: number = area.y + area.height;
         const corners: ReadonlyArray<readonly [number, number, number, number, number, number]> = [
@@ -1919,7 +2009,7 @@ export class PagePainter {
     }
 
     private static area(box: Box): ClipArea {
-        return { rectangle: { x: box[0], y: box[1], width: box[2], height: box[3] }, radii: NO_RADII, across: true, down: true };
+        return { rectangle: { x: box[0], y: box[1], width: box[2], height: box[3] }, corners: CornerContour.NONE, across: true, down: true };
     }
 
     private projectedBox(box: Box, matrix: Matrix4): Box | undefined {
@@ -2168,29 +2258,37 @@ export class PagePainter {
         const whole: WholeGeometry | undefined = this.wholeGeometry(fragment, transform);
         const shape: Rectangle = whole?.area ?? rectangle;
         const [borders, padding]: readonly [PhysicalSides, PhysicalSides] = whole === undefined ? this.edges(fragment) : [whole.border, whole.padding];
-        const radii: CornerRadii = this.radii(style, shape);
+        const corners: Corners = this.corners(style, shape, box);
+        const contour: BorderShape | undefined = this.borderShape(fragment, transform);
         const shadows: ReadonlyArray<Shadow> = this.shadows.shadows(style);
         // CSS Borders 4 §6.7: outer shadows go immediately below the background, and have no effect on internal table elements with collapsed borders.
         if (shadows.length > 0 && !(box.display.internal?.startsWith("table-") === true && box.display.internal !== "table-caption"
             && this.keyword(style.values["border-collapse"]) === "collapse")) {
-            if (whole === undefined) {
-                this.shadows.outer(shadows, shape, radii, style, pdf);
-            } else {
+            if (whole !== undefined) {
                 pdf.content.save();
-                this.slab(rectangle, shape, this.shadows.ink(shadows, shape, radii), pdf);
-                this.shadows.outer(shadows, shape, radii, style, pdf);
+                this.slab(rectangle, shape, contour === undefined ? this.shadows.ink(shadows, shape, corners) : this.borderShapes.ink(shadows, contour), pdf);
+            }
+            if (contour === undefined) {
+                this.shadows.outer(shadows, shape, corners, style, pdf);
+            } else {
+                this.borderShapes.outerShadows(shadows, contour, style, pdf);
+            }
+            if (whole !== undefined) {
                 pdf.content.restore();
             }
         }
         if (whole !== undefined) {
             pdf.content.save();
-            this.borders.shape(rectangle, NO_RADII, pdf);
-            pdf.content.clip(false);
+            this.slab(rectangle, shape, contour === undefined ? undefined : this.borderShapes.bounds(this.borderShapes.outer(contour)), pdf);
         }
         if (!root) {
             const shapes: (form: PdfPage, text: boolean, border: boolean) => void = (form: PdfPage, text: boolean, border: boolean): void => {
                 if (border) {
-                    this.borders.paint(shape, borders, styles, OPAQUE_SIDES, style, form, radii);
+                    if (contour === undefined) {
+                        this.borders.paint(shape, borders, styles, OPAQUE_SIDES, style, form, corners);
+                    } else {
+                        this.borderShapes.paint({ ...contour, color: OPAQUE }, style, form);
+                    }
                 }
                 if (text) {
                     this.textShapes(fragment, transform, frame, form);
@@ -2202,18 +2300,29 @@ export class PagePainter {
             if (whole !== undefined) {
                 place.sizing = whole.sizing;
             }
-            this.backgrounds.paint(shape, borders, padding, style, pdf, undefined, radii, place);
+            if (contour !== undefined) {
+                place.outline = this.paintingShape(contour, shape, borders, padding);
+            }
+            this.backgrounds.paint(shape, borders, padding, style, pdf, undefined, corners, place);
         }
         if (shadows.length > 0) {
-            const [inside, corners]: readonly [Rectangle, CornerRadii] = this.borders.inner(shape, borders, radii);
-            this.shadows.inner(shadows, inside, corners, style, pdf);
+            if (contour === undefined) {
+                const [inside, reduced]: readonly [Rectangle, Corners] = this.borders.inner(shape, borders, corners);
+                this.shadows.inner(shadows, inside, reduced, style, pdf);
+            } else {
+                this.borderShapes.innerShadows(shadows, contour, style, pdf);
+            }
         }
         const image: BorderImage | undefined = this.borderImage(fragment);
-        if (fragment.collapsed !== undefined) {
+        if (contour !== undefined) {
+            if (image === undefined) {
+                this.borderShapes.paint(contour, style, pdf);
+            }
+        } else if (fragment.collapsed !== undefined) {
             this.collapsed(fragment.collapsed, rectangle, own, pdf);
         } else if (image === undefined && !(box.display.inner === "table" && box.display.internal === undefined && this.keyword(style.values["border-collapse"]) === "collapse")) {
             // CSS 2 §17.6.2: in the collapsing model the borders of the table are those of its cells at its edges.
-            this.borders.paint(shape, borders, styles, colors, style, pdf, radii);
+            this.borders.paint(shape, borders, styles, colors, style, pdf, corners);
         }
         if (whole !== undefined) {
             pdf.content.restore();
@@ -2229,6 +2338,23 @@ export class PagePainter {
         if (fragment.rules !== undefined) {
             this.columnRules(fragment, transform, frame, pdf);
         }
+    }
+
+    private paintingShape(shape: BorderShape, border: Rectangle, borders: PhysicalSides, padding: PhysicalSides): BackgroundShape {
+        // The border box stands for the outer shape and the padding box for the inner one, and the content box for its part inside that shape.
+        const outer: ShapeRegion = this.borderShapes.outer(shape);
+        return {
+            bounds: this.borderShapes.bounds(outer),
+            clip: (name: string, pdf: PdfPage): void => {
+                this.borderShapes.clip(this.borderShapes.clips(name === "border-box" ? outer : this.borderShapes.inner(shape)), pdf);
+                if (name === "content-box") {
+                    const content: Rectangle = this.borders.inner(border, [borders[0] + padding[0], borders[1] + padding[1], borders[2] + padding[2], borders[3] + padding[3]],
+                        CornerContour.NONE)[0];
+                    this.borders.shape(content, CornerContour.NONE, pdf);
+                    pdf.content.clip(false);
+                }
+            }
+        };
     }
 
     private slab(fragment: Rectangle, whole: Rectangle, ink: Rectangle | undefined, pdf: PdfPage): void {
@@ -2514,8 +2640,30 @@ export class PagePainter {
         }
     }
 
-    private radii(style: ComputedStyle, rectangle: Rectangle): CornerRadii {
-        // CSS Backgrounds 3 §4.5: when the curves of a side would overlap, all radii are scaled down alike.
+    private corners(style: ComputedStyle, rectangle: Rectangle, box?: ElementBox): Corners {
+        // CSS Borders 4 §7.1: with a border-shape the radii are 0. §3.4: they have no effect on tables and cells with collapsed borders.
+        if (BorderShapePainter.shaped(style) || (box !== undefined && (box.display.internal === "table-cell"
+            || (box.display.internal === undefined && box.display.inner === "table")) && this.keyword(style.values["border-collapse"]) === "collapse")) {
+            return CornerContour.NONE;
+        }
+        const shapes: CornerShapes = [this.cornerShape(style, 0), this.cornerShape(style, 1), this.cornerShape(style, 2), this.cornerShape(style, 3)];
+        const radii: CornerRadii = this.radii(style, rectangle, shapes);
+        return radii.every((radius: number) => radius === 0) ? CornerContour.NONE : { radii, shapes };
+    }
+
+    private cornerShape(style: ComputedStyle, corner: number): number {
+        // CSS Borders 4 §3.7: the superellipse parameter of a <corner-shape-value>.
+        const value: CssValue | undefined = style.values[SHAPE_PROPERTIES[corner]];
+        const given: CssValue | undefined = value?.kind === "function" ? value.args[0] : value;
+        if (given?.kind === "number") {
+            return given.value;
+        }
+        return given?.kind === "ident" ? (CORNER_SHAPES.get(given.lower) ?? 1) : 1;
+    }
+
+    private radii(style: ComputedStyle, rectangle: Rectangle, shapes: CornerShapes): CornerRadii {
+        // CSS Borders 4 §3.9.5: all radii are multiplied by the smaller of the factor for the curves of a side that would overlap
+        // (§3.3) and the factor for concave opposite corners.
         const radii: Array<number> = [];
         for (const property of RADII) {
             const value: CssValue | undefined = style.values[property];
@@ -2527,7 +2675,8 @@ export class PagePainter {
         const sums: ReadonlyArray<readonly [number, number]> = [
             [radii[0] + radii[2], rectangle.width], [radii[3] + radii[5], rectangle.height], [radii[4] + radii[6], rectangle.width], [radii[1] + radii[7], rectangle.height]
         ];
-        let factor: number = 1;
+        let factor: number = CornerContour.oppositeScale(rectangle.width, rectangle.height,
+            [radii[0], radii[1], radii[2], radii[3], radii[4], radii[5], radii[6], radii[7]], shapes);
         for (const [sum, length] of sums) {
             factor = sum > 0 ? Math.min(factor, length / sum) : factor;
         }

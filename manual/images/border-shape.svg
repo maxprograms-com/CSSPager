@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="150" viewBox="0 0 480 150">
+    <g font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="middle">
+        <g transform="translate(20 20)">
+            <ellipse cx="100" cy="45" rx="100" ry="45" fill="#eef3f8" stroke="#336699" stroke-width="3"/>
+            <rect x="0" y="0" width="200" height="90" fill="none" stroke="#c98a3a" stroke-dasharray="4 3"/>
+            <text x="100" y="114" fill="#222222">one shape: a line along it</text>
+        </g>
+        <g transform="translate(260 20)">
+            <path d="M0 0 H200 L185 45 L200 90 H0 L15 45 Z" fill="#336699"/>
+            <rect x="35" y="18" width="130" height="54" fill="#eef3f8"/>
+            <rect x="0" y="0" width="200" height="90" fill="none" stroke="#c98a3a" stroke-dasharray="4 3"/>
+            <text x="100" y="114" fill="#222222">two shapes: the area between them</text>
+        </g>
+    </g>
+</svg>

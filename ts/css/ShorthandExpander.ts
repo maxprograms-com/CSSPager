@@ -301,9 +301,6 @@ export class ShorthandExpander {
             ["overflow-clip-margin-inline", { kind: "same", targets: ["overflow-clip-margin-inline-start", "overflow-clip-margin-inline-end"] }],
             ["overflow-clip-margin-block", { kind: "same", targets: ["overflow-clip-margin-block-start", "overflow-clip-margin-block-end"] }],
             ["-webkit-line-clamp", { kind: "special", targets: ["max-lines", "block-ellipsis", "continue"] }],
-            ["border-clip", { kind: "same", targets: ["border-top-clip", "border-right-clip", "border-bottom-clip", "border-left-clip"] }],
-            ["border-block-clip", { kind: "same", targets: ["border-block-start-clip", "border-block-end-clip"] }],
-            ["border-inline-clip", { kind: "same", targets: ["border-inline-start-clip", "border-inline-end-clip"] }],
             ["page-break-before", { kind: "keywords", target: "break-before", values: { "auto": "auto", "left": "left", "right": "right", "avoid": "avoid", "always": "page" } }],
             ["page-break-after", { kind: "keywords", target: "break-after", values: { "auto": "auto", "left": "left", "right": "right", "avoid": "avoid", "always": "page" } }],
             ["page-break-inside", { kind: "keywords", target: "break-inside", values: { "auto": "auto", "avoid": "avoid" } }],
@@ -314,7 +311,6 @@ export class ShorthandExpander {
             ["font-synthesis", { kind: "special", targets: FONT_SYNTHESIS_LONGHANDS }],
             ["white-space", { kind: "special", targets: WHITE_SPACE_LONGHANDS }],
             ["background", { kind: "special", targets: BACKGROUND_LONGHANDS }],
-            ["background-tbd", { kind: "special", targets: BACKGROUND_LONGHANDS.filter((property: string) => property !== "background-color") }],
             ["background-position", { kind: "special", targets: AXIS_SUFFIXES.map((suffix: string) => "background-position" + suffix) }],
             ["background-repeat", { kind: "special", targets: AXIS_SUFFIXES.map((suffix: string) => "background-repeat" + suffix) }],
             ["mask", { kind: "special", targets: [...MASK_LONGHANDS, "mask-border"] }],
@@ -395,9 +391,7 @@ export class ShorthandExpander {
             case "white-space":
                 return this.expandWhiteSpace(matched, top, indexOf);
             case "background":
-                return this.expandBackground(matched, top, indexOf, true);
-            case "background-tbd":
-                return this.expandBackground(matched, top, indexOf, false);
+                return this.expandBackground(matched, top, indexOf);
             case "background-position":
             case "background-repeat":
                 return this.expandBackgroundAxes(property, top);
@@ -592,9 +586,9 @@ export class ShorthandExpander {
         return result;
     }
 
-    private expandBackground(matched: MatchNode, top: ReadonlyArray<CssNode>, indexOf: Map<CssNode, number>, withColor: boolean): Array<Longhand> | undefined {
+    private expandBackground(matched: MatchNode, top: ReadonlyArray<CssNode>, indexOf: Map<CssNode, number>): Array<Longhand> | undefined {
         // CSS Backgrounds 4 §2.12: one <visual-box> sets origin and clip, a value only background-clip accepts sets clip and
-        // makes origin border-box, and two values set origin then clip. §2.11: background-tbd sets the same but the color.
+        // makes origin border-box, and two values set origin then clip.
         const segments: Array<Segment> = this.segments(matched, new Set<string>([...Object.keys(BACKGROUND_TERMS), "bg-clip", "visual-box", "background-color"]), indexOf)
             .sort((first: Segment, second: Segment) => first.indices[0] - second.indices[0]);
         const layers: Array<Map<string, CssValue>> = [];
@@ -642,12 +636,7 @@ export class ShorthandExpander {
         if (result === undefined || position === undefined || repeat === undefined) {
             return undefined;
         }
-        const longhands: Array<Longhand> = [...result, ...position, ...repeat];
-        if (withColor) {
-            longhands.push(color);
-        }
-        longhands.push(this.initial("background-blend-mode"));
-        return longhands;
+        return [...result, ...position, ...repeat, color, this.initial("background-blend-mode")];
     }
 
     private expandBackgroundAxes(property: string, top: ReadonlyArray<CssNode>): Array<Longhand> | undefined {

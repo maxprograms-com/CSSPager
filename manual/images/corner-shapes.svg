@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="260" viewBox="0 0 480 260">
+    <g font-family="Helvetica, Arial, sans-serif" font-size="12" text-anchor="middle" fill="#eef3f8" stroke="#336699" stroke-width="3">
+        <g transform="translate(20 10)">
+            <path d="M30 0 H100 A30 30 0 0 1 130 30 V60 A30 30 0 0 1 100 90 H30 A30 30 0 0 1 0 60 V30 A30 30 0 0 1 30 0 Z"/>
+            <text x="65" y="108" fill="#222222" stroke="none">round</text>
+        </g>
+        <g transform="translate(175 10)">
+            <path d="M30 0 H100 C126 0 130 4 130 30 V60 C130 86 126 90 100 90 H30 C4 90 0 86 0 60 V30 C0 4 4 0 30 0 Z"/>
+            <text x="65" y="108" fill="#222222" stroke="none">squircle</text>
+        </g>
+        <g transform="translate(330 10)">
+            <path d="M30 0 H100 L130 30 V60 L100 90 H30 L0 60 V30 L30 0 Z"/>
+            <text x="65" y="108" fill="#222222" stroke="none">bevel</text>
+        </g>
+        <g transform="translate(20 138)">
+            <path d="M30 0 H100 A30 30 0 0 0 130 30 V60 A30 30 0 0 0 100 90 H30 A30 30 0 0 0 0 60 V30 A30 30 0 0 0 30 0 Z"/>
+            <text x="65" y="108" fill="#222222" stroke="none">scoop</text>
+        </g>
+        <g transform="translate(175 138)">
+            <path d="M30 0 H100 V30 H130 V60 H100 V90 H30 V60 H0 V30 H30 Z"/>
+            <text x="65" y="108" fill="#222222" stroke="none">notch</text>
+        </g>
+        <g transform="translate(330 138)">
+            <path d="M0 0 H130 V90 H0 Z"/>
+            <text x="65" y="108" fill="#222222" stroke="none">square</text>
+        </g>
+    </g>
+</svg>

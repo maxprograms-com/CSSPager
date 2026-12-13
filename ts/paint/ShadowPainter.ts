@@ -19,14 +19,17 @@
  *******************************************************************************/
 
 import type { CssValue } from "../css/values/CssValue.js";
+import type { Point } from "../geometry/PathGeometry.js";
 import type { BoxSizes } from "../layout/BoxSizes.js";
 import type { ComputedStyle } from "../pdf/ComputedStyle.js";
 import type { Rectangle } from "../pdf/PageCanvas.js";
 import { PdfColorSpaces } from "../writer/PdfColorSpaces.js";
 import type { PdfDocument } from "../writer/PdfDocument.js";
 import type { ImageResource, PdfPage } from "../writer/PdfPage.js";
-import type { BorderPainter, CornerRadii } from "./BorderPainter.js";
+import type { BorderPainter } from "./BorderPainter.js";
 import type { ColorOutput } from "./ColorOutput.js";
+import type { CornerRadii, Corners } from "./CornerContour.js";
+import { CornerContour } from "./CornerContour.js";
 
 export interface Shadow {
     x: number;
@@ -37,9 +40,17 @@ export interface Shadow {
     inset: boolean;
 }
 
-export type Outline = readonly [Rectangle, CornerRadii];
+export type Outline = readonly [Rectangle, Corners];
 
-export type Spread = (rectangle: Rectangle, distance: number, radii: CornerRadii) => Outline;
+export type Spread = (rectangle: Rectangle, distance: number, corners: Corners) => Outline;
+
+interface Rows {
+    shape: Rectangle;
+    radii: CornerRadii;
+    curve: ReadonlyArray<ReadonlyArray<Point>> | undefined;
+    first: number;
+    last: number;
+}
 
 const NO_SHADOWS: ReadonlyArray<Shadow> = [];
 // A Gaussian is below the last of 255 levels of alpha beyond three deviations.
@@ -101,7 +112,7 @@ export class ShadowPainter {
     }
 
     // The bounds of what the outer shadows of a border box paint.
-    ink(shadows: ReadonlyArray<Shadow>, border: Rectangle, radii: CornerRadii): Rectangle | undefined {
+    ink(shadows: ReadonlyArray<Shadow>, border: Rectangle, corners: Corners): Rectangle | undefined {
         let left: number = Infinity;
         let top: number = Infinity;
         let right: number = -Infinity;
@@ -110,7 +121,7 @@ export class ShadowPainter {
             if (shadow.inset) {
                 continue;
             }
-            const perimeter: Rectangle = this.perimeter(shadow, border, radii)[0];
+            const perimeter: Rectangle = this.perimeter(shadow, border, corners)[0];
             if (perimeter.width <= 0 || perimeter.height <= 0) {
                 continue;
             }
@@ -123,30 +134,30 @@ export class ShadowPainter {
         return right < left ? undefined : { x: left, y: top, width: right - left, height: bottom - top };
     }
 
-    outer(shadows: ReadonlyArray<Shadow>, border: Rectangle, radii: CornerRadii, style: ComputedStyle, pdf: PdfPage): void {
+    outer(shadows: ReadonlyArray<Shadow>, border: Rectangle, corners: Corners, style: ComputedStyle, pdf: PdfPage): void {
         // CSS Borders 4 §6.6.1: drawn outside the border edge only; §6.7: the first shadow is on top.
         const painted: Array<readonly [Shadow, Rectangle]> = [];
         for (let index: number = shadows.length - 1; index >= 0; index--) {
             const shadow: Shadow = shadows[index];
-            const bounds: Rectangle | undefined = shadow.inset ? undefined : this.ink([shadow], border, radii);
+            const bounds: Rectangle | undefined = shadow.inset ? undefined : this.ink([shadow], border, corners);
             if (bounds !== undefined) {
                 painted.push([shadow, bounds]);
             }
         }
         if (painted.length === 1) {
-            this.alone(painted[0][0], painted[0][1], border, radii, style, pdf);
+            this.alone(painted[0][0], painted[0][1], border, corners, style, pdf);
         } else if (painted.length > 1) {
-            this.stacked(painted, border, radii, style, pdf);
+            this.stacked(painted, border, corners, style, pdf);
         }
     }
 
-    private alone(shadow: Shadow, bounds: Rectangle, border: Rectangle, radii: CornerRadii, style: ComputedStyle, pdf: PdfPage): void {
-        const perimeter: Outline = this.perimeter(shadow, border, radii);
+    private alone(shadow: Shadow, bounds: Rectangle, border: Rectangle, corners: Corners, style: ComputedStyle, pdf: PdfPage): void {
+        const perimeter: Outline = this.perimeter(shadow, border, corners);
         pdf.content.save();
         // A fill and a clip along the same line leave a hairline in a viewer, so what needs no curve is filled as it is.
         if (shadow.blur <= 0) {
             if (this.colors.fill(shadow.color, style, pdf)) {
-                this.difference(perimeter, [border, radii], pdf);
+                this.difference(perimeter, [border, corners], pdf);
                 pdf.content.fill(false);
             }
         } else {
@@ -154,14 +165,14 @@ export class ShadowPainter {
             const top: number = Math.min(bounds.y, border.y) - 1;
             pdf.content.rectangle(left, top, Math.max(bounds.x + bounds.width, border.x + border.width) + 1 - left,
                 Math.max(bounds.y + bounds.height, border.y + border.height) + 1 - top);
-            this.borders.shape(border, radii, pdf);
+            this.borders.shape(border, corners, pdf);
             pdf.content.clip(true);
             this.cast(shadow, bounds, perimeter, style, pdf);
         }
         pdf.content.restore();
     }
 
-    private stacked(painted: ReadonlyArray<readonly [Shadow, Rectangle]>, border: Rectangle, radii: CornerRadii, style: ComputedStyle, pdf: PdfPage): void {
+    private stacked(painted: ReadonlyArray<readonly [Shadow, Rectangle]>, border: Rectangle, corners: Corners, style: ComputedStyle, pdf: PdfPage): void {
         // Cut one by one along the same edge, a lower shadow shows through the edge of the one above in a viewer, so they are
         // stacked whole in a group and the group is cut once, by a mask, which unlike a clip applies to a group as one object.
         let left: number = border.x;
@@ -177,7 +188,7 @@ export class ShadowPainter {
         const area: Rectangle = { x: left - 1, y: top - 1, width: right - left + 2, height: bottom - top + 2 };
         const group: PdfPage = this.document.startForm(area.width, area.height, false);
         for (const [shadow, bounds] of painted) {
-            const perimeter: Outline = this.perimeter(shadow, border, radii);
+            const perimeter: Outline = this.perimeter(shadow, border, corners);
             group.content.save();
             if (shadow.blur > 0) {
                 this.cast(shadow, bounds, perimeter, style, group);
@@ -191,7 +202,7 @@ export class ShadowPainter {
         mask.content.rectangle(area.x, area.y, area.width, area.height);
         mask.content.fill(false);
         mask.content.fillColor([0]);
-        this.borders.shape(border, radii, mask);
+        this.borders.shape(border, corners, mask);
         mask.content.fill(false);
         this.composed(group, mask, area, pdf);
     }
@@ -223,7 +234,7 @@ export class ShadowPainter {
         pdf.content.restore();
     }
 
-    inner(shadows: ReadonlyArray<Shadow>, padding: Rectangle, radii: CornerRadii, style: ComputedStyle, pdf: PdfPage): void {
+    inner(shadows: ReadonlyArray<Shadow>, padding: Rectangle, corners: Corners, style: ComputedStyle, pdf: PdfPage): void {
         // CSS Borders 4 §6.6.1: cast as if everything outside the padding edge were opaque, and drawn inside that edge only.
         if (padding.width <= 0 || padding.height <= 0) {
             return;
@@ -233,14 +244,14 @@ export class ShadowPainter {
             return;
         }
         if (painted.length === 1) {
-            const perimeter: Outline = this.perimeter(painted[0], padding, radii);
+            const perimeter: Outline = this.perimeter(painted[0], padding, corners);
             pdf.content.save();
             if (painted[0].blur > 0) {
-                this.borders.shape(padding, radii, pdf);
+                this.borders.shape(padding, corners, pdf);
                 pdf.content.clip(false);
                 this.hollow(painted[0], padding, perimeter, style, pdf);
             } else if (this.colors.fill(painted[0].color, style, pdf)) {
-                this.difference([padding, radii], perimeter, pdf);
+                this.difference([padding, corners], perimeter, pdf);
                 pdf.content.fill(false);
             }
             pdf.content.restore();
@@ -249,7 +260,7 @@ export class ShadowPainter {
         const area: Rectangle = { x: padding.x - 1, y: padding.y - 1, width: padding.width + 2, height: padding.height + 2 };
         const group: PdfPage = this.document.startForm(area.width, area.height, false);
         for (const shadow of painted) {
-            const perimeter: Outline = this.perimeter(shadow, padding, radii);
+            const perimeter: Outline = this.perimeter(shadow, padding, corners);
             group.content.save();
             if (shadow.blur > 0 || perimeter[0].width <= 0 || perimeter[0].height <= 0) {
                 this.hollow(shadow, area, perimeter, style, group);
@@ -261,7 +272,7 @@ export class ShadowPainter {
             group.content.restore();
         }
         const mask: PdfPage = this.stencil(area);
-        this.borders.shape(padding, radii, mask);
+        this.borders.shape(padding, corners, mask);
         mask.content.fill(false);
         this.composed(group, mask, area, pdf);
     }
@@ -281,13 +292,15 @@ export class ShadowPainter {
 
     private difference(from: Outline, less: Outline, pdf: PdfPage): void {
         // A fill and a clip along the same line leave a hairline in a viewer, so what one outline holds and the other does not is filled as it is.
-        const [outer, outerRadii]: Outline = from;
-        const [hole, holeRadii]: Outline = less;
+        const outer: Rectangle = from[0];
+        const hole: Rectangle = less[0];
+        const outerRows: Rows = this.rows(from);
         const bottom: number = outer.y + outer.height;
         const solid: boolean = hole.width > 0 && hole.height > 0;
-        const heights: Array<number> = [outer.y, bottom, ...this.heights(outer, outerRadii)];
+        const holeRows: Rows = this.rows(less);
+        const heights: Array<number> = [outer.y, bottom, ...this.heights(outerRows)];
         if (solid) {
-            heights.push(hole.y, hole.y + hole.height, ...this.heights(hole, holeRadii));
+            heights.push(hole.y, hole.y + hole.height, ...this.heights(holeRows));
         }
         const levels: ReadonlyArray<number> = heights.filter((y: number) => y >= outer.y && y <= bottom).sort((first: number, second: number) => first - second);
         for (let index: number = 0; index + 1 < levels.length; index++) {
@@ -296,22 +309,40 @@ export class ShadowPainter {
             if (next - top <= NOTHING) {
                 continue;
             }
-            const [start, end]: readonly [number, number] = this.run(top, outer, outerRadii);
-            const [nextStart, nextEnd]: readonly [number, number] = this.run(next, outer, outerRadii);
+            const [start, end]: readonly [number, number] = this.run(top, outerRows);
+            const [nextStart, nextEnd]: readonly [number, number] = this.run(next, outerRows);
             const middle: number = (top + next) / 2;
             if (!solid || middle <= hole.y || middle >= hole.y + hole.height) {
                 this.trapezoid(top, next, start, end, nextStart, nextEnd, pdf);
                 continue;
             }
-            const [left, right]: readonly [number, number] = this.run(top, hole, holeRadii);
-            const [nextLeft, nextRight]: readonly [number, number] = this.run(next, hole, holeRadii);
+            const [left, right]: readonly [number, number] = this.run(top, holeRows);
+            const [nextLeft, nextRight]: readonly [number, number] = this.run(next, holeRows);
             this.trapezoid(top, next, start, Math.min(end, Math.max(start, left)), nextStart, Math.min(nextEnd, Math.max(nextStart, nextLeft)), pdf);
             this.trapezoid(top, next, Math.max(start, Math.min(end, right)), end, Math.max(nextStart, Math.min(nextEnd, nextRight)), nextEnd, pdf);
         }
     }
 
-    private heights(shape: Rectangle, radii: CornerRadii): Array<number> {
+    private rows(outline: Outline): Rows {
+        const [shape, corners]: Outline = outline;
+        const curve: Array<Array<Point>> | undefined = CornerContour.curved(corners) ? CornerContour.contours(shape, corners) : undefined;
+        let first: number = Infinity;
+        let last: number = -Infinity;
+        for (const contour of curve ?? []) {
+            for (const point of contour) {
+                first = Math.min(first, point[1]);
+                last = Math.max(last, point[1]);
+            }
+        }
+        return { shape, radii: corners.radii, curve, first, last };
+    }
+
+    private heights(rows: Rows): Array<number> {
         // Levels along the corner curves, closer where a curve turns flat.
+        const { shape, radii, curve }: Rows = rows;
+        if (curve !== undefined) {
+            return curve.flatMap((contour: ReadonlyArray<Point>) => contour.map((point: Point) => point[1]));
+        }
         const result: Array<number> = [];
         const bottom: number = shape.y + shape.height;
         for (let corner: number = 0; corner < 4; corner++) {
@@ -340,15 +371,21 @@ export class ShadowPainter {
         pdf.content.closePath();
     }
 
-    private perimeter(shadow: Shadow, box: Rectangle, radii: CornerRadii): Outline {
+    private perimeter(shadow: Shadow, box: Rectangle, corners: Corners): Outline {
+        const moved: (area: Rectangle) => Rectangle = (area: Rectangle): Rectangle => ({ x: area.x + shadow.x, y: area.y + shadow.y, width: area.width, height: area.height });
         // CSS Borders 4 §6.6.1: a spread moves an outer shadow's perimeter out and an inner one's in.
-        const [rectangle, corners]: Outline = this.spread(box, shadow.inset ? -shadow.spread : shadow.spread, radii);
-        return [{ x: rectangle.x + shadow.x, y: rectangle.y + shadow.y, width: rectangle.width, height: rectangle.height }, corners];
+        const [rectangle, spread]: Outline = this.spread(box, shadow.inset ? -shadow.spread : shadow.spread, corners);
+        if (spread.outer === undefined) {
+            return [moved(rectangle), spread];
+        }
+        // §3.9.4: a shaped contour is that of the border box, which the shadow's offset moves too.
+        return [moved(rectangle), { radii: spread.radii, shapes: spread.shapes, outer: { rectangle: moved(spread.outer.rectangle), radii: spread.outer.radii } }];
     }
 
     private blurred(mask: PdfPage, area: Rectangle, perimeter: Outline, deviation: number, inverted: boolean): void {
         // The mask is white where the shadow is, and only the band along the edges of the shape has to be computed.
-        const [shape, radii]: Outline = perimeter;
+        const shape: Rectangle = perimeter[0];
+        const radii: CornerRadii = perimeter[1].outer?.radii ?? perimeter[1].radii;
         const step: number = Math.max(FINEST, Math.min(COARSEST, deviation / SAMPLES_PER_DEVIATION));
         const reach: number = REACH * deviation;
         const left: number = shape.x - reach;
@@ -359,7 +396,8 @@ export class ShadowPainter {
         const depthRight: number = Math.ceil((2 * reach + Math.max(radii[2], radii[4])) / step) + 1;
         const depthTop: number = Math.ceil((2 * reach + Math.max(radii[1], radii[3])) / step) + 1;
         const depthBottom: number = Math.ceil((2 * reach + Math.max(radii[5], radii[7])) / step) + 1;
-        const whole: boolean = depthLeft + depthRight >= columns || depthTop + depthBottom >= rows;
+        // A shaped contour may run anywhere inside its rectangle, not only along its edges.
+        const whole: boolean = CornerContour.curved(perimeter[1]) || depthLeft + depthRight >= columns || depthTop + depthBottom >= rows;
         mask.content.fillSpace(mask.useColorSpace(PdfColorSpaces.GRAY));
         if (inverted) {
             mask.content.fillColor([1]);
@@ -388,8 +426,9 @@ export class ShadowPainter {
     }
 
     private samples(x: number, y: number, width: number, height: number, step: number, perimeter: Outline, deviation: number, inverted: boolean): Buffer {
-        // The shape is convex, so a row of it is one run, whose Gaussian along the row is exact; the rows are then summed with their own weights.
-        const [shape, radii]: Outline = perimeter;
+        // A row of the shape is one run, since each corner only shortens it at an end, and its Gaussian along the row is exact.
+        const rows: Rows = this.rows(perimeter);
+        const shape: Rectangle = perimeter[0];
         const bottom: number = shape.y + shape.height;
         const reach: number = REACH * deviation;
         const slice: number = deviation / SAMPLES_PER_DEVIATION;
@@ -402,7 +441,7 @@ export class ShadowPainter {
         for (let index: number = first; index < last; index++) {
             const from: number = shape.y + index * thickness;
             const to: number = Math.min(bottom, from + thickness);
-            const [start, end]: readonly [number, number] = this.run((from + to) / 2, shape, radii);
+            const [start, end]: readonly [number, number] = this.run((from + to) / 2, rows);
             for (let column: number = 0; column < width; column++) {
                 const at: number = x + (column + 0.5) * step;
                 profile[column] = this.cumulative((end - at) / deviation) - this.cumulative((start - at) / deviation);
@@ -425,8 +464,26 @@ export class ShadowPainter {
         return data;
     }
 
-    private run(y: number, shape: Rectangle, radii: CornerRadii): readonly [number, number] {
-        // Where a row of the rounded rectangle starts and ends, on the quarter ellipses of its corners.
+    private run(y: number, rows: Rows): readonly [number, number] {
+        // Where a row of the shape starts and ends, on the curves of its corners.
+        const { shape, radii, curve }: Rows = rows;
+        if (curve !== undefined) {
+            // A row along the first or last edge is measured just inside the contour, whose snapped edges can lie off the rectangle's.
+            const level: number = Math.min(Math.max(y, rows.first + NOTHING), rows.last - NOTHING);
+            let start: number = Infinity;
+            let end: number = -Infinity;
+            for (const contour of curve) {
+                contour.forEach((point: Point, index: number) => {
+                    const next: Point = contour[(index + 1) % contour.length];
+                    if ((point[1] <= level) !== (next[1] <= level)) {
+                        const x: number = point[0] + (level - point[1]) * (next[0] - point[0]) / (next[1] - point[1]);
+                        start = Math.min(start, x);
+                        end = Math.max(end, x);
+                    }
+                });
+            }
+            return end < start ? [shape.x, shape.x] : [start, end];
+        }
         const inset: (rx: number, ry: number, into: number) => number = (rx: number, ry: number, into: number): number =>
             rx <= 0 || ry <= 0 || into >= ry ? 0 : rx * (1 - Math.sqrt(Math.max(0, 1 - ((ry - into) / ry) ** 2)));
         const down: number = y - shape.y;

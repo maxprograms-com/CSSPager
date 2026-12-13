@@ -432,7 +432,7 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] border-right-radius
 - [x] border-right-style
 - [x] border-right-width
-- [ ] border-shape
+- [x] border-shape
 - [x] border-start-end-radius
 - [x] border-start-start-radius
 - [x] border-style
@@ -451,40 +451,40 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] box-shadow-offset
 - [x] box-shadow-position
 - [x] box-shadow-spread
-- [~] corner
-- [~] corner-block-end
-- [ ] corner-block-end-shape
-- [~] corner-block-start
-- [ ] corner-block-start-shape
-- [~] corner-bottom
-- [~] corner-bottom-left
-- [ ] corner-bottom-left-shape
-- [~] corner-bottom-right
-- [ ] corner-bottom-right-shape
-- [ ] corner-bottom-shape
-- [~] corner-end-end
-- [ ] corner-end-end-shape
-- [~] corner-end-start
-- [ ] corner-end-start-shape
-- [~] corner-inline-end
-- [ ] corner-inline-end-shape
-- [~] corner-inline-start
-- [ ] corner-inline-start-shape
-- [~] corner-left
-- [ ] corner-left-shape
-- [~] corner-right
-- [ ] corner-right-shape
-- [ ] corner-shape
-- [~] corner-start-end
-- [ ] corner-start-end-shape
-- [~] corner-start-start
-- [ ] corner-start-start-shape
-- [~] corner-top
-- [~] corner-top-left
-- [ ] corner-top-left-shape
-- [~] corner-top-right
-- [ ] corner-top-right-shape
-- [ ] corner-top-shape
+- [x] corner
+- [x] corner-block-end
+- [x] corner-block-end-shape
+- [x] corner-block-start
+- [x] corner-block-start-shape
+- [x] corner-bottom
+- [x] corner-bottom-left
+- [x] corner-bottom-left-shape
+- [x] corner-bottom-right
+- [x] corner-bottom-right-shape
+- [x] corner-bottom-shape
+- [x] corner-end-end
+- [x] corner-end-end-shape
+- [x] corner-end-start
+- [x] corner-end-start-shape
+- [x] corner-inline-end
+- [x] corner-inline-end-shape
+- [x] corner-inline-start
+- [x] corner-inline-start-shape
+- [x] corner-left
+- [x] corner-left-shape
+- [x] corner-right
+- [x] corner-right-shape
+- [x] corner-shape
+- [x] corner-start-end
+- [x] corner-start-end-shape
+- [x] corner-start-start
+- [x] corner-start-start-shape
+- [x] corner-top
+- [x] corner-top-left
+- [x] corner-top-left-shape
+- [x] corner-top-right
+- [x] corner-top-right-shape
+- [x] corner-top-shape
 
 ### CSS Round Display 1 (css-round-display-1)
 

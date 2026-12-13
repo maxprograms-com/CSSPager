@@ -494,8 +494,17 @@ export class PathGeometry {
         return result;
     }
 
-    outlineOf(path: PathData, tolerance: number, grid: number): PathData {
-        // The equivalent path (Fill and Stroke 3 §4.6.1) of the area that the nonzero rule fills, by snap rounding (Hobby 1999) on an
+    outlineOf(path: PathData, tolerance: number, grid: number, evenOdd: boolean = false): PathData {
+        return this.boundary(path, tolerance, grid, (turns: number): boolean => evenOdd ? turns % 2 !== 0 : turns !== 0);
+    }
+
+    differenceOf(path: PathData, tolerance: number, grid: number): PathData {
+        // Rings wound against the first one are cut out of it, and stay cut out where they overlap each other.
+        return this.boundary(path, tolerance, grid, (turns: number): boolean => turns > 0);
+    }
+
+    private boundary(path: PathData, tolerance: number, grid: number, filled: (turns: number) => boolean): PathData {
+        // The equivalent path (Fill and Stroke 3 §4.6.1) of the area that the fill rule fills, by snap rounding (Hobby 1999) on an
         // integer grid finer than the cells, so that every test is exact and the parts with the area on one side only form closed contours.
         const scale: number = SUBDIVISION / grid;
         const rings: Array<Array<Point>> = [];
@@ -573,10 +582,10 @@ export class PathGeometry {
             const winding: number = this.windingAt(bands, [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2], fragment);
             const left: number = to[1] > from[1] ? winding + fragment.count : winding;
             const right: number = to[1] > from[1] ? winding : winding - fragment.count;
-            if ((left !== 0) === (right !== 0)) {
+            if (filled(left) === filled(right)) {
                 continue;
             }
-            const part: readonly [Point, Point] = (left !== 0) === outer > 0 ? [fragment.from, fragment.to] : [fragment.to, fragment.from];
+            const part: readonly [Point, Point] = filled(left) === outer > 0 ? [fragment.from, fragment.to] : [fragment.to, fragment.from];
             const list: Array<readonly [Point, Point]> | undefined = following.get(this.key(part[0]));
             if (list === undefined) {
                 following.set(this.key(part[0]), [part]);

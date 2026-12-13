@@ -221,8 +221,8 @@
                         </row>
                         <row>
                             <entry><codeph>border-color</codeph></entry>
-                            <entry>Sets the color of the four borders. The values are read like those of <codeph>margin</codeph>.</entry>
-                            <entry>One to four colors</entry>
+                            <entry>Sets the color of the four borders. The values are read like those of <codeph>margin</codeph>. Each color here, and in the color properties of the sides, can also be a set of stripes written with <codeph>stripes()</codeph>.</entry>
+                            <entry>One to four colors or <codeph>stripes()</codeph> values</entry>
                             <entry><codeph>currentcolor</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-border-color" scope="external" format="html">CSS Borders 4 §2.1</xref></entry>
                         </row>
@@ -570,7 +570,7 @@
             </table>
         </section>
         <section id="box-radii">
-            <title>Rounded corners</title>
+            <title>Rounded and shaped corners</title>
             <table id="box-radii__table">
                 <tgroup cols="5">
                     <thead conkeyref="ref-headers/head-properties"><row><entry/><entry/><entry/><entry/><entry/></row></thead>
@@ -813,7 +813,125 @@
                             <entry>See the individual properties</entry>
                             <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-corner-inline-end" scope="external" format="html">CSS Borders 4 §3.9</xref></entry>
                         </row>
-                        <!-- TODO: the corner shape properties (corner-shape and the corner-*-shape properties) are read and ignored; add their rows to the table of corner shapes when CSSPager paints them -->
+                        <row>
+                            <entry><codeph>corner-shape</codeph></entry>
+                            <entry>Sets the shape of the four corners, in the order of <codeph>border-radius</codeph>.</entry>
+                            <entry>One to four of <codeph>round</codeph>, <codeph>squircle</codeph>, <codeph>bevel</codeph>, <codeph>scoop</codeph>, <codeph>notch</codeph>, <codeph>square</codeph> or <codeph>superellipse()</codeph></entry>
+                            <entry><codeph>round</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-corner-shape" scope="external" format="html">CSS Borders 4 §3.8</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>corner-top-left-shape</codeph></entry>
+                            <entry>Sets the shape of the top left corner.</entry>
+                            <entry>A corner shape</entry>
+                            <entry><codeph>round</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-corner-top-left-shape" scope="external" format="html">CSS Borders 4 §3.7</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>corner-top-right-shape</codeph></entry>
+                            <entry>Sets the shape of the top right corner.</entry>
+                            <entry>A corner shape</entry>
+                            <entry><codeph>round</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-corner-top-right-shape" scope="external" format="html">CSS Borders 4 §3.7</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>corner-bottom-right-shape</codeph></entry>
+                            <entry>Sets the shape of the bottom right corner.</entry>
+                            <entry>A corner shape</entry>
+                            <entry><codeph>round</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-corner-bottom-right-shape" scope="external" format="html">CSS Borders 4 §3.7</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>corner-bottom-left-shape</codeph></entry>
+                            <entry>Sets the shape of the bottom left corner.</entry>
+                            <entry>A corner shape</entry>
+                            <entry><codeph>round</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-corner-bottom-left-shape" scope="external" format="html">CSS Borders 4 §3.7</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>corner-start-start-shape</codeph></entry>
+                            <entry>Sets the shape of the corner at the start of the block axis and the start of the inline axis.</entry>
+                            <entry>A corner shape</entry>
+                            <entry><codeph>round</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-corner-start-start-shape" scope="external" format="html">CSS Borders 4 §3.7</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>corner-start-end-shape</codeph></entry>
+                            <entry>Sets the shape of the corner at the start of the block axis and the end of the inline axis.</entry>
+                            <entry>A corner shape</entry>
+                            <entry><codeph>round</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-corner-start-end-shape" scope="external" format="html">CSS Borders 4 §3.7</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>corner-end-start-shape</codeph></entry>
+                            <entry>Sets the shape of the corner at the end of the block axis and the start of the inline axis.</entry>
+                            <entry>A corner shape</entry>
+                            <entry><codeph>round</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-corner-end-start-shape" scope="external" format="html">CSS Borders 4 §3.7</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>corner-end-end-shape</codeph></entry>
+                            <entry>Sets the shape of the corner at the end of the block axis and the end of the inline axis.</entry>
+                            <entry>A corner shape</entry>
+                            <entry><codeph>round</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-corner-end-end-shape" scope="external" format="html">CSS Borders 4 §3.7</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>corner-top-shape</codeph></entry>
+                            <entry>Sets the shape of the two top corners.</entry>
+                            <entry>One or two corner shapes</entry>
+                            <entry><codeph>round</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-corner-top-shape" scope="external" format="html">CSS Borders 4 §3.8</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>corner-right-shape</codeph></entry>
+                            <entry>Sets the shape of the two right corners.</entry>
+                            <entry>One or two corner shapes</entry>
+                            <entry><codeph>round</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-corner-right-shape" scope="external" format="html">CSS Borders 4 §3.8</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>corner-bottom-shape</codeph></entry>
+                            <entry>Sets the shape of the two bottom corners.</entry>
+                            <entry>One or two corner shapes</entry>
+                            <entry><codeph>round</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-corner-bottom-shape" scope="external" format="html">CSS Borders 4 §3.8</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>corner-left-shape</codeph></entry>
+                            <entry>Sets the shape of the two left corners.</entry>
+                            <entry>One or two corner shapes</entry>
+                            <entry><codeph>round</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-corner-left-shape" scope="external" format="html">CSS Borders 4 §3.8</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>corner-block-start-shape</codeph></entry>
+                            <entry>Sets the shape of the two corners at the start of the block axis.</entry>
+                            <entry>One or two corner shapes</entry>
+                            <entry><codeph>round</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-corner-block-start-shape" scope="external" format="html">CSS Borders 4 §3.8</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>corner-block-end-shape</codeph></entry>
+                            <entry>Sets the shape of the two corners at the end of the block axis.</entry>
+                            <entry>One or two corner shapes</entry>
+                            <entry><codeph>round</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-corner-block-end-shape" scope="external" format="html">CSS Borders 4 §3.8</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>corner-inline-start-shape</codeph></entry>
+                            <entry>Sets the shape of the two corners at the start of the inline axis.</entry>
+                            <entry>One or two corner shapes</entry>
+                            <entry><codeph>round</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-corner-inline-start-shape" scope="external" format="html">CSS Borders 4 §3.8</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>corner-inline-end-shape</codeph></entry>
+                            <entry>Sets the shape of the two corners at the end of the inline axis.</entry>
+                            <entry>One or two corner shapes</entry>
+                            <entry><codeph>round</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-corner-inline-end-shape" scope="external" format="html">CSS Borders 4 §3.8</xref></entry>
+                        </row>
                     </tbody>
                 </tgroup>
             </table>
@@ -915,6 +1033,22 @@
                 </tgroup>
             </table>
         </section>
-        <!-- TODO: border-clip and its variants, border-limit and border-shape have no rows until CSSPager paints them -->
+        <section id="box-border-shapes">
+            <title>Border shapes</title>
+            <table id="box-border-shapes__table">
+                <tgroup cols="5">
+                    <thead conkeyref="ref-headers/head-properties"><row><entry/><entry/><entry/><entry/><entry/></row></thead>
+                    <tbody>
+                        <row>
+                            <entry><codeph>border-shape</codeph></entry>
+                            <entry>Draws the border along one shape, or fills the area between two shapes, instead of along the rectangle of the box.</entry>
+                            <entry><codeph>none</codeph>, or one or two basic shapes, each with an optional box such as <codeph>border-box</codeph> or <codeph>padding-box</codeph></entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-borders-4/#propdef-border-shape" scope="external" format="html">CSS Borders 4 §7.1</xref></entry>
+                        </row>
+                    </tbody>
+                </tgroup>
+            </table>
+        </section>
     </refbody>
 </reference>

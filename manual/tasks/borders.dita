@@ -77,7 +77,15 @@
                 </stepxmp>
                 <info>
                     <p>Where two sides of different colors meet, the change of color is on the diagonal from the outer corner to the inner corner.</p>
+                    <p>A color of a border can also be a set of stripes. The <codeph>stripes()</codeph> function takes a list of colors separated by commas. Each color can be followed by its thickness: a length, a percentage of the border width, or a share of the space that is left, written with <codeph>fr</codeph>. A color without a thickness counts as <codeph>1fr</codeph>. The first stripe is at the inner edge of the border. These three equal stripes draw two blue lines with a white one between them:</p>
                 </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">warning {
+    border: 9pt solid;
+    border-color: stripes(#336699 1fr, white 1fr, #336699 1fr);
+}
+</pre>
+                </stepxmp>
             </step>
             <step id="set-one-side">
                 <cmd>Set one side</cmd>
@@ -120,10 +128,97 @@
                         </image>
                     </fig>
                     <p>To set one corner, use <codeph>border-top-left-radius</codeph>, <codeph>border-top-right-radius</codeph>, <codeph>border-bottom-right-radius</codeph> or <codeph>border-bottom-left-radius</codeph>. They take one value for a circle or two for an ellipse. The properties <codeph>border-start-start-radius</codeph>, <codeph>border-start-end-radius</codeph>, <codeph>border-end-start-radius</codeph> and <codeph>border-end-end-radius</codeph> name the corners by the direction of the text. The properties <codeph>border-top-radius</codeph>, <codeph>border-right-radius</codeph>, <codeph>border-bottom-radius</codeph>, <codeph>border-left-radius</codeph>, <codeph>border-block-start-radius</codeph>, <codeph>border-block-end-radius</codeph>, <codeph>border-inline-start-radius</codeph> and <codeph>border-inline-end-radius</codeph> set the two corners of one side.</p>
-                    <p>The <codeph>corner</codeph> property and the properties <codeph>corner-top-left</codeph>, <codeph>corner-top</codeph> and the like set the radius of a corner or of a side too.</p>
                     <p>The rounded corner clips the background of the box, and the border follows the curve. If the radii of a side are larger than the side, CSSPager makes all the radii of the box smaller in the same proportion, until they fit. The inner edge of a border has a radius that is the outer radius less the width of the border.</p>
-                    <!-- TODO: corner-shape and the corner-*-shape properties are read and ignored; the corners are always round -->
-                    <!-- TODO: border-clip and its variants, border-limit and border-shape have no effect in the PDF -->
+                </info>
+            </step>
+            <step id="shape-the-corners">
+                <cmd>Shape the corners</cmd>
+                <info>
+                    <p>The <codeph>corner-shape</codeph> property changes the curve of the corners. It shapes the area that <codeph>border-radius</codeph> gives to a corner, so a corner without a radius has no shape. The values are these:</p>
+                    <ul>
+                        <li><codeph>round</codeph> is a quarter of an ellipse. It is the initial value.</li>
+                        <li><codeph>squircle</codeph> is between a round corner and a square one.</li>
+                        <li><codeph>bevel</codeph> is a straight line.</li>
+                        <li><codeph>scoop</codeph> is a curve that goes into the box.</li>
+                        <li><codeph>notch</codeph> is a rectangle cut out of the box.</li>
+                        <li><codeph>square</codeph> is a square corner.</li>
+                        <li><codeph>superellipse()</codeph> takes a number for the shapes in between. <codeph>1</codeph> is round, <codeph>2</codeph> is a squircle, <codeph>0</codeph> is a bevel and <codeph>-1</codeph> is a scoop. It also takes <codeph>infinity</codeph> for a square corner and <codeph>-infinity</codeph> for a notch.</li>
+                    </ul>
+                    <fig id="corner-shape-samples">
+                        <title>The corner shapes</title>
+                        <image href="../images/corner-shapes.svg" placement="break" scale="75">
+                            <alt>Six rectangles with corners of different shapes: round, squircle, bevel, scoop, notch and square.</alt>
+                        </image>
+                    </fig>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">note {
+    border: 2pt solid #336699;
+    border-radius: 12pt;
+    corner-shape: bevel;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The property takes one to four shapes, in the order of <codeph>border-radius</codeph>. Here the top left and the bottom right corners are scooped, and the other two are round:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">tip {
+    border: 2pt solid #336699;
+    border-radius: 12pt;
+    corner-shape: scoop round;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>Each corner has a property of its own: <codeph>corner-top-left-shape</codeph>, <codeph>corner-top-right-shape</codeph>, <codeph>corner-bottom-right-shape</codeph> and <codeph>corner-bottom-left-shape</codeph>, or <codeph>corner-start-start-shape</codeph>, <codeph>corner-start-end-shape</codeph>, <codeph>corner-end-start-shape</codeph> and <codeph>corner-end-end-shape</codeph> by the direction of the text.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">card {
+    border: 2pt solid #336699;
+    border-radius: 18pt;
+    corner-top-right-shape: superellipse(3);
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The properties <codeph>corner-top-shape</codeph>, <codeph>corner-right-shape</codeph>, <codeph>corner-bottom-shape</codeph>, <codeph>corner-left-shape</codeph>, <codeph>corner-block-start-shape</codeph>, <codeph>corner-block-end-shape</codeph>, <codeph>corner-inline-start-shape</codeph> and <codeph>corner-inline-end-shape</codeph> set the two corners of one side.</p>
+                    <p>To set the radius and the shape together, use <codeph>corner</codeph>, as in <codeph>corner: 12pt bevel</codeph>. For one corner, use <codeph>corner-top-left</codeph>, <codeph>corner-top-right</codeph>, <codeph>corner-bottom-right</codeph>, <codeph>corner-bottom-left</codeph>, <codeph>corner-start-start</codeph>, <codeph>corner-start-end</codeph>, <codeph>corner-end-start</codeph> or <codeph>corner-end-end</codeph>. For one side, use <codeph>corner-top</codeph>, <codeph>corner-right</codeph>, <codeph>corner-bottom</codeph>, <codeph>corner-left</codeph>, <codeph>corner-block-start</codeph>, <codeph>corner-block-end</codeph>, <codeph>corner-inline-start</codeph> or <codeph>corner-inline-end</codeph>.</p>
+                    <p>The background, the border, the outline, the shadows and the clipped content of the box follow the shape. Large corners that go into the box could meet in the middle. CSSPager makes the radii smaller until opposite corners do not cross.</p>
+                </info>
+            </step>
+            <step id="border-along-a-shape">
+                <cmd>Draw a border along a shape</cmd>
+                <info>
+                    <p>The <codeph>border-shape</codeph> property replaces the rectangle of the border with one or two shapes, such as <codeph>circle()</codeph>, <codeph>ellipse()</codeph>, <codeph>inset()</codeph>, <codeph>polygon()</codeph> or <codeph>path()</codeph>.</p>
+                    <p>With one shape, the border is a solid line along it. Its width and its color come from the first side that has a border style, looking at block start, inline start, block end and inline end, in that order.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">badge {
+    border: 2pt solid #336699;
+    border-shape: ellipse(50% 50%);
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>With two shapes, CSSPager fills the area between them with the color of that side. The first shape is the outer one.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">banner {
+    border: 8pt solid #336699;
+    border-shape: polygon(0 0, 100% 0, 95% 50%, 100% 100%, 0 100%, 5% 50%) inset(8pt 7%);
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <fig id="border-shape-samples">
+                        <title>A border with one shape and with two shapes</title>
+                        <image href="../images/border-shape.svg" placement="break" scale="75">
+                            <alt>On the left, a box outlined by an ellipse. On the right, a banner whose colored area lies between an outer shape with notched ends and an inner rectangle. A dashed rectangle marks the box in both.</alt>
+                        </image>
+                    </fig>
+                    <p>The percentages of a single shape are measured on a box whose edges run through the middle of the border. With two shapes, those of the first are measured on the border box and those of the second on the padding box. To measure a shape on another box, write <codeph>border-box</codeph>, <codeph>padding-box</codeph> or <codeph>content-box</codeph> after it.</p>
+                    <p>A border shape changes what is painted only: the text does not move. The background stays inside the shape, the shadows follow it, and a box that clips its content with <codeph>overflow</codeph> clips to the inner shape. <codeph>border-radius</codeph> and <codeph>corner-shape</codeph> have no effect on a box with a border shape.</p>
                 </info>
             </step>
             <step id="use-an-image">
