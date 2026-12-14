@@ -1,5 +1,6 @@
 # CSSPager
 
+[![npm](https://img.shields.io/npm/v/csspager)](https://www.npmjs.com/package/csspager)
 [![license](https://img.shields.io/badge/license-BUSL--1.1-lightgrey)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/implementation-native%20TypeScript-3178c6)](https://www.typescriptlang.org/)
 
