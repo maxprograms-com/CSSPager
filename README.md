@@ -73,7 +73,7 @@ CSSPager replaces that pipeline with a single CSS stylesheet applied directly to
 - **Hyphenation by language**: with `hyphens: auto`, words are hyphenated using the patterns of the language declared in the document by using `xml:lang`. CSSPager includes 75 hyphenation pattern sets, which cover many languages and some of their variants, such as `en-us` and `en-gb`. The [swordfish_hyphens.pdf](samples/Swordfish/typesditac/swordfish_hyphens.pdf) sample is generated with hyphenation turned on.
 - **CSS-only styling**: the XML is styled by CSS alone. Selector matching, specificity, cascade, inheritance and value resolution are CSSPager's own code; `css-tree` is used only to parse CSS syntax.
 - **Fonts**: OpenType, TrueType, collections, WOFF and WOFF 2.0 files, loaded from `@font-face` rules or a fonts folder, plus the 14 standard PDF fonts.
-- **Images**: readers for PNG, JPEG and WebP, written in CSSPager's own code.
+- **Images**: readers for PNG, JPEG, GIF and WebP, written in CSSPager's own code.
 - **SVG and MathML**: SVG and MathML found in a document are handled as images.
 - **TeX and LaTeX formulas**: files with formulas written in TeX or LaTeX are converted to MathML and handled as images.
 - **DITA-OT plugin**: a plugin for the DITA Open Toolkit adds a `csspager` transformation type, so a DITA map is published as a PDF by CSSPager. See the [DITA-OT plugin](#dita-ot-plugin) section.

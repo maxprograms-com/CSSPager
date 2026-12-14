@@ -26,6 +26,10 @@
                         <entry>Files of every JPEG process, lossless and arithmetic coding included, in gray, RGB or CMYK, with the color profile of the file.</entry>
                     </row>
                     <row>
+                        <entry>GIF</entry>
+                        <entry>Files of versions 87a and 89a, interlaced files, transparency and the color profile of the file. An animation shows the picture that it has when it first pauses. A pixel aspect ratio in the file changes the width of the image. CSSPager draws the text of a plain text extension, one character in each cell.</entry>
+                    </row>
+                    <row>
                         <entry>WebP</entry>
                         <entry>Lossy and lossless files, with transparency and the color profile of the file.</entry>
                     </row>
@@ -36,7 +40,7 @@
                 </tbody>
             </tgroup>
         </table>
-        <!-- TODO: GIF, BMP, TIFF, JPEG 2000 and HEIF files are not decoded yet; animated WebP files too; a PNG with a cICP chunk -->
+        <!-- TODO: BMP, TIFF, JPEG 2000 and HEIF files are not decoded yet; animated WebP files too; a PNG with a cICP chunk -->
         <p>The same files work as the images of a <codeph>background-image</codeph>, which <xref href="../tasks/backgrounds.dita#backgrounds">Backgrounds</xref> explains. An image is a picture in the PDF: it does not move, and its pixels are not text.</p>
         <p>The element names in the examples of this chapter, such as <codeph>figure</codeph> and <codeph>src</codeph>, are placeholders. Use the names that occur in your XML.</p>
         <p>The topics of this chapter follow the steps of the work:</p>

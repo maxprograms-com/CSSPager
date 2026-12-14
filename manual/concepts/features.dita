@@ -27,8 +27,8 @@
             <li><b>Links and bookmarks.</b> Internal and external links and PDF bookmarks.</li>
             <li><b>Footnotes.</b> Any element can be a footnote. CSS moves it to the bottom of the
                 page, numbered with a counter that you can restart on each page.</li>
-            <li><b>Images.</b> PNG, JPEG and WebP images.</li>
-            <!-- TODO: GIF, BMP, TIFF and HEIF images -->
+            <li><b>Images.</b> PNG, JPEG, GIF and WebP images.</li>
+            <!-- TODO: BMP, TIFF and HEIF images -->
             <li><b>TeX and LaTeX formulas.</b> A file with a formula written in TeX is drawn as an image.</li>
             <li><b>SVG and MathML.</b> <xref href="../glossaries/SVG.dita">SVG</xref> and <xref href="../glossaries/MathML.dita">MathML</xref> found in a document are drawn as images.</li>
         </ul>
