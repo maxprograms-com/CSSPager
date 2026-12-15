@@ -576,6 +576,12 @@ export class FontMatcher {
                         candidates.push(candidate);
                     }
                 }
+            } else if (!family.generic) {
+                // CSS Fonts 4 §5.2 skips a family that nothing supplies without a message, so this is the only place that says the font is missing.
+                const message: string = "The font family " + family.name + " was not found";
+                if (!this.catalog.diagnostics.includes(message)) {
+                    this.catalog.diagnostics.push(message);
+                }
             }
             this.families.set(key, candidates);
         }

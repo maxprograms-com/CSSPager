@@ -18,6 +18,7 @@
  * or in the LICENSE file provided in the root of this repository.
  *******************************************************************************/
 
+import { existsSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PropertyTable } from "./css/PropertyTable.js";
@@ -166,6 +167,11 @@ export class PdfGenerator {
         this.warnings.length = 0;
         const input: Input = this.read(xmlPath, cssPath);
         const document: PdfDocument = new PdfDocument(pdfPath, this.linearize);
+        // ISO 32000-2 §14.9.2.2: the catalog's Lang is the default language of the document, which is that of its root element.
+        const language: string | undefined = input.cascade.languageOf(input.root);
+        if (language !== undefined) {
+            document.setLanguage(language);
+        }
         const colors: ColorOutput = new ColorOutput(document, input.profiles);
         const images: ImageFormats = new ImageFormats(document);
         images.register(PngImage.accepts, (): ImageFormat => new PngImage(images));
@@ -287,7 +293,13 @@ export class PdfGenerator {
 
     private read(xmlPath: string, cssPath: string): Input {
         const treeBuilder: XmlTreeBuilder = new XmlTreeBuilder();
-        const root: SourceElement = treeBuilder.buildFromFile(xmlPath, this.catalog);
+        // A document that needs the catalog fails in the parser, which names what it could not resolve.
+        let catalog: string | undefined = this.catalog;
+        if (catalog !== undefined && !existsSync(catalog)) {
+            this.warnings.push("Catalog file not found: " + catalog);
+            catalog = undefined;
+        }
+        const root: SourceElement = treeBuilder.buildFromFile(xmlPath, catalog);
         const documentUri: string = pathToFileURL(resolvePath(xmlPath)).href;
         const stylesheet: Stylesheet = new StylesheetReader().read(cssPath);
         const fonts: FontCatalog = new FontCatalog(stylesheet.fontFaces, this.fontFolder);

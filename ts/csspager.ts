@@ -60,12 +60,6 @@ class CssPagerCli {
                     throw new Error("File not found: " + path);
                 }
             }
-            if (parsed.fonts !== undefined && !existsSync(parsed.fonts)) {
-                throw new Error("Font folder not found: " + parsed.fonts);
-            }
-            if (parsed.catalog !== undefined && !existsSync(parsed.catalog)) {
-                throw new Error("Catalog file not found: " + parsed.catalog);
-            }
             generator.generate(parsed.xml, parsed.css, parsed.pdf);
             return 0;
         } catch (error) {
