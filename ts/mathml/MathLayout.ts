@@ -476,9 +476,8 @@ export class MathLayout {
     }
 
     private flattens(box: ElementBox): boolean {
-        // §3.1.7.1 lets the renderer choose its breaks inside rows; a positioned row stays one box, so that it keeps its offset and stays the
-        // containing block of the positioned boxes inside it (CSS Position 3 §2.1).
-        // MathML Core §3.8: semantics is laid out as an mrow of its first child, so its rows break as rows do.
+        // §3.1.7.1 lets the renderer choose its breaks inside rows; a positioned row stays one box, the containing block of the positioned
+        // boxes inside it (CSS Position 3 §2.1). MathML Core §3.8: semantics is an mrow of its first child, so its rows break as rows do.
         const position: string = this.keyword(box, "position");
         const name: string | undefined = this.data(box)?.name;
         return this.isMath(box) && box.element !== undefined && (name === "mrow" || name === "mstyle" || name === "semantics") && this.core(box) === undefined

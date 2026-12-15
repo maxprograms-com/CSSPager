@@ -1,7 +1,7 @@
 {
   "name": "csspager",
   "productName": "CSSPager",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Generate PDF from XML + CSS in TypeScript",
   "keywords": [
     "CSS",

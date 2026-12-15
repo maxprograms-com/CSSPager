@@ -81,6 +81,7 @@ export interface WholeBox {
     padding: Sides;
     cross: number;
     joinedInline: boolean;
+    bounds?: readonly [number, number, number, number] | undefined;
 }
 
 export interface AnchorLink {
@@ -112,6 +113,8 @@ export interface BoxFragment {
     anchoredTo?: AnchorLink;
     token?: BreakToken;
     whole?: WholeBox;
+    joined?: WholeBox;
+    glued?: readonly [number, number];
     children?: Array<BoxFragment | LineFragment>;
     rules?: Array<readonly [number, number, number, number, number, number]>;
     cells?: Array<ObjectArea>;

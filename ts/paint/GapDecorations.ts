@@ -22,9 +22,9 @@ import type { CssValue } from "../css/values/CssValue.js";
 
 export class GapDecorations {
 
-    // CSS Gaps 1 §4.5 and §4.6: the values of a rule list go to the gaps in order, integer repeaters expanded, the list repeating when
-    // it is shorter than the gaps; an auto repeater takes the gaps that the values before and after it leave over.
     valueFor(list: CssValue, gap: number, gaps: number): CssValue | undefined {
+        // CSS Gaps 1 §4.5 and §4.6: the values of a rule list go to the gaps in order, integer repeaters expanded, the list repeating when
+        // it is shorter than the gaps; an auto repeater takes the gaps that the values before and after it leave over.
         const items: ReadonlyArray<CssValue> = list.kind === "list" && list.separator === "comma" ? list.items : [list];
         const expanded: Array<CssValue> = [];
         let auto: ReadonlyArray<CssValue> | undefined;

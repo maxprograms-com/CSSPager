@@ -305,6 +305,88 @@ note {
 }
 </pre>
                 </stepxmp>
+                <info>
+                    <p><codeph>fill-image</codeph> fills the letters with an image instead of a color. The image is a file written as <codeph>url()</codeph>, or a gradient. Each letter shows the part of the image that lies under it:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">shaded {
+    fill-image: linear-gradient(90deg, #336699, #cc3333);
+    fill-origin: fill-box;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>fill-origin</codeph> chooses the box that the image covers. <codeph>fill-box</codeph> is the box of the text. <codeph>content-box</codeph>, <codeph>padding-box</codeph> and <codeph>border-box</codeph> are the boxes of the element, and <codeph>stroke-box</codeph> is the fill box with the outline added. The initial value, <codeph>match-parent</codeph>, is the area of the parent element. This image covers the padding box, so the letters show only the middle of it:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">boxed {
+    fill-image: linear-gradient(90deg, #336699, #cc3333);
+    fill-origin: padding-box;
+    padding: 0 40pt;
+    border: 1pt solid #888888;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>A list of images, separated by commas, gives several layers, and the first image is on top. Where no layer paints, the letters are empty. The color of <codeph>fill-color</codeph> is used only when the last image is <codeph>none</codeph> or cannot be loaded:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">layered {
+    fill-image: linear-gradient(90deg, #ffcc00, transparent),
+                linear-gradient(#336699, #336699);
+    fill-origin: fill-box;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>fill-size</codeph> sets the size of the image, <codeph>fill-repeat</codeph> repeats it and <codeph>fill-position</codeph> places it, as <codeph>background-size</codeph>, <codeph>background-repeat</codeph> and <codeph>background-position</codeph> do. These letters are filled with tiles of 10pt:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">tiled {
+    fill-image: linear-gradient(45deg, #336699 50%, #cc3333 50%);
+    fill-size: 10pt 10pt;
+    fill-repeat: repeat;
+    fill-origin: fill-box;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>Without repetition the image paints only the area that it covers. This image is half as wide as the text and sits on the right:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">placed {
+    fill-image: linear-gradient(90deg, #336699, #cc3333);
+    fill-size: 50% 100%;
+    fill-repeat: no-repeat;
+    fill-position: right top;
+    fill-origin: fill-box;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>stroke-image</codeph> paints the outline with an image, and <codeph>stroke-origin</codeph>, <codeph>stroke-size</codeph>, <codeph>stroke-repeat</codeph> and <codeph>stroke-position</codeph> work like their <codeph>fill-</codeph> counterparts. The outline needs a <codeph>stroke-width</codeph>:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">outline {
+    fill-color: #eeeeee;
+    stroke-width: 4pt;
+    stroke-color: #c00000;
+    stroke-image: linear-gradient(90deg, #336699, #cc3333);
+    stroke-origin: stroke-box;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>When an element wraps over several lines, <codeph>fill-break</codeph> and <codeph>stroke-break</codeph> say how the image is shared among the lines. With <codeph>slice</codeph> the image is cut into pieces and the second line goes on where the first stops. With <codeph>clone</codeph> every line shows the whole image. With <codeph>bounding-box</codeph>, the initial value, the image covers the box that surrounds all the lines and each line shows the part under it:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">sliced {
+    fill-image: linear-gradient(90deg, #336699, #cc3333);
+    fill-origin: fill-box;
+    fill-break: slice;
+}
+</pre>
+                </stepxmp>
             </step>
         </steps>
     </taskbody>

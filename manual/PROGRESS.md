@@ -846,32 +846,32 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 ### Fill and Stroke 3 (fill-stroke-3)
 
 - [x] fill
-- [ ] fill-break
+- [x] fill-break
 - [x] fill-color
-- [ ] fill-image
+- [x] fill-image
 - [x] fill-opacity
-- [ ] fill-origin
-- [ ] fill-position
-- [ ] fill-repeat
+- [x] fill-origin
+- [x] fill-position
+- [x] fill-repeat
 - [x] fill-rule
-- [ ] fill-size
+- [x] fill-size
 - [x] stroke
 - [x] stroke-align
-- [ ] stroke-break
+- [x] stroke-break
 - [x] stroke-color
 - [x] stroke-dash-corner
 - [x] stroke-dash-justify
 - [x] stroke-dasharray
 - [x] stroke-dashoffset
-- [ ] stroke-image
+- [x] stroke-image
 - [x] stroke-linecap
 - [x] stroke-linejoin
 - [x] stroke-miterlimit
 - [x] stroke-opacity
-- [ ] stroke-origin
-- [ ] stroke-position
-- [ ] stroke-repeat
-- [ ] stroke-size
+- [x] stroke-origin
+- [x] stroke-position
+- [x] stroke-repeat
+- [x] stroke-size
 - [x] stroke-width
 - [x] text-decoration-fill
 - [ ] text-decoration-fill-break

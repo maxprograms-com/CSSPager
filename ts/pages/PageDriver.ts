@@ -20,9 +20,10 @@
 
 import type { CssValue } from "../css/values/CssValue.js";
 import type { BlockLayout, Candidate, SnapPlace } from "../layout/BlockLayout.js";
+import type { Transform } from "../layout/BoxSizes.js";
 import { BoxSizes } from "../layout/BoxSizes.js";
 import type { FloatArea, StackedFloat } from "../layout/FloatStack.js";
-import type { BoxFragment, BreakToken, LineFragment, Margins, Sides } from "../layout/Fragment.js";
+import type { BoxFragment, BreakToken, LineFragment, Margins, Sides, WholeBox } from "../layout/Fragment.js";
 import { PagePainter } from "../paint/PagePainter.js";
 import { SourceElement } from "../parse/SourceElement.js";
 import type { PageSetup } from "../PdfGenerator.js";
@@ -51,6 +52,7 @@ export interface PageLayout {
     fixed?: BoxFragment;
     margins?: Array<BoxFragment>;
     forms?: MarginForms;
+    glue?: readonly [number, number];
 }
 
 interface Carry {
@@ -125,6 +127,13 @@ export class PageDriver {
     private readonly laidWhileHeld: WeakSet<PageLayout> = new WeakSet<PageLayout>();
     private restring: boolean = false;
     private readonly allPages: Array<PageLayout> = [];
+    private readonly glue: Array<readonly [number, number]> = [];
+    private readonly rects: Map<BoxFragment, readonly [number, number, number, number]> = new Map<BoxFragment, readonly [number, number, number, number]>();
+    private readonly leaves: Map<BoxFragment, number> = new Map<BoxFragment, number>();
+    private readonly moves: Map<BoxFragment, readonly [number, number]> = new Map<BoxFragment, readonly [number, number]>();
+    private moveX: number = 0;
+    private moveY: number = 0;
+    private gathering: number = 0;
     private readonly ends: ReadonlyMap<number, Candidate>;
     readonly labelStrings: Map<SourceElement | ElementBox, NamedValues<string>> = new Map<SourceElement | ElementBox, NamedValues<string>>();
     readonly breaks: Array<Candidate | undefined> = [];
@@ -377,11 +386,27 @@ export class PageDriver {
         const blocks: Map<ElementBox, Array<BoxFragment>> = new Map<ElementBox, Array<BoxFragment>>();
         const inlines: Map<SourceElement | ElementBox, Array<readonly [BoxFragment, number, boolean]>> = new Map<SourceElement | ElementBox, Array<readonly [BoxFragment, number, boolean]>>();
         const lines: { count: number } = { count: 0 };
-        for (const page of pages) {
-            for (const fragment of [page.content, page.footnotes, ...(page.floats ?? [])]) {
-                if (fragment !== undefined) {
-                    this.gather(fragment, blocks, inlines, lines);
-                }
+        this.glue.length = 0;
+        this.glue.push([0, 0]);
+        this.rects.clear();
+        this.leaves.clear();
+        this.moves.clear();
+        this.moveX = 0;
+        this.moveY = 0;
+        for (const [position, page] of pages.entries()) {
+            const roots: Array<BoxFragment> = [page.content, page.footnotes, ...(page.floats ?? [])].filter((fragment: BoxFragment | undefined): fragment is BoxFragment => fragment !== undefined);
+            const area: Rectangle = page.canvas.pageArea;
+            const frame: number = roots.length === 0 ? 0 : this.sizes.frame(roots[0].box.style);
+            const transform: Transform = this.sizes.compose([1, 0, 0, 1, area.x, area.y], this.sizes.between(frame, 0, area.width, area.height));
+            // CSS Fragmentation 4 §5.4.1: "page content areas [are] glued together in the block flow direction of the root element".
+            const origin: readonly [number, number] = this.sizes.apply(transform, 0, 0);
+            const next: readonly [number, number] = this.sizes.apply(transform, 0, (frame & BoxSizes.VERTICAL) === 0 ? area.height : area.width);
+            const before: readonly [number, number] = this.glue[position];
+            page.glue = before;
+            this.glue.push([before[0] + next[0] - origin[0], before[1] + next[1] - origin[1]]);
+            this.gathering = position;
+            for (const fragment of roots) {
+                this.gather(fragment, transform, frame, blocks, inlines, lines);
             }
         }
         for (const fragments of blocks.values()) {
@@ -398,33 +423,49 @@ export class PageDriver {
         for (const entries of inlines.values()) {
             this.joinInlines(entries);
         }
+        this.rects.clear();
+        this.leaves.clear();
+        this.moves.clear();
+        this.painter.known(pages);
     }
 
-    private gather(fragment: BoxFragment, blocks: Map<ElementBox, Array<BoxFragment>>, inlines: Map<SourceElement | ElementBox, Array<readonly [BoxFragment, number, boolean]>>,
-        lines: { count: number }): void {
+    private gather(fragment: BoxFragment, transform: Transform, frame: number, blocks: Map<ElementBox, Array<BoxFragment>>,
+        inlines: Map<SourceElement | ElementBox, Array<readonly [BoxFragment, number, boolean]>>, lines: { count: number }): void {
         // A fragment that continues or breaks its box belongs to a chain; an empty one, such as the holder of a fixed box on a page its box is not
         // on, has nothing to reassemble, and a box that goes on only for the positioned boxes that overflow it has ended.
         const box: ElementBox = fragment.box;
+        const outerX: number = this.moveX;
+        const outerY: number = this.moveY;
+        if (fragment.glued !== undefined) {
+            const origin: readonly [number, number] = this.sizes.apply(transform, 0, 0);
+            const moved: readonly [number, number] = this.sizes.apply(transform, fragment.glued[0], fragment.glued[1]);
+            this.moveX += moved[0] - origin[0];
+            this.moveY += moved[1] - origin[1];
+        }
         const breaks: boolean = fragment.token !== undefined && fragment.token.ended !== true;
         // A fragment that keeps its edges where it breaks was not sliced, whatever its box-decoration-break; CSS Tables 3 §6.1: the table box closes
         // every fragment, with or without a border.
         const edge: (side: number) => number = (side: number): number => (fragment.border?.[side] ?? 0) + (fragment.padding?.[side] ?? 0);
         const kept: boolean = (breaks && edge(BoxSizes.BLOCK_END) > 0) || (fragment.resumed === true && edge(BoxSizes.BLOCK_START) > 0) || this.setup.layout.tables.isGrid(box);
-        if ((fragment.resumed === true || breaks) && !kept && (fragment.inlineSize !== 0 || fragment.blockSize !== 0) && this.slices(box)) {
+        if ((fragment.resumed === true || breaks) && !kept && (fragment.inlineSize !== 0 || fragment.blockSize !== 0)) {
             const known: Array<BoxFragment> | undefined = blocks.get(box);
             if (known === undefined) {
                 blocks.set(box, [fragment]);
             } else {
                 known.push(fragment);
             }
+            this.record(fragment, transform);
         }
         const rightToLeft: boolean = (this.sizes.frame(box.style) & BoxSizes.RIGHT_TO_LEFT) !== 0;
+        const inner: Transform = this.sizes.compose(transform, this.sizes.inside(fragment, frame));
+        const own: number = this.sizes.frame(box.style);
         for (const child of fragment.children ?? []) {
             if (child.kind === "box") {
-                this.gather(child, blocks, inlines, lines);
+                this.gather(child, inner, own, blocks, inlines, lines);
                 continue;
             }
             lines.count++;
+            const local: Transform = this.sizes.compose(inner, [1, 0, 0, 1, child.inline ?? 0, child.block]);
             for (const piece of child.pieces) {
                 if (piece.kind !== "box") {
                     continue;
@@ -432,7 +473,7 @@ export class PageDriver {
                 // §5.4: box-decoration-break applies where a block splits an inline box too, so with slice the parts of the element are one box.
                 const part: ElementBox = piece.box;
                 if (!part.replaced && part.display.internal === undefined && part.display.outer !== "block" && part.display.inner === "flow"
-                    && (part.element !== undefined || part.pseudoElement !== undefined) && this.slices(part)) {
+                    && (part.element !== undefined || part.pseudoElement !== undefined)) {
                     const key: SourceElement | ElementBox = part.pseudoElement === undefined && part.element !== undefined ? part.element : part;
                     const known: Array<readonly [BoxFragment, number, boolean]> | undefined = inlines.get(key);
                     if (known === undefined) {
@@ -440,10 +481,45 @@ export class PageDriver {
                     } else {
                         known.push([piece, lines.count, rightToLeft]);
                     }
+                    this.record(piece, local);
                 }
-                this.gather(piece, blocks, inlines, lines);
+                this.gather(piece, local, own, blocks, inlines, lines);
             }
         }
+        this.moveX = outerX;
+        this.moveY = outerY;
+    }
+
+    private record(fragment: BoxFragment, transform: Transform): void {
+        this.rects.set(fragment, this.sizes.mapped(transform, fragment.inline, fragment.block, fragment.inlineSize, fragment.blockSize));
+        this.leaves.set(fragment, this.gathering);
+        this.moves.set(fragment, [this.moveX, this.moveY]);
+    }
+
+    private bounds(chain: ReadonlyArray<BoxFragment>, fragment: BoxFragment): readonly [number, number, number, number] | undefined {
+        // SVG 2 §8.10: the bounding box is "the tightest fitting rectangle" that encloses its parts; those on other pages or columns are put
+        // where §5.4.1 glues the page content areas and the column boxes, so each fragment gets the box in the space of its own place.
+        const page: number = this.leaves.get(fragment) ?? 0;
+        const own: readonly [number, number] = this.moves.get(fragment) ?? [0, 0];
+        let left: number = Infinity;
+        let top: number = Infinity;
+        let right: number = -Infinity;
+        let bottom: number = -Infinity;
+        for (const part of chain) {
+            const rect: readonly [number, number, number, number] | undefined = this.rects.get(part);
+            if (rect === undefined) {
+                continue;
+            }
+            const other: number = this.leaves.get(part) ?? 0;
+            const moved: readonly [number, number] = this.moves.get(part) ?? [0, 0];
+            const shiftX: number = this.glue[other][0] - this.glue[page][0] + moved[0] - own[0];
+            const shiftY: number = this.glue[other][1] - this.glue[page][1] + moved[1] - own[1];
+            left = Math.min(left, rect[0] + shiftX);
+            top = Math.min(top, rect[1] + shiftY);
+            right = Math.max(right, rect[0] + rect[2] + shiftX);
+            bottom = Math.max(bottom, rect[1] + rect[3] + shiftY);
+        }
+        return left > right ? undefined : [left, top, right - left, bottom - top];
     }
 
     private slices(box: ElementBox): boolean {
@@ -468,7 +544,12 @@ export class PageDriver {
         const padding: Sides = this.wholeSides(chain, (fragment: BoxFragment) => fragment.padding);
         let before: number = 0;
         for (const fragment of chain) {
-            fragment.whole = { area: [fragment.inline, fragment.block - before, fragment.inlineSize, total], margin, border, padding, cross, joinedInline: false };
+            const joined: WholeBox = { area: [fragment.inline, fragment.block - before, fragment.inlineSize, total], margin, border, padding, cross, joinedInline: false,
+                bounds: this.bounds(chain, fragment) };
+            fragment.joined = joined;
+            if (this.slices(fragment.box)) {
+                fragment.whole = joined;
+            }
             before += fragment.blockSize;
         }
     }
@@ -496,7 +577,12 @@ export class PageDriver {
         for (const [index, fragment] of chain.entries()) {
             const forward: boolean = own === ordered[index][2];
             const start: number = forward ? fragment.inline - before : fragment.inline + fragment.inlineSize + before - total;
-            fragment.whole = { area: [start, fragment.block, total, fragment.blockSize], margin, border, padding, cross, joinedInline: true };
+            const joined: WholeBox = { area: [start, fragment.block, total, fragment.blockSize], margin, border, padding, cross, joinedInline: true,
+                bounds: this.bounds(chain, fragment) };
+            fragment.joined = joined;
+            if (this.slices(fragment.box)) {
+                fragment.whole = joined;
+            }
             before += fragment.inlineSize;
         }
     }

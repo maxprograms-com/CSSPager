@@ -250,6 +250,7 @@ export class MathImage implements ImageFormat {
         if (painters === undefined) {
             painters = [new PagePainter({ ...setup, metrics: formula.metrics, palettes: formula.palettes }, this.document),
                 new MathPainter(this.document, setup.colors, formula.metrics, setup.viewport, this.images, formula.palettes)];
+            painters[1].use(painters[0].imagePainter());
             if (formula.kept) {
                 this.painters.set(formula.metrics, painters);
             }

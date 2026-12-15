@@ -138,6 +138,9 @@ interface Layer {
     host?: ElementBox;
     held?: ReadonlyArray<Held>;
     line?: InlineSlice;
+    parents?: ReadonlyArray<BoxFragment>;
+    parentTransforms?: ReadonlyArray<Transform>;
+    parentFrames?: ReadonlyArray<number>;
 }
 
 interface InlineSlice {
@@ -178,7 +181,6 @@ const SHAPE_PROPERTIES: ReadonlyArray<string> = ["corner-top-left-shape", "corne
 const CORNER_SHAPES: ReadonlyMap<string, number> = new Map<string, number>([
     ["round", 1], ["squircle", 2], ["square", Infinity], ["bevel", 0], ["scoop", -1], ["notch", -Infinity], ["infinity", Infinity], ["-infinity", -Infinity]
 ]);
-// CSS Borders 4 §7.1: the order in which the sides are tried for the relevant side of border-shape.
 const RELEVANT_SIDES: ReadonlyArray<number> = [0, 3, 2, 1];
 const NO_SIDES: PhysicalSides = [0, 0, 0, 0];
 const CLIPPING: ReadonlySet<string> = new Set<string>(["hidden", "clip", "scroll", "auto"]);
@@ -216,6 +218,25 @@ export class PagePainter {
     private pageOffset: number = 0;
     private drawing?: BoxContent;
     private collected?: Collected;
+    private readonly enclosedFragments: Array<BoxFragment> = [];
+    private readonly enclosedTransforms: Array<Transform> = [];
+    private readonly enclosedFrames: Array<number> = [];
+    private allPages: ReadonlyArray<PageLayout> = [];
+    private currentGlue: readonly [number, number] = [0, 0];
+    private readonly gluedFill: Map<ElementBox, Box | undefined> = new Map<ElementBox, Box | undefined>();
+    private readonly gluedStroke: Map<ElementBox, Box | undefined> = new Map<ElementBox, Box | undefined>();
+    private readonly slicedFill: Map<BoxFragment, Box | undefined> = new Map<BoxFragment, Box | undefined>();
+    private readonly slicedStroke: Map<BoxFragment, Box | undefined> = new Map<BoxFragment, Box | undefined>();
+    private pageRoots: ReadonlyArray<Layer> = [];
+    private pageBoxes?: Map<ElementBox, Array<BoxFragment>>;
+    private readonly placedAt: Map<BoxFragment, Transform> = new Map<BoxFragment, Transform>();
+    private readonly framesAt: Map<BoxFragment, number> = new Map<BoxFragment, number>();
+    private readonly linesAt: Map<BoxFragment, LineFragment> = new Map<BoxFragment, LineFragment>();
+    private readonly holdersAt: Map<BoxFragment, Transform> = new Map<BoxFragment, Transform>();
+    private readonly walkedFragments: Array<BoxFragment> = [];
+    private readonly walkedTransforms: Array<Transform> = [];
+    private readonly walkedFrames: Array<number> = [];
+    private initialSet: boolean = false;
 
     constructor(setup: PageSetup, document: PdfDocument) {
         this.setup = setup;
@@ -226,6 +247,14 @@ export class PagePainter {
         this.borderShapes = new BorderShapePainter(this.borders, colors, document, setup.images);
         this.images = new ImagePainter(setup.images, this.sizes, document, colors);
         this.images.elements = setup.elements;
+        this.text.painter = this.images;
+        this.text.enclosingFragments = this.enclosedFragments;
+        this.text.enclosingTransforms = this.enclosedTransforms;
+        this.text.enclosingFrames = this.enclosedFrames;
+        this.text.areaOf = (fragment: BoxFragment, transform: Transform, box: string, line: LineFragment | undefined, mode: string): Rectangle =>
+            this.textArea(fragment, transform, box, line, mode);
+        this.text.textOf = (fragment: BoxFragment, transform: Transform, frame: number, line: LineFragment | undefined, stroked: boolean, mode: string): Rectangle | undefined =>
+            this.textBox(fragment, transform, frame, line, stroked, mode);
         this.borderImages = new BorderImagePainter(this.images, setup.images, document, this.sizes);
         this.backgrounds = new BackgroundPainter(colors, this.borders, this.images, document);
         this.shadows = new ShadowPainter(this.sizes, this.borders, colors, document,
@@ -256,8 +285,16 @@ export class PagePainter {
                 roots.push(this.pageLayer(fragment, page, canvas));
             }
         }
+        this.currentGlue = page.glue ?? [0, 0];
+        const marginRoots: Array<Layer> = this.marginLayers(page.margins ?? []);
+        this.pageRoots = [...roots, ...marginRoots];
+        delete this.pageBoxes;
+        this.placedAt.clear();
+        this.framesAt.clear();
+        this.linesAt.clear();
+        this.holdersAt.clear();
         this.anchorVisibility(roots);
-        this.anchorVisibility(this.marginLayers(page.margins ?? []));
+        this.anchorVisibility(marginRoots);
         // CSS Paged Media 3 §7.3: rendering is clipped at the bleed area, and an empty one cannot be a clip, since ISO 32000-2 §10.7.4 makes a clip
         // "the set of pixels that would be included by a fill operation" and "A zero-width or zero-height rectangle paints a line 1 pixel wide".
         if (canvas.paintArea.width <= 0 || canvas.paintArea.height <= 0) {
@@ -267,6 +304,14 @@ export class PagePainter {
         }
         const pageBorders: PhysicalSides = [canvas.borders.top, canvas.borders.right, canvas.borders.bottom, canvas.borders.left];
         const pagePadding: PhysicalSides = [canvas.padding.top, canvas.padding.right, canvas.padding.bottom, canvas.padding.left];
+        // CSS Page 3 §3: "The edges of the page area on the first page establish the rectangle that is the initial containing block."
+        this.text.base = this.base;
+        if (!this.initialSet) {
+            this.initialSet = true;
+            this.text.initial = [canvas.borderBox.x + pageBorders[3] + pagePadding[3], canvas.borderBox.y + pageBorders[0] + pagePadding[0],
+                canvas.borderBox.width - pageBorders[1] - pageBorders[3] - pagePadding[1] - pagePadding[3],
+                canvas.borderBox.height - pageBorders[0] - pageBorders[2] - pagePadding[0] - pagePadding[2]];
+        }
         const clipped: boolean = canvas.bleed !== 0 || canvas.cropMarks || canvas.crossMarks;
         if (clipped) {
             pdf.content.save();
@@ -799,6 +844,7 @@ export class PagePainter {
         // CSS Transforms 2 §4.1.3: the children of a box that extends the context take part in it; one with a 3D transform gets a plane,
         // one without is drawn in its parent's plane, its own children taking part if it extends the context too.
         const layers: Array<Layer> = [];
+        this.walk(entry);
         this.collect(entry.fragment, entry.transform, entry.frame, layers, true, [], undefined, undefined);
         for (const layer of layers) {
             if (layer.host !== entry.fragment.box || !this.displays.isTransformable(layer.fragment.box.display, layer.fragment.box.replaced)) {
@@ -1083,10 +1129,9 @@ export class PagePainter {
             readonly [SvgPath, boolean] => [this.geometry.transformPath(outline[0], [1, 0, 0, 1, place[0], place[1]]), outline[1]]));
     }
 
-    private wholeGeometry(fragment: BoxFragment, transform: Transform): WholeGeometry | undefined {
+    private wholeGeometry(fragment: BoxFragment, transform: Transform, whole: WholeBox | undefined = fragment.whole): WholeGeometry | undefined {
         // The composite box of a sliced fragment, on the page: its border box, its edges on the box's own sides, and the area that sizes an image
         // derived from the extent across the joined axis, which "is calculated using the widest fragment's width".
-        const whole: WholeBox | undefined = fragment.whole;
         if (whole === undefined) {
             return undefined;
         }
@@ -1254,6 +1299,7 @@ export class PagePainter {
         }
         const layers: Array<Layer> = [];
         const clips: ReadonlyArray<Clip> = inside ? entry.clips : [];
+        this.walk(entry);
         this.collect(entry.fragment, entry.transform, entry.frame, layers, true, inside ? entry.held ?? [] : [], undefined, undefined);
         const outlined: number = this.outlined;
         if (own) {
@@ -1491,6 +1537,16 @@ export class PagePainter {
         const inner: Transform = this.sizes.compose(entry.transform, this.sizes.inside(entry.fragment, entry.frame));
         const frame: number = this.sizes.frame(entry.fragment.box.style);
         const clipped: boolean = own && this.clip(entry.fragment, entry.transform, pdf);
+        // A box painted from a layer of its own is not reached through its parent, so its ancestors are entered here.
+        const ancestors: number = this.enclosedFragments.length === 0 ? entry.parents?.length ?? 0 : 0;
+        for (let index: number = 0; index < ancestors; index++) {
+            this.enclosedFragments.push((entry.parents as ReadonlyArray<BoxFragment>)[index]);
+            this.enclosedTransforms.push((entry.parentTransforms as ReadonlyArray<Transform>)[index]);
+            this.enclosedFrames.push((entry.parentFrames as ReadonlyArray<number>)[index]);
+        }
+        this.enclosedFragments.push(entry.fragment);
+        this.enclosedTransforms.push(entry.transform);
+        this.enclosedFrames.push(entry.frame);
         this.blocks(entry.fragment, inner, frame, pdf);
         this.floats(entry.fragment, inner, frame, pdf);
         this.inlines(entry.fragment, inner, frame, pdf, this.decorated([], entry.fragment.box.style));
@@ -1501,9 +1557,309 @@ export class PagePainter {
             this.linePieces(slice.line, slice.line.pieces.filter((piece: TextPiece | BoxFragment) => owners.get(piece) === entry.fragment), slice.transform, entry.frame, pdf,
                 slice.decorators);
         }
+        this.enclosedFragments.length -= ancestors + 1;
+        this.enclosedTransforms.length -= ancestors + 1;
+        this.enclosedFrames.length -= ancestors + 1;
         if (clipped) {
             pdf.content.restore();
         }
+    }
+
+    imagePainter(): ImagePainter {
+        return this.images;
+    }
+
+    known(pages: ReadonlyArray<PageLayout>): void {
+        this.allPages = pages;
+        this.gluedFill.clear();
+        this.gluedStroke.clear();
+        this.slicedFill.clear();
+        this.slicedStroke.clear();
+    }
+
+    private gluedText(box: ElementBox, stroked: boolean): Box | undefined {
+        // The text of the box on every page, with the pages glued as CSS Fragmentation 4 §5.4.1 says, in the space of the first page.
+        const cache: Map<ElementBox, Box | undefined> = stroked ? this.gluedStroke : this.gluedFill;
+        if (cache.has(box)) {
+            return cache.get(box);
+        }
+        let found: Box | undefined;
+        for (const page of this.allPages) {
+            const glue: readonly [number, number] = page.glue ?? [0, 0];
+            for (const root of [page.content, page.footnotes, ...(page.floats ?? [])]) {
+                if (root === undefined) {
+                    continue;
+                }
+                const layer: Layer = this.pageLayer(root, page, page.canvas);
+                this.scan(root, layer.transform, layer.frame, box, undefined, undefined, 0, (part: BoxFragment, placed: Transform, frame: number,
+                    line: LineFragment | undefined, holder: Transform | undefined, holderFrame: number): void => {
+                    const ink: Box | undefined = this.partInk(part, placed, frame, line, holder, holderFrame, stroked);
+                    if (ink !== undefined) {
+                        found = this.geometry.union(found, [ink[0] + glue[0], ink[1] + glue[1], ink[2], ink[3]]);
+                    }
+                });
+            }
+        }
+        cache.set(box, found);
+        return found;
+    }
+
+    private slicedText(fragment: BoxFragment, placed: Transform, stroked: boolean): Box | undefined {
+        // CSS Fragmentation 4 §5.4.1: with slice the fragments are one composite box, so the text of each one is where its fragment is in it.
+        const cache: Map<BoxFragment, Box | undefined> = stroked ? this.slicedStroke : this.slicedFill;
+        const joined: WholeBox | undefined = fragment.joined;
+        if (joined === undefined) {
+            return undefined;
+        }
+        if (cache.has(fragment)) {
+            return cache.get(fragment);
+        }
+        let found: Box | undefined;
+        for (const page of this.allPages) {
+            for (const root of [page.content, page.footnotes, ...(page.floats ?? [])]) {
+                if (root === undefined) {
+                    continue;
+                }
+                const layer: Layer = this.pageLayer(root, page, page.canvas);
+                this.scan(root, layer.transform, layer.frame, fragment.box, undefined, undefined, 0, (part: BoxFragment, own: Transform, frame: number,
+                    line: LineFragment | undefined, holder: Transform | undefined, holderFrame: number): void => {
+                    const whole: WholeBox | undefined = part.joined;
+                    const ink: Box | undefined = this.partInk(part, own, frame, line, holder, holderFrame, stroked);
+                    if (whole === undefined || ink === undefined) {
+                        return;
+                    }
+                    const glued: readonly [number, number, number, number] = this.sizes.mapped(placed, joined.area[0] + part.inline - whole.area[0],
+                        joined.area[1] + part.block - whole.area[1], part.inlineSize, part.blockSize);
+                    const actual: readonly [number, number, number, number] = this.sizes.mapped(own, part.inline, part.block, part.inlineSize, part.blockSize);
+                    found = this.geometry.union(found, [ink[0] + glued[0] - actual[0], ink[1] + glued[1] - actual[1], ink[2], ink[3]]);
+                });
+            }
+        }
+        cache.set(fragment, found);
+        return found;
+    }
+
+    private partInk(part: BoxFragment, placed: Transform, frame: number, line: LineFragment | undefined, holder: Transform | undefined, holderFrame: number,
+        stroked: boolean): Box | undefined {
+        return line !== undefined && holder !== undefined ? this.inlineText(part, holder, line, holderFrame, stroked) : this.blockText(part, placed, frame, stroked);
+    }
+
+    private scan(fragment: BoxFragment, transform: Transform, frame: number, target: ElementBox, line: LineFragment | undefined, holder: Transform | undefined,
+        holderFrame: number, visit: (part: BoxFragment, placed: Transform, frame: number, line: LineFragment | undefined, holder: Transform | undefined, holderFrame: number) => void): void {
+        if (fragment.glued !== undefined) {
+            transform = this.sizes.compose(transform, [1, 0, 0, 1, fragment.glued[0], fragment.glued[1]]);
+        }
+        if (fragment.box === target) {
+            visit(fragment, transform, frame, line, holder, holderFrame);
+            return;
+        }
+        const inner: Transform = this.sizes.compose(transform, this.sizes.inside(fragment, frame));
+        const own: number = this.sizes.frame(fragment.box.style);
+        for (const child of fragment.children ?? []) {
+            if (child.kind === "box") {
+                this.scan(child, inner, own, target, undefined, undefined, 0, visit);
+                continue;
+            }
+            const local: Transform = this.lineTransform(inner, child);
+            for (const piece of child.pieces) {
+                if (piece.kind === "box") {
+                    this.scan(piece, local, own, target, child, inner, own, visit);
+                }
+            }
+        }
+    }
+
+    private textBox(fragment: BoxFragment, transform: Transform, frame: number, line: LineFragment | undefined, stroked: boolean, mode: string): Rectangle | undefined {
+        // CSS Fill and Stroke 3 §3.3.3: fill-box is "the bounding box of the text glyph outlines of the element and all in-flow or floated descendants",
+        // those of all its fragments when §3.2.2 makes the area the bounding box of them.
+        const glued: Box | undefined = mode === "bounding-box" ? this.gluedText(fragment.box, stroked) : undefined;
+        const parts: ReadonlyArray<BoxFragment> | undefined = mode === "bounding-box" ? this.fragmentsOf(fragment.box) : undefined;
+        let found: Box | undefined;
+        if (mode === "slice" && fragment.joined !== undefined) {
+            found = this.slicedText(fragment, line === undefined ? transform : this.lineTransform(transform, line), stroked);
+        } else if (glued !== undefined) {
+            const moved: readonly [number, number] = this.columnGlue(fragment, transform);
+            found = [glued[0] - this.currentGlue[0] - moved[0], glued[1] - this.currentGlue[1] - moved[1], glued[2], glued[3]];
+        } else if (parts !== undefined && parts.length > 1) {
+            for (const part of parts) {
+                found = this.geometry.union(found, this.partText(part, stroked));
+            }
+        } else {
+            found = line === undefined ? this.blockText(fragment, transform, frame, stroked)
+                : this.inlineText(fragment, transform, line, this.sizes.frame(this.enclosedFragments[this.enclosedFragments.length - 1].box.style), stroked);
+        }
+        return found === undefined ? undefined : { x: found[0], y: found[1], width: found[2], height: found[3] };
+    }
+
+    private columnGlue(fragment: BoxFragment, transform: Transform): readonly [number, number] {
+        let x: number = 0;
+        let y: number = 0;
+        const shift: (part: BoxFragment, at: Transform) => void = (part: BoxFragment, at: Transform): void => {
+            if (part.glued !== undefined) {
+                const origin: readonly [number, number] = this.sizes.apply(at, 0, 0);
+                const moved: readonly [number, number] = this.sizes.apply(at, part.glued[0], part.glued[1]);
+                x += moved[0] - origin[0];
+                y += moved[1] - origin[1];
+            }
+        };
+        for (const [index, part] of this.enclosedFragments.entries()) {
+            shift(part, this.enclosedTransforms[index]);
+            if (part === fragment) {
+                return [x, y];
+            }
+        }
+        shift(fragment, transform);
+        return [x, y];
+    }
+
+    private partText(part: BoxFragment, stroked: boolean): Box | undefined {
+        const placed: Transform | undefined = this.placedAt.get(part);
+        const line: LineFragment | undefined = this.linesAt.get(part);
+        const holder: Transform | undefined = this.holdersAt.get(part);
+        if (placed === undefined) {
+            return undefined;
+        }
+        const frame: number = this.framesAt.get(part) ?? 0;
+        return line !== undefined && holder !== undefined ? this.inlineText(part, holder, line, frame, stroked) : this.blockText(part, placed, frame, stroked);
+    }
+
+    private fragmentsOf(box: ElementBox): ReadonlyArray<BoxFragment> | undefined {
+        if (this.pageBoxes === undefined) {
+            const boxes: Map<ElementBox, Array<BoxFragment>> = new Map<ElementBox, Array<BoxFragment>>();
+            this.pageBoxes = boxes;
+            for (const root of this.pageRoots) {
+                this.indexFragment(root.fragment, root.transform, root.frame, undefined, undefined, boxes);
+            }
+        }
+        return this.pageBoxes.get(box);
+    }
+
+    private indexFragment(fragment: BoxFragment, transform: Transform, frame: number, line: LineFragment | undefined, holder: Transform | undefined,
+        boxes: Map<ElementBox, Array<BoxFragment>>): void {
+        const known: Array<BoxFragment> | undefined = boxes.get(fragment.box);
+        if (known === undefined) {
+            boxes.set(fragment.box, [fragment]);
+        } else {
+            known.push(fragment);
+        }
+        this.placedAt.set(fragment, transform);
+        this.framesAt.set(fragment, frame);
+        if (line !== undefined && holder !== undefined) {
+            this.linesAt.set(fragment, line);
+            this.holdersAt.set(fragment, holder);
+        }
+        const inner: Transform = this.sizes.compose(transform, this.sizes.inside(fragment, frame));
+        const own: number = this.sizes.frame(fragment.box.style);
+        for (const child of fragment.children ?? []) {
+            if (child.kind === "box") {
+                this.indexFragment(child, inner, own, undefined, undefined, boxes);
+                continue;
+            }
+            const local: Transform = this.lineTransform(inner, child);
+            for (const piece of child.pieces) {
+                if (piece.kind === "box") {
+                    this.indexFragment(piece, local, own, child, inner, boxes);
+                }
+            }
+        }
+    }
+
+    private inlineText(fragment: BoxFragment, transform: Transform, line: LineFragment, holder: number, stroked: boolean): Box | undefined {
+        let found: Box | undefined;
+        for (const piece of line.pieces) {
+            if (piece.inline + PIECE_TOLERANCE < fragment.inline || piece.inline + piece.inlineSize > fragment.inline + fragment.inlineSize + PIECE_TOLERANCE) {
+                continue;
+            }
+            if (piece.kind === "text") {
+                found = this.geometry.union(found, this.text.textInk(line, piece, transform, stroked));
+            } else if (piece !== fragment && piece.children !== undefined) {
+                found = this.geometry.union(found, this.blockText(piece, this.lineTransform(transform, line), holder, stroked));
+            }
+        }
+        return found;
+    }
+
+    private blockText(fragment: BoxFragment, transform: Transform, frame: number, stroked: boolean): Box | undefined {
+        if (fragment.box.replaced) {
+            return undefined;
+        }
+        const inner: Transform = this.sizes.compose(transform, this.sizes.inside(fragment, frame));
+        const own: number = this.sizes.frame(fragment.box.style);
+        let found: Box | undefined;
+        for (const child of fragment.children ?? []) {
+            if (child.kind === "box") {
+                if (!this.isLayered(child.box)) {
+                    found = this.geometry.union(found, this.blockText(child, inner, own, stroked));
+                }
+                continue;
+            }
+            for (const piece of child.pieces) {
+                if (piece.kind === "text") {
+                    found = this.geometry.union(found, this.text.textInk(child, piece, inner, stroked));
+                } else if (piece.children !== undefined && !this.isLayered(piece.box)) {
+                    found = this.geometry.union(found, this.blockText(piece, this.lineTransform(inner, child), own, stroked));
+                }
+            }
+        }
+        return found;
+    }
+
+    private textArea(fragment: BoxFragment, transform: Transform, box: string, line: LineFragment | undefined, mode: string): Rectangle {
+        const placed: Transform = line === undefined ? transform : this.lineTransform(transform, line);
+        if (mode === "slice") {
+            const joined: WholeGeometry | undefined = fragment.joined === undefined ? undefined : this.wholeGeometry(fragment, placed, fragment.joined);
+            if (joined !== undefined) {
+                return this.shrunk(joined.area, box === "border-box" ? undefined : joined.border, box === "content-box" ? joined.padding : undefined);
+            }
+        }
+        const bounds: readonly [number, number, number, number] | undefined = mode === "bounding-box" ? fragment.joined?.bounds : undefined;
+        if (bounds !== undefined && fragment.joined !== undefined) {
+            const joined: WholeGeometry | undefined = this.wholeGeometry(fragment, placed, fragment.joined);
+            const area: Rectangle = { x: bounds[0], y: bounds[1], width: bounds[2], height: bounds[3] };
+            if (joined !== undefined) {
+                return this.shrunk(area, box === "border-box" ? undefined : joined.border, box === "content-box" ? joined.padding : undefined);
+            }
+        }
+        const parts: ReadonlyArray<BoxFragment> | undefined = mode === "bounding-box" ? this.fragmentsOf(fragment.box) : undefined;
+        if (parts !== undefined && parts.length > 1) {
+            let found: Rectangle | undefined;
+            for (const part of parts) {
+                const at: Transform | undefined = this.placedAt.get(part);
+                const area: Rectangle = this.boxArea(part, at ?? placed, box);
+                found = found === undefined ? area : this.joinedRectangle(found, area);
+            }
+            return found ?? this.boxArea(fragment, placed, box);
+        }
+        return this.boxArea(fragment, placed, box);
+    }
+
+    private shrunk(area: Rectangle, first: PhysicalSides | undefined, second: PhysicalSides | undefined): Rectangle {
+        let result: Rectangle = area;
+        for (const sides of [first, second]) {
+            if (sides !== undefined) {
+                result = { x: result.x + sides[3], y: result.y + sides[0], width: result.width - sides[1] - sides[3], height: result.height - sides[0] - sides[2] };
+            }
+        }
+        return result;
+    }
+
+    private joinedRectangle(first: Rectangle, second: Rectangle): Rectangle {
+        const left: number = Math.min(first.x, second.x);
+        const top: number = Math.min(first.y, second.y);
+        return { x: left, y: top, width: Math.max(first.x + first.width, second.x + second.width) - left, height: Math.max(first.y + first.height, second.y + second.height) - top };
+    }
+
+    private boxArea(fragment: BoxFragment, placed: Transform, box: string): Rectangle {
+        const area: readonly [number, number, number, number] = this.sizes.mapped(placed, fragment.inline, fragment.block, fragment.inlineSize, fragment.blockSize);
+        if (box === "border-box") {
+            return { x: area[0], y: area[1], width: area[2], height: area[3] };
+        }
+        const [borders, padding]: readonly [PhysicalSides, PhysicalSides] = this.edges(fragment);
+        const inner: Rectangle = { x: area[0] + borders[3], y: area[1] + borders[0], width: area[2] - borders[1] - borders[3], height: area[3] - borders[0] - borders[2] };
+        if (box === "padding-box") {
+            return inner;
+        }
+        return { x: inner.x + padding[3], y: inner.y + padding[0], width: inner.width - padding[1] - padding[3], height: inner.height - padding[0] - padding[2] };
     }
 
     private replaced(fragment: BoxFragment, transform: Transform, frame: number, pdf: PdfPage): void {
@@ -2097,6 +2453,11 @@ export class PagePainter {
                 if (held.length > 0) {
                     layer.held = held;
                 }
+                if (this.walkedFragments.length > 0) {
+                    layer.parents = [...this.walkedFragments];
+                    layer.parentTransforms = [...this.walkedTransforms];
+                    layer.parentFrames = [...this.walkedFrames];
+                }
                 layers.push(layer);
             }
             if (z !== undefined || grouped) {
@@ -2119,6 +2480,9 @@ export class PagePainter {
         const next: ElementBox | undefined = named ? fragment.box : host;
         // CSS Text Decoration 4 §2: the decorations of a block reach the text of its lines, in-flow inline boxes with layers of their own included.
         const decorating: ReadonlyArray<ComputedStyle> = this.decorated(decorators, fragment.box.style);
+        this.walkedFragments.push(fragment);
+        this.walkedTransforms.push(transform);
+        this.walkedFrames.push(frame);
         for (const child of fragment.children ?? []) {
             if (child.kind === "box") {
                 this.collect(child, inner, own, layers, false, passed, eye, next, this.carries(child.box) ? decorating : []);
@@ -2137,6 +2501,18 @@ export class PagePainter {
                 }
             }
         }
+        this.walkedFragments.pop();
+        this.walkedTransforms.pop();
+        this.walkedFrames.pop();
+    }
+
+    private walk(entry: Layer): void {
+        this.walkedFragments.length = 0;
+        this.walkedTransforms.length = 0;
+        this.walkedFrames.length = 0;
+        this.walkedFragments.push(...entry.parents ?? []);
+        this.walkedTransforms.push(...entry.parentTransforms ?? []);
+        this.walkedFrames.push(...entry.parentFrames ?? []);
     }
 
     private blocks(fragment: BoxFragment, transform: Transform, frame: number, pdf: PdfPage): void {
@@ -2193,8 +2569,14 @@ export class PagePainter {
                 this.replaced(child, transform, frame, pdf);
             } else if (!this.isLayered(child.box) && child.box.placement !== "float") {
                 const clipped: boolean = this.clip(child, transform, pdf);
+                this.enclosedFragments.push(child);
+                this.enclosedTransforms.push(transform);
+                this.enclosedFrames.push(frame);
                 this.inlines(child, this.sizes.compose(transform, this.sizes.inside(child, frame)), this.sizes.frame(child.box.style), pdf,
                     this.decorated(decorators, child.box.style));
+                this.enclosedFragments.pop();
+                this.enclosedTransforms.pop();
+                this.enclosedFrames.pop();
                 if (clipped) {
                     pdf.content.restore();
                 }

@@ -374,6 +374,90 @@
                             <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#propdef-stroke-dash-justify" scope="external" format="html">CSS Fill and Stroke 3 §4.3.3</xref></entry>
                         </row>
                         <row>
+                            <entry><codeph>fill-image</codeph></entry>
+                            <entry>Fills the letters with images, as many layers as there are images, the first on top. <codeph>fill-color</codeph> is used only when the last image is <codeph>none</codeph> or cannot be loaded. It is inherited.</entry>
+                            <entry>A comma-separated list of <codeph>none</codeph>, <codeph>url()</codeph> or a gradient</entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#propdef-fill-image" scope="external" format="html">CSS Fill and Stroke 3 §3.3.2</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>fill-origin</codeph></entry>
+                            <entry>Chooses the box that the fill images cover. <codeph>match-parent</codeph> is the area of the parent element.</entry>
+                            <entry><codeph>match-parent</codeph>, <codeph>fill-box</codeph>, <codeph>stroke-box</codeph>, <codeph>content-box</codeph>, <codeph>padding-box</codeph> or <codeph>border-box</codeph></entry>
+                            <entry><codeph>match-parent</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#propdef-fill-origin" scope="external" format="html">CSS Fill and Stroke 3 §3.3.3</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>fill-position</codeph></entry>
+                            <entry>Places each fill image in its box. It is inherited.</entry>
+                            <entry>A comma-separated list of positions</entry>
+                            <entry><codeph>0% 0%</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#propdef-fill-position" scope="external" format="html">CSS Fill and Stroke 3 §3.3.4</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>fill-size</codeph></entry>
+                            <entry>Sets the size of each fill image. It is inherited.</entry>
+                            <entry>A comma-separated list of <codeph>auto</codeph>, <codeph>cover</codeph>, <codeph>contain</codeph> or one or two lengths or percentages</entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#propdef-fill-size" scope="external" format="html">CSS Fill and Stroke 3 §3.3.5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>fill-repeat</codeph></entry>
+                            <entry>Sets how each fill image is repeated. It is inherited.</entry>
+                            <entry>A comma-separated list of <codeph>repeat-x</codeph>, <codeph>repeat-y</codeph>, or one or two of <codeph>repeat</codeph>, <codeph>space</codeph>, <codeph>round</codeph> and <codeph>no-repeat</codeph></entry>
+                            <entry><codeph>repeat</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#propdef-fill-repeat" scope="external" format="html">CSS Fill and Stroke 3 §3.3.6</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>fill-break</codeph></entry>
+                            <entry>Says how the fill images are shared among the lines, pages or columns that an element breaks into. <codeph>slice</codeph> cuts the image into pieces, <codeph>clone</codeph> gives every piece the whole image and <codeph>bounding-box</codeph> covers the box that surrounds all the pieces.</entry>
+                            <entry><codeph>bounding-box</codeph>, <codeph>slice</codeph> or <codeph>clone</codeph></entry>
+                            <entry><codeph>bounding-box</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#propdef-fill-break" scope="external" format="html">CSS Fill and Stroke 3 §3.2.2</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>stroke-image</codeph></entry>
+                            <entry>Paints the outline of the letters with images, as many layers as there are images, the first on top. <codeph>stroke-color</codeph> is used only when the last image is <codeph>none</codeph> or cannot be loaded. It is inherited.</entry>
+                            <entry>A comma-separated list of <codeph>none</codeph>, <codeph>url()</codeph> or a gradient</entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#propdef-stroke-image" scope="external" format="html">CSS Fill and Stroke 3 §4.4.2</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>stroke-origin</codeph></entry>
+                            <entry>Chooses the box that the stroke images cover. <codeph>match-parent</codeph> is the area of the parent element.</entry>
+                            <entry><codeph>match-parent</codeph>, <codeph>fill-box</codeph>, <codeph>stroke-box</codeph>, <codeph>content-box</codeph>, <codeph>padding-box</codeph> or <codeph>border-box</codeph></entry>
+                            <entry><codeph>match-parent</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#propdef-stroke-origin" scope="external" format="html">CSS Fill and Stroke 3 §4.4.3</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>stroke-position</codeph></entry>
+                            <entry>Places each stroke image in its box. It is inherited.</entry>
+                            <entry>A comma-separated list of positions</entry>
+                            <entry><codeph>0% 0%</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#propdef-stroke-position" scope="external" format="html">CSS Fill and Stroke 3 §4.4.4</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>stroke-size</codeph></entry>
+                            <entry>Sets the size of each stroke image. It is inherited.</entry>
+                            <entry>A comma-separated list of <codeph>auto</codeph>, <codeph>cover</codeph>, <codeph>contain</codeph> or one or two lengths or percentages</entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#propdef-stroke-size" scope="external" format="html">CSS Fill and Stroke 3 §4.4.5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>stroke-repeat</codeph></entry>
+                            <entry>Sets how each stroke image is repeated. It is inherited.</entry>
+                            <entry>A comma-separated list of <codeph>repeat-x</codeph>, <codeph>repeat-y</codeph>, or one or two of <codeph>repeat</codeph>, <codeph>space</codeph>, <codeph>round</codeph> and <codeph>no-repeat</codeph></entry>
+                            <entry><codeph>repeat</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#propdef-stroke-repeat" scope="external" format="html">CSS Fill and Stroke 3 §4.4.6</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>stroke-break</codeph></entry>
+                            <entry>Says how the stroke images are shared among the lines, pages or columns that an element breaks into, with the same values as <codeph>fill-break</codeph>.</entry>
+                            <entry><codeph>bounding-box</codeph>, <codeph>slice</codeph> or <codeph>clone</codeph></entry>
+                            <entry><codeph>bounding-box</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#propdef-stroke-break" scope="external" format="html">CSS Fill and Stroke 3 §4.2.6</xref></entry>
+                        </row>
+                        <row>
                             <entry><codeph>text-align</codeph></entry>
                             <entry>Aligns the lines of a block. <codeph>justify</codeph> stretches every line but the last, and <codeph>justify-all</codeph> stretches the last one too. <codeph>start</codeph> and <codeph>end</codeph> follow the direction of the text.</entry>
                             <entry><codeph>start</codeph>, <codeph>end</codeph>, <codeph>left</codeph>, <codeph>right</codeph>, <codeph>center</codeph>, <codeph>justify</codeph>, <codeph>justify-all</codeph> or <codeph>match-parent</codeph></entry>

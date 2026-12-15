@@ -1563,9 +1563,8 @@ export class TexAlignment {
     }
 
     private plainAlignment(name: string, list: TexList): void {
-        // texbook.tex, Appendix B: \displaylines centers each line in the display; \eqalign is \null\,\vcenter of an alignment of a right
-        // and a left column in display style, {} starting the second, and \,; \eqalignno and \leqalignno add the number of each line,
-        // in text style at the right or the left margin.
+        // texbook.tex, Appendix B: \displaylines centers each line; \eqalign is \null\,\vcenter of a right and a left column in display
+        // style, {} starting the second; \eqalignno and \leqalignno add each line's number in text style at the right or left margin.
         const parser: TexParser = this.parser;
         const argument: Array<TexToken> = parser.macros.readArgument(name);
         const context: TexContext = this.context(undefined, true, 0, name);

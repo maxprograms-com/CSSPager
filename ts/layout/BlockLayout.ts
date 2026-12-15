@@ -110,6 +110,7 @@ interface ColumnPart {
 interface ColumnSet {
     fragments: Array<BoxFragment>;
     floats: Array<BoxFragment>;
+    floatColumns: Array<number>;
     token?: BreakToken;
     extent: number;
     height: number;
@@ -2193,9 +2194,8 @@ export class BlockLayout {
 
     private flow(box: ElementBox, given: UsedSizes, inlineSize: number, inlineOffset: number, independent: boolean, originInline: number, originBlock: number,
         trim?: TextEdges, space?: number, incoming?: BreakToken): BoxFragment {
-        // CSS Multicol 2 §7.1: a spanning element may be lower than the first level of descendants "as long as they are part of the same
-        // formatting context, and there is nothing between the spanning element and multicol container that establishes a containing block
-        // for fixed position descendants".
+        // CSS Multicol 2 §7.1: a spanning element may be below the first level "as long as they are part of the same formatting context,
+        // and there is nothing between the spanning element and multicol container that establishes a containing block for fixed".
         const outer: { columns: Columns; root: ElementBox } | undefined = this.spanning;
         if (outer !== undefined && box !== outer.root && (independent || this.fixedContainer(box))) {
             this.spanning = undefined;
@@ -2703,8 +2703,7 @@ export class BlockLayout {
             }
         }
         // §5.3: "its content box extends to fill any remaining fragmentainer extent"; a region container whose block size is not definite is
-        // as tall as the content before its region break, so a box that this break cuts ends there.
-        // A box cut where a spanner stands ends with the content before it, since the columns are balanced and the spanner follows them.
+        // as tall as the content before its region break, and a box cut where a spanner stands ends with the content before it.
         const fills: boolean = token === undefined || (this.spannerLevel(token) === undefined && (!this.regionBreak(token) || this.fillsRegion(token)));
         if (token !== undefined) {
             // §5.2: the margins adjoining an unforced break are truncated; with slice the block-end border and padding come on the last fragment only.
@@ -3029,9 +3028,8 @@ export class BlockLayout {
     }
 
     private columnsOf(box: ElementBox, inlineSize: number, sizes?: UsedSizes): Columns | undefined {
-        // CSS Multicol 1 §3.4: the used column count and width follow from the available width, the gap and the two properties; with
-        // only a width, the count is the largest number of columns of at least that width that fit.
-        // The properties apply to block containers except table wrapper boxes, and a table cell and a table caption are block containers.
+        // CSS Multicol 1 §3.4: the used count and width follow from the available width, the gap and the two properties; with only a width,
+        // the count is the most columns of at least that width that fit. They apply to block containers, table cells and captions included.
         const internal: string | undefined = box.display.internal;
         if (box.replaced || (internal !== undefined && internal !== "table-cell" && internal !== "table-caption") || !this.displays.isBlockContainer(box.display)) {
             return undefined;
@@ -3064,9 +3062,8 @@ export class BlockLayout {
     }
 
     private columnParts(box: ElementBox, columns: Columns): Array<ColumnPart> {
-        // CSS Multicol 1 §6.1: a block with column-span: all spans all the columns, so what comes before it and what comes after it
-        // are columns of their own. The inline sequences go with the children that they are of. The number of columns that a spanner
-        // spans depends on the columns, so the parts are kept for each shape of them.
+        // CSS Multicol 1 §6.1: a block with column-span: all spans all the columns, so what comes before it and after it are columns of
+        // their own; how many columns a spanner spans depends on the columns, so the parts are kept for each shape of them.
         const signature: string = columns.count + " " + columns.width + " " + columns.gap + " " + columns.spread;
         let shapes: Map<string, Array<ColumnPart>> | undefined = this.columnBoxes.get(box);
         const known: Array<ColumnPart> | undefined = shapes?.get(signature);
@@ -3180,6 +3177,7 @@ export class BlockLayout {
         let offset: number = lead;
         let subject: number = 0;
         let natural: number = lead;
+        let stacked: number = 0;
         // CSS Overflow 4 §5.3: with continue: discard "any overflow columns are also not rendered", so the columns end at their count and
         // what is left goes past the region break.
         const discarding: boolean = this.discards(box);
@@ -3259,17 +3257,23 @@ export class BlockLayout {
                         // The columns before a spanner are balanced whatever column-fill says, and are not given what is left of a definite block size.
                         set = this.columnSet(part.box, columns, undefined, reach, Math.max(MINIMUM_FRAGMENTAINER, room - offset), fragmenting, true, discarding, resume);
                     }
-                    for (const float of set.floats) {
+                    // CSS Fragmentation 4 §5.4.1: column boxes are glued in the block flow direction of the multi-column container, each
+                    // after the ones before it, so a column sits at the inline start with the block start of the columns before it added.
+                    const columnShift: (column: number) => readonly [number, number] = (column: number): readonly [number, number] =>
+                        [-(columns.lead + column * (columns.width + columns.gap + columns.spread)), stacked + column * set.height];
+                    for (const [position, float] of set.floats.entries()) {
                         float.block += offset;
+                        float.glued = columnShift(set.floatColumns[position]);
                         result.children.push(float);
                     }
-                    for (const fragment of set.fragments) {
+                    for (const [column, fragment] of set.fragments.entries()) {
                         fragment.block += offset;
+                        fragment.glued = columnShift(column);
                         result.children.push(fragment);
                     }
-                    // §4: a rule is drawn "in the middle of each column gap", as long as the column height; CSS Align 3 §5.1.2 adds the space that
-                    // justify-content puts between the columns to the gaps. CSS Gaps 1 §3.4 lets column-rule-visibility-items decide from the
-                    // number of adjacent columns that have content, so every gap is recorded with that number.
+                    stacked += Math.max(0, set.fragments.length - 1) * set.height;
+                    // §4: a rule is drawn "in the middle of each column gap"; CSS Align 3 §5.1.2 adds the justify-content space to the gaps, and
+                    // CSS Gaps 1 §3.4 decides visibility from the adjacent columns that have content, so every gap records that number.
                     const used: number = Math.max(columns.count, set.fragments.length);
                     for (let gap: number = 0; gap < used - 1; gap++) {
                         const adjacent: number = (gap < set.fragments.length ? 1 : 0) + (gap + 1 < set.fragments.length ? 1 : 0);
@@ -3411,6 +3415,7 @@ export class BlockLayout {
         const frame: number = this.sizes.frame(content.style);
         const fragments: Array<BoxFragment> = [];
         const floats: Array<BoxFragment> = [];
+        const floatColumns: Array<number> = [];
         let waiting: Array<readonly [ElementBox, number]> = [...(incoming?.floats ?? [])];
         const done: Set<ElementBox> = new Set<ElementBox>(waiting.map((entry: readonly [ElementBox, number]) => entry[0]));
         let current: BreakToken | undefined = incoming;
@@ -3496,6 +3501,7 @@ export class BlockLayout {
                 for (const float of placed) {
                     float.fragment.inline += columnStart;
                     floats.push(float.fragment);
+                    floatColumns.push(index);
                 }
                 current = fragment.token;
                 if (current !== undefined && this.spannerLevel(current) !== undefined) {
@@ -3528,7 +3534,7 @@ export class BlockLayout {
         for (const float of floats) {
             extent = Math.max(extent, float.block + float.blockSize + (float.marginAfter === undefined ? 0 : float.marginAfter[0] + float.marginAfter[1]));
         }
-        const set: ColumnSet = { fragments, floats, extent, height: extent };
+        const set: ColumnSet = { fragments, floats, floatColumns, extent, height: extent };
         if (current !== undefined) {
             if (waiting.length > 0) {
                 current.floats = waiting.map((entry: readonly [ElementBox, number]): readonly [ElementBox, number] => [entry[0], Math.max(0, entry[1] - columns.count)]);

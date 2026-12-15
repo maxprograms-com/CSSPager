@@ -1163,9 +1163,8 @@ export class InlineLayout {
         const wraps: boolean = this.keyword("wrap", values["text-wrap-mode"]) === "wrap";
         const collapsible: boolean = mode === "collapse" || mode === "preserve-breaks";
         const flag: number = collapsible ? COLLAPSIBLE : ((mode === "preserve" || mode === "preserve-spaces") && wraps ? HANGING : 0);
-        // §6.6: with anywhere and break-word "an otherwise unbreakable sequence of characters may be broken at an arbitrary
-        // point if there are no otherwise-acceptable break points in the line".
-        // §5.2: word-break: break-word acts as overflow-wrap: anywhere whatever the value of overflow-wrap.
+        // §6.6: with anywhere and break-word "an otherwise unbreakable sequence of characters may be broken at an arbitrary point if
+        // there are no otherwise-acceptable break points in the line"; §5.2: word-break: break-word acts as overflow-wrap: anywhere.
         const overflow: string = this.keyword("normal", values["word-break"]) === "break-word" ? "anywhere" : this.keyword("normal", values["overflow-wrap"]);
         const loose: number = !wraps || overflow === "normal" ? 0 : (overflow === "anywhere" ? ANYWHERE | MINIMUM_ANYWHERE : ANYWHERE);
         const codepoints: ReadonlyArray<number> = measured.text.codepoints;
@@ -1524,9 +1523,8 @@ export class InlineLayout {
                 align = this.unstretched(values, lineReversed);
             }
         }
-        // §7.1: content that does not fill the line is aligned, and content that is too long "overflows the line box's
-        // end edge". The indent is at the start edge.
-        // §4.3.2: preserved spaces before a forced break "conditionally hang", so they take part in the alignment as far as they fit.
+        // §7.1: content too long "overflows the line box's end edge", and the indent is at the start edge; §4.3.2: preserved spaces
+        // before a forced break "conditionally hang", so they take part in the alignment as far as they fit.
         if (forced) {
             const stop: number = this.beforeBreak(measured, from, end);
             const solid: number = this.contentEnd(measured, from, stop);

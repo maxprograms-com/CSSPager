@@ -1313,9 +1313,8 @@ export class TexCommands {
     }
 
     private lap(name: string, token: TexToken, target: TexTarget): void {
-        // plain.tex \llap and \rlap and mathtools.dtx \clap are boxes of no width with the text to the left of the point, to its
-        // right, or centered on it; mathtools' \mathllap and the others take math and work only in math; ltmath.dtx \lefteqn is
-        // \rlap of a display-style formula.
+        // plain.tex \llap and \rlap and mathtools.dtx \clap are boxes of no width with the text left of the point, right of it or centered;
+        // mathtools' \mathllap and the others work only in math; ltmath.dtx \lefteqn is \rlap of a display-style formula.
         const parser: TexParser = this.parser;
         const macros: TexMacros = parser.macros;
         // mathtools.dtx: \mathllap[style]{math} sets the math in that style, or in the current one through \mathpalette.
@@ -1413,9 +1412,8 @@ export class TexCommands {
     }
 
     private graphicBox(name: string, target: TexTarget): void {
-        // graphicx.dtx: \rotatebox[keys]{angle}{text} turns the box about its reference point unless origin, x and y say
-        // otherwise; \scalebox{h}[v]{text}; \reflectbox{text}; \resizebox{w}{h}{text}, where ! keeps the proportions and the
-        // star makes the height the total height.
+        // graphicx.dtx: \rotatebox turns the box about its reference point unless origin, x and y say otherwise; in \resizebox ! keeps
+        // the proportions and the star makes the height the total height.
         const parser: TexParser = this.parser;
         const macros: TexMacros = parser.macros;
         const graphic: TexGraphicBox = { content: [], operation: name === "rotatebox" ? "rotate" : (name === "resizebox" ? "resize" : "scale"), angle: 0,
@@ -2037,9 +2035,8 @@ export class TexCommands {
     }
 
     private dots(name: string): void {
-        // amsmath.dtx: \dots looks at the next token: \dotsc before a comma, \dotsb before a binary operation or a relation,
-        // \dotsi before an integral, \dotso otherwise; a thin space follows the dots before a closing delimiter or the end of
-        // the formula, and also before punctuation for all but \dotsc.
+        // amsmath.dtx: \dots looks at the next token: \dotsc before a comma, \dotsb before a binary operation or a relation, \dotsi before an
+        // integral, \dotso otherwise; a thin space follows before a closing delimiter or the end, and before punctuation but for \dotsc.
         const parser: TexParser = this.parser;
         const macros: TexMacros = parser.macros;
         const next: TexToken | undefined = macros.getNext();

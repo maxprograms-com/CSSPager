@@ -35,7 +35,6 @@ export class RubyColumns {
     private readonly displays: DisplayTypes = new DisplayTypes();
     private readonly pairing: RubyPairing = new RubyPairing();
     private segments: number = 0;
-    // Kept between calls: a sequence is prepared again without the sequences that hold its annotations.
     private readonly located: WeakMap<ElementBox, Location> = new WeakMap<ElementBox, Location>();
 
     apply(sequences: ReadonlyArray<InlineSequence>): void {

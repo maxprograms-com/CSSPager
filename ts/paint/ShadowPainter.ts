@@ -53,10 +53,8 @@ interface Rows {
 }
 
 const NO_SHADOWS: ReadonlyArray<Shadow> = [];
-// A Gaussian is below the last of 255 levels of alpha beyond three deviations.
 const REACH: number = 3;
 const SAMPLES_PER_DEVIATION: number = 4;
-// In CSS pixels: the coarsest keeps a wide blur free of steps, and the finest is 768 samples to the inch.
 const COARSEST: number = 2;
 const FINEST: number = 0.125;
 const FEWEST_STEPS: number = 8;
@@ -111,7 +109,6 @@ export class ShadowPainter {
         return result;
     }
 
-    // The bounds of what the outer shadows of a border box paint.
     ink(shadows: ReadonlyArray<Shadow>, border: Rectangle, corners: Corners): Rectangle | undefined {
         let left: number = Infinity;
         let top: number = Infinity;

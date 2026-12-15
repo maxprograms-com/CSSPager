@@ -144,7 +144,6 @@ const NO_BYTES: Buffer = Buffer.alloc(0);
 const NO_READ: ImageReader = (): Buffer => NO_BYTES;
 const PLACEHOLDER_GRAY: number = 0x80;
 const PLACEHOLDER_KEY: string = "placeholder";
-// CSS Images 3 §4.3: the default object size.
 const DEFAULT_WIDTH: number = 300;
 const DEFAULT_HEIGHT: number = 150;
 const WHOLE_REGION: ImageRegion = [0, 0, 1, 1];

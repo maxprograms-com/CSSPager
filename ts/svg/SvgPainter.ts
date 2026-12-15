@@ -55,7 +55,7 @@ const DESCRIPTIVE: ReadonlySet<string> = new Set<string>(["desc", "title", "meta
 const CLIPPING_OVERFLOW: ReadonlySet<string> = new Set<string>(["hidden", "scroll", "clip"]);
 const CAPS: Readonly<Record<string, number>> = { butt: 0, round: 1, square: 2 };
 const JOINS: Readonly<Record<string, number>> = { miter: 0, round: 1, bevel: 2 };
-const SHAPE_JOINS: Readonly<Record<string, readonly [string, string]>> = { miter: ["miter", "fallback"], round: ["crop", "round"], bevel: ["crop", "bevel"] };
+const OUTSIDE: number = 1e6;
 const BLEND_MODES: Readonly<Record<string, string>> = {
     normal: "Normal", multiply: "Multiply", screen: "Screen", overlay: "Overlay", darken: "Darken", lighten: "Lighten", "color-dodge": "ColorDodge",
     "color-burn": "ColorBurn", "hard-light": "HardLight", "soft-light": "SoftLight", difference: "Difference", exclusion: "Exclusion", hue: "Hue",
@@ -1307,12 +1307,18 @@ export class SvgPainter {
         const projected: boolean = this.projection !== undefined;
         const nonScaling: boolean = this.keyword(style.values["vector-effect"]) === "non-scaling-stroke";
         const grown: boolean = this.growth > 0 && !projected && !nonScaling;
-        if (this.paintWith(style.values["stroke"], this.fraction(style.values["stroke-opacity"]), !projected && !grown, node, style, undefined)) {
+        const align: string = this.align(style);
+        const dashes: readonly [ReadonlyArray<number>, number] | undefined = this.dashes(path, style);
+        const shaped: boolean = this.shaped(this.outlineStyle(style, 1, dashes));
+        if (this.paintWith(style.values["stroke"], this.fraction(style.values["stroke-opacity"]), !projected && !grown && !shaped, node, style, undefined)) {
+            if (align !== "center") {
+                this.sideOf(path, style, align === "inset");
+            }
             if (grown) {
                 if (this.grownStroke(path, style)) {
                     this.painted(false);
                 }
-            } else if (projected) {
+            } else if (projected || shaped) {
                 if (this.strokeArea(path, style)) {
                     this.painted(false);
                 }
@@ -1332,7 +1338,7 @@ export class SvgPainter {
 
     private grownStroke(path: SvgPath, style: ComputedStyle): boolean {
         // A wider stroke would not grow the ends of butt caps or the corners of bevel joins as the thin stroke does.
-        const width: number = this.strokeWidth(style);
+        const width: number = this.shapeWidth(style);
         const dashes: readonly [ReadonlyArray<number>, number] | undefined = this.dashes(path, style);
         if (width <= 0 || this.onlyEmptyDashes(dashes, style)) {
             return false;
@@ -1343,8 +1349,8 @@ export class SvgPainter {
 
     strokeArea(path: SvgPath, style: ComputedStyle): boolean {
         // SVG 2 §13.6: a non-scaling stroke is shaped in the coordinates of the image, where its width is given.
-        const projection: Homography = this.projection as Homography;
-        const width: number = this.strokeWidth(style);
+        const projection: Homography = this.projection ?? SvgGeometry.IDENTITY3;
+        const width: number = this.shapeWidth(style);
         if (width <= 0) {
             return false;
         }
@@ -1367,32 +1373,94 @@ export class SvgPainter {
         return shape.verbs.length > 0;
     }
 
+    private sideOf(path: SvgPath, style: ComputedStyle, inset: boolean): void {
+        // CSS Fill and Stroke 3 §4.2.2: an inset stroke lies in the fill area and an outset one outside it, so the stroke, drawn twice as wide, is
+        // cut to the shape or to what is around it; the shape and a rectangle larger than any stroke make the outside by the even-odd rule.
+        const evenOdd: boolean = this.keyword(style.values["fill-rule"]) === "evenodd";
+        if (inset) {
+            if (this.outline(path)) {
+                this.pdf.content.clip(evenOdd);
+            }
+            return;
+        }
+        this.pdf.content.rectangle(-OUTSIDE, -OUTSIDE, 2 * OUTSIDE, 2 * OUTSIDE);
+        this.outline(path);
+        this.pdf.content.clip(true);
+    }
+
+    private words(value: CssValue | undefined): ReadonlyArray<string> {
+        const items: ReadonlyArray<CssValue> = value === undefined ? [] : (value.kind === "list" ? value.items : [value]);
+        return items.flatMap((item: CssValue): Array<string> => item.kind === "ident" ? [item.lower] : []);
+    }
+
+    private align(style: ComputedStyle): string {
+        return this.keyword(style.values["stroke-align"]) ?? "center";
+    }
+
+    private shapeWidth(style: ComputedStyle): number {
+        // CSS Fill and Stroke 3 §4.2.2: an inset or outset stroke lies on one side of the outline, so it is drawn twice as wide and cut to that side.
+        return this.strokeWidth(style) * (this.align(style) === "center" ? 1 : 2);
+    }
+
+    private joinOf(style: ComputedStyle, shape: boolean): readonly [string, string] {
+        // §4.2.4: an omitted extension is crop and an omitted limit shape is fallback; §4.2.2: an inset stroke ignores stroke-linejoin, and the
+        // outline "offset orthogonal from the outline into the fill area" goes round a corner.
+        if (shape && this.align(style) === "inset") {
+            return ["crop", "round"];
+        }
+        const words: ReadonlyArray<string> = this.words(style.values["stroke-linejoin"]);
+        if (words.length === 0) {
+            return ["miter", "fallback"];
+        }
+        return [words.find((word: string) => word === "crop" || word === "arcs" || word === "miter") ?? "crop",
+            words.find((word: string) => word === "bevel" || word === "round" || word === "fallback") ?? "fallback"];
+    }
+
+    private shaped(stroke: StrokeStyle): boolean {
+        // PDF strokes crop joins as bevel or round joins with a miter limit of 1, and miter with fallback as it does; the other joins,
+        // and the corner dashes and the justified dashes of §4.3.3, are shaped here.
+        return !((stroke.extension === "crop" || (stroke.extension === "miter" && stroke.shape === "fallback")) && stroke.corner === undefined && stroke.justify === undefined);
+    }
+
     private outlineStyle(style: ComputedStyle, width: number, dashes: readonly [ReadonlyArray<number>, number] | undefined): StrokeStyle {
-        // SVG 2 §13.5.5 has three joins, which are miter fallback, crop round and crop bevel in CSS Fill and Stroke 3 §4.2.4.
         const limit: CssValue | undefined = style.values["stroke-miterlimit"];
-        const join: readonly [string, string] = SHAPE_JOINS[this.keyword(style.values["stroke-linejoin"]) ?? "miter"] ?? SHAPE_JOINS["miter"];
+        const join: readonly [string, string] = this.joinOf(style, true);
         const stroke: StrokeStyle = {
             width, cap: this.keyword(style.values["stroke-linecap"]) ?? "butt", extension: join[0], shape: join[1],
             limit: Math.max(1, limit !== undefined && limit.kind === "number" ? limit.value : 4)
         };
-        if (dashes !== undefined) {
-            stroke.dashes = dashes;
+        if (dashes === undefined) {
+            return stroke;
+        }
+        stroke.dashes = dashes;
+        const corner: CssValue | undefined = style.values["stroke-dash-corner"];
+        if (corner !== undefined && this.keyword(corner) !== "none") {
+            stroke.corner = this.styles.pixels(corner, 0);
+        }
+        const justify: ReadonlyArray<string> = this.words(style.values["stroke-dash-justify"]);
+        if (justify.length > 0 && !justify.includes("none")) {
+            stroke.justify = {
+                mode: justify.includes("stretch") ? "stretch" : (justify.includes("compress") ? "compress" : ""), dashes: justify.includes("dashes"),
+                gaps: justify.includes("gaps")
+            };
         }
         return stroke;
     }
 
     strokeStyle(style: ComputedStyle, path: SvgPath | undefined): boolean {
         // SVG 2 §13.5: no stroke is painted without a width.
-        const width: number = this.strokeWidth(style);
+        const width: number = path === undefined ? this.strokeWidth(style) : this.shapeWidth(style);
         const dashes: readonly [ReadonlyArray<number>, number] | undefined = this.dashes(path, style);
         if (width <= 0 || this.onlyEmptyDashes(dashes, style)) {
             return false;
         }
         this.pdf.content.lineWidth(width);
         this.pdf.content.lineCap(CAPS[this.keyword(style.values["stroke-linecap"]) ?? "butt"] ?? 0);
-        this.pdf.content.lineJoin(JOINS[this.keyword(style.values["stroke-linejoin"]) ?? "miter"] ?? 0);
+        const join: readonly [string, string] = this.joinOf(style, path !== undefined);
+        const crop: boolean = join[0] === "crop";
+        this.pdf.content.lineJoin(crop ? (join[1] === "round" ? JOINS["round"] : JOINS["bevel"]) : JOINS["miter"]);
         const limit: CssValue | undefined = style.values["stroke-miterlimit"];
-        this.pdf.content.miterLimit(Math.max(1, limit !== undefined && limit.kind === "number" ? limit.value : 4));
+        this.pdf.content.miterLimit(crop ? 1 : Math.max(1, limit !== undefined && limit.kind === "number" ? limit.value : 4));
         if (dashes !== undefined) {
             this.pdf.content.dash(dashes[0], dashes[1]);
         }
@@ -1404,6 +1472,11 @@ export class SvgPainter {
     }
 
     private onlyEmptyDashes(dashes: readonly [ReadonlyArray<number>, number] | undefined, style: ComputedStyle): boolean {
+        // CSS Fill and Stroke 3 §4.3.3: a corner dash is painted whatever the pattern between the corners is.
+        const corner: CssValue | undefined = style.values["stroke-dash-corner"];
+        if (corner !== undefined && this.keyword(corner) !== "none") {
+            return false;
+        }
         return dashes !== undefined && this.buttCaps(style) && dashes[0].every((length: number, index: number) => index % 2 === 1 || length === 0);
     }
 

@@ -167,9 +167,8 @@ export class CounterStyles {
             style = this.complex(name);
         }
         if (style !== undefined && source !== undefined && source.userAgent && COMPLEX_RULES.has(name)) {
-            // §3.5: auto in a style extending a complex predefined style is "the style's defined range"; §7.1 writes these with
-            // the additive system, whose own auto range is another.
-            // §7.1: all of the longhand styles fall back to cjk-decimal, though the Korean rules do not write it.
+            // §3.5: auto in a style extending a complex predefined style is "the style's defined range", though §7.1 writes these in the
+            // additive system; all of the longhand styles fall back to cjk-decimal, though the Korean rules do not write it.
             style = { ...style, autoRanges: style.ranges, fallback: CJK_FALLBACK };
         }
         this.resolved.set(name, style ?? null);

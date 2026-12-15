@@ -25,6 +25,7 @@ import { BoxSizes } from "../layout/BoxSizes.js";
 import type { BoxFragment } from "../layout/Fragment.js";
 import type { PaletteRule } from "../paint/ColorGlyphPainter.js";
 import type { ColorOutput } from "../paint/ColorOutput.js";
+import type { ImagePainter } from "../paint/ImagePainter.js";
 import type { BoxContent } from "../paint/PagePainter.js";
 import { TextPainter } from "../paint/TextPainter.js";
 import type { ComputedStyle } from "../pdf/ComputedStyle.js";
@@ -49,6 +50,10 @@ export class MathPainter {
     constructor(document: PdfDocument, colors: ColorOutput, metrics: FontMetrics, viewport: Size, images: ImageFormats, palettes: ReadonlyArray<PaletteRule>) {
         this.colors = colors;
         this.text = new TextPainter(document, colors, this.sizes, metrics, viewport, palettes, images);
+    }
+
+    use(painter: ImagePainter): void {
+        this.text.painter = painter;
     }
 
     content(graphics: WeakMap<BoxFragment, MathGraphics>): BoxContent {
