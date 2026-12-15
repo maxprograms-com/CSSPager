@@ -98,7 +98,7 @@ const ENVIRONMENT: ReadonlyMap<string, string> = new Map<string, string>([
     ["safe-area-max-inset-top", "0px"], ["safe-area-max-inset-right", "0px"], ["safe-area-max-inset-bottom", "0px"], ["safe-area-max-inset-left", "0px"],
     ["preferred-text-scale", "1"]
 ]);
-const URL_FUNCTIONS: ReadonlySet<string> = new Set<string>(["url", "src", "image", "image-set"]);
+const URL_FUNCTIONS: ReadonlySet<string> = new Set<string>(["url", "src", "image", "image-set", "-webkit-image-set"]);
 const OPENERS: ReadonlySet<number> = new Set<number>([tokenTypes.Function, tokenTypes.LeftParenthesis, tokenTypes.LeftSquareBracket, tokenTypes.LeftCurlyBracket]);
 const CLOSERS: ReadonlySet<number> = new Set<number>([tokenTypes.RightParenthesis, tokenTypes.RightSquareBracket, tokenTypes.RightCurlyBracket]);
 const COMPARISONS: ReadonlySet<string> = new Set<string>(["<", ">", "="]);

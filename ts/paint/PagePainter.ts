@@ -1367,7 +1367,7 @@ export class PagePainter {
 
     private outlineShape(fragment: BoxFragment, transform: Transform): readonly [Rectangle, Corners, number] | undefined {
         const box: ElementBox = fragment.box;
-        if (box.placement === "running" || box.placement === "footnote" || box.placement === "page-float"
+        if (box.placement === "running" || box.placement === "footnote" || box.placement === "page-float" || fragment.unrendered === true
             || (fragment.resumed === true && fragment.inlineSize === 0 && fragment.blockSize === 0)) {
             return undefined;
         }
@@ -2274,7 +2274,7 @@ export class PagePainter {
         this.supported(fragment);
         const area: readonly [number, number, number, number] = this.sizes.mapped(transform, fragment.inline, fragment.block, fragment.inlineSize, fragment.blockSize);
         const rectangle: Rectangle = { x: area[0], y: area[1], width: area[2], height: area[3] };
-        const hidden: boolean = HIDDEN.has(this.keyword(style.values["visibility"]));
+        const hidden: boolean = fragment.unrendered === true || HIDDEN.has(this.keyword(style.values["visibility"]));
         this.anchor(fragment, rectangle, hidden);
         const outline: string = this.keyword(style.values["outline-style"]);
         if (outline !== "none" && outline !== "") {
@@ -2342,7 +2342,18 @@ export class PagePainter {
             if (contour !== undefined) {
                 place.outline = this.paintingShape(contour, shape, borders, padding);
             }
-            this.backgrounds.paint(shape, borders, padding, style, pdf, undefined, corners, place);
+            // CSS Tables 3 §5.3.2: the background of a row, a column or a group of them is drawn by its cells, sized and placed by its own box.
+            if (fragment.cells === undefined) {
+                this.backgrounds.paint(shape, borders, padding, style, pdf, undefined, corners, place);
+            } else if (fragment.cells.length > 0) {
+                pdf.content.save();
+                for (const [inline, block, inlineSize, blockSize] of fragment.cells) {
+                    pdf.content.rectangle(...this.sizes.mapped(transform, fragment.inline + inline, fragment.block + block, inlineSize, blockSize));
+                }
+                pdf.content.clip(false);
+                this.backgrounds.paint(shape, borders, padding, style, pdf, undefined, corners, place);
+                pdf.content.restore();
+            }
         }
         if (shadows.length > 0) {
             if (contour === undefined) {
@@ -2483,7 +2494,7 @@ export class PagePainter {
                 if (this.drawing !== undefined && !HIDDEN.has(this.keyword(box.box.style.values["visibility"]))) {
                     this.drawing.shapes(box, inner, form);
                 }
-                for (const child of box.children ?? []) {
+                for (const child of box.textClip === undefined ? box.children ?? [] : [box.textClip]) {
                     if (child.kind === "box") {
                         if (this.isInFlow(child.box) && !this.veiled(child)) {
                             this.transformedShapes(child, inner, form, (target: PdfPage) => walk(child, inner, own, decorating, target));

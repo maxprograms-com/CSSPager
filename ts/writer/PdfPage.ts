@@ -108,6 +108,11 @@ export class PdfPage {
         return this.state("<< /Type /ExtGState /AIS true /ca " + this.syntax.number(shape) + " /CA " + this.syntax.number(shape) + " >>");
     }
 
+    useCover(): string {
+        // §11.4.4: the shape of a group is the union of those of its elements, so an invisible one gives it its whole area.
+        return this.state("<< /Type /ExtGState /AIS false /ca 0 /CA 0 >>");
+    }
+
     useMask(group: number, luminosity: boolean, inverted: boolean = false): string {
         // §11.6.5.2: a soft mask from the luminosity or the alpha of a transparency group, whose backdrop is black; an inverted
         // mask has the transfer function 1 - x (Table 142, TR).

@@ -19,14 +19,15 @@
  *******************************************************************************/
 
 import type { CssValue } from "../css/values/CssValue.js";
-import type { BoxNode, ElementBox } from "../pdf/BoxTree.js";
+import { BoxBuilder } from "../pdf/BoxBuilder.js";
+import type { BoxNode, ElementBox, Placement } from "../pdf/BoxTree.js";
 import type { ComputedStyle } from "../pdf/ComputedStyle.js";
 import type { DisplayType } from "../pdf/DisplayTypes.js";
 import type { BlockLayout } from "./BlockLayout.js";
 import type { UsedSizes } from "./BoxSizes.js";
 import { BoxSizes } from "./BoxSizes.js";
 import { ContentAlignment } from "./ContentAlignment.js";
-import type { BoxFragment, BreakToken, CollapsedBorders, EdgeSource, LineFragment, Sides } from "./Fragment.js";
+import type { BoxFragment, BreakToken, CollapsedBorders, EdgeSource, LineFragment, ObjectArea, Sides } from "./Fragment.js";
 
 interface Slot {
     cell: ElementBox;
@@ -62,6 +63,8 @@ const UNFRAGMENTED: readonly [number, number, boolean] = [Number.POSITIVE_INFINI
 const TOLERANCE: number = 0.001;
 const PROPORTIONAL: ReadonlyArray<boolean> = [true, false, true, false, false];
 const MISSING_CELL: DisplayType = { internal: "table-cell", outer: "block", inner: "flow-root", listItem: false };
+const HIDDEN: ReadonlySet<string> = new Set<string>(["hidden", "collapse", "force-hidden"]);
+const OUT_OF_FLOW: ReadonlySet<Placement> = new Set<Placement>(["absolute", "fixed", "running", "footnote", "page-float"]);
 
 export class TableLayout {
 
@@ -356,7 +359,7 @@ export class TableLayout {
         const firstBaseline: number | undefined = resumed || head?.firstBaseline === undefined ? undefined : startEdge + head.block + head.firstBaseline;
         const lastBaseline: number | undefined = token !== undefined || tail?.baseline === undefined ? undefined : startEdge + tail.block + tail.baseline;
         // §5.3: a column box that breaks extends to the end of the fragmentainer, as the table box does.
-        this.columns(grid, offsets, widths, spacing, token === undefined ? block - 2 * spacing[1] : extent - spacing[1], children);
+        this.columns(grid, rows, offsets, widths, spacing, token === undefined ? block - 2 * spacing[1] : extent - spacing[1], children);
         this.grouped(grid, rows, children);
         const fragment: BoxFragment = { kind: "box", box, inline: 0, block: 0, inlineSize: outer, blockSize: startEdge + extent + endEdge, children };
         if (border.some((width: number) => width !== 0)) {
@@ -534,6 +537,11 @@ export class TableLayout {
         }
     }
 
+    private isEmpty(cell: ElementBox): boolean {
+        // CSS Tables 3 §5.2: an empty cell holds neither floating content nor in-flow content other than collapsed white space.
+        return cell.children.every((node: BoxNode) => node.kind === "box" ? OUT_OF_FLOW.has(node.placement) : node.kind === "text" && BoxBuilder.collapsesAway(node));
+    }
+
     private collapsed(row: ElementBox): boolean {
         return this.keyword(row.style, "visibility") === "collapse";
     }
@@ -572,6 +580,8 @@ export class TableLayout {
             }
             if (collapse) {
                 fragment.collapsed = this.collapsedBorders(grid, slot);
+            } else if (this.keyword(cell.style, "empty-cells") === "hide" && this.isEmpty(cell)) {
+                fragment.unrendered = true;
             }
             fragment.inline = offsets[slot.column];
             const asked: UsedSizes = this.sizes.of(cell.style);
@@ -783,9 +793,19 @@ export class TableLayout {
         return fragment.blockSize - this.side(start, fragment.border) - this.side(start, fragment.padding) - this.side(end, fragment.padding) - this.side(end, fragment.border);
     }
 
-    private columns(grid: Grid, offsets: Float64Array, widths: Float64Array, spacing: readonly [number, number], blockSize: number,
+    private columns(grid: Grid, rows: ReadonlyArray<BoxFragment>, offsets: Float64Array, widths: Float64Array, spacing: readonly [number, number], blockSize: number,
         children: Array<BoxFragment | LineFragment>): void {
         // CSS 2 §17.5.1: the backgrounds of the column groups and of the columns are layers under the rows, so they come first.
+        // CSS Tables 3 §5.3.2: the cells draw them, so each shows only where the cells that originate in it are.
+        const originating: (from: number, to: number) => Array<ObjectArea> = (from: number, to: number): Array<ObjectArea> => {
+            const areas: Array<ObjectArea> = [];
+            for (const row of rows) {
+                for (let column: number = from; column <= to; column++) {
+                    areas.push(...this.cellAreas(row, -offsets[from], row.block - spacing[1], offsets[column]));
+                }
+            }
+            return areas;
+        };
         let group: ElementBox | undefined;
         for (let column: number = 0; column < grid.count; column++) {
             const current: ElementBox | undefined = grid.columnGroups?.get(column);
@@ -796,7 +816,7 @@ export class TableLayout {
                 }
                 children.push({
                     kind: "box", box: current, inline: spacing[0] + offsets[column], block: spacing[1], inlineSize: offsets[last] + widths[last] - offsets[column],
-                    blockSize: Math.max(0, blockSize)
+                    blockSize: Math.max(0, blockSize), cells: originating(column, last)
                 });
             }
             group = current;
@@ -804,15 +824,32 @@ export class TableLayout {
         for (let column: number = 0; column < grid.count; column++) {
             const box: ElementBox | undefined = grid.columns?.get(column);
             if (box !== undefined) {
-                children.push({ kind: "box", box, inline: spacing[0] + offsets[column], block: spacing[1], inlineSize: widths[column], blockSize: Math.max(0, blockSize) });
+                children.push({
+                    kind: "box", box, inline: spacing[0] + offsets[column], block: spacing[1], inlineSize: widths[column], blockSize: Math.max(0, blockSize),
+                    cells: originating(column, column)
+                });
             }
         }
+    }
+
+    private cellAreas(row: BoxFragment, inline: number, block: number, at?: number): Array<ObjectArea> {
+        // CSS Tables 3 §5.3.2: missing cells "do not render any of their backgrounds", and hidden empty cells are not rendered at all,
+        // "as if visibility: hidden was specified on them".
+        const areas: Array<ObjectArea> = [];
+        for (const cell of row.children ?? []) {
+            if (cell.kind === "box" && cell.box.display !== MISSING_CELL && cell.unrendered !== true
+                && !HIDDEN.has(this.keyword(cell.box.style, "visibility")) && (at === undefined || cell.inline === at)) {
+                areas.push([inline + cell.inline, block + cell.block, cell.inlineSize, cell.blockSize]);
+            }
+        }
+        return areas;
     }
 
     private grouped(grid: Grid, rows: ReadonlyArray<BoxFragment>, children: Array<BoxFragment | LineFragment>): void {
         let fragment: BoxFragment | undefined;
         for (const row of rows) {
             const group: ElementBox | undefined = grid.groups?.get(row.box);
+            row.cells = this.cellAreas(row, 0, 0);
             if (group === undefined) {
                 fragment = undefined;
                 children.push(row);
@@ -825,6 +862,8 @@ export class TableLayout {
             fragment.blockSize = row.block + row.blockSize - fragment.block;
             row.block -= fragment.block;
             row.inline = 0;
+            fragment.cells = fragment.cells ?? [];
+            fragment.cells.push(...this.cellAreas(row, 0, row.block));
             if (fragment.children === undefined) {
                 fragment.children = [row];
             } else {

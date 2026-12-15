@@ -22,6 +22,7 @@ import type { CssValue } from "../css/values/CssValue.js";
 import { BoxBuilder } from "./BoxBuilder.js";
 import type { BoxNode, ElementBox, InlineItem, InlineSequence, TextSequence } from "./BoxTree.js";
 import type { ComputedStyle } from "./ComputedStyle.js";
+import type { DisplayType } from "./DisplayTypes.js";
 import { DisplayTypes } from "./DisplayTypes.js";
 import { GeneratedContent } from "./GeneratedContent.js";
 import type { WhiteSpaceProcessor } from "./WhiteSpaceProcessor.js";
@@ -50,12 +51,21 @@ interface Split {
     wrapped?: Wrapped;
 }
 
+const LINE_DISPLAY: DisplayType = { outer: "inline", inner: "flow", listItem: false };
+const BACKGROUND_PROPERTIES: ReadonlyArray<string> = [
+    "color", "background-color", "background-image", "background-position-x", "background-position-y", "background-size", "background-repeat-x",
+    "background-repeat-y", "background-attachment", "background-origin", "background-clip", "background-blend-mode"
+];
+
 export class FirstLetterBoxes {
 
     private readonly builder: BoxBuilder;
     private readonly whiteSpace: WhiteSpaceProcessor;
     private readonly displays: DisplayTypes = new DisplayTypes();
     private readonly splits: Map<InlineSequence, Split> = new Map<InlineSequence, Split>();
+    private readonly copied: Map<InlineSequence, Set<InlineSequence>> = new Map<InlineSequence, Set<InlineSequence>>();
+    private readonly lined: Map<InlineSequence, Split> = new Map<InlineSequence, Split>();
+    private readonly lettered: WeakSet<ElementBox> = new WeakSet<ElementBox>();
     private sequences: Array<InlineSequence> = [];
 
     constructor(builder: BoxBuilder, whiteSpace: WhiteSpaceProcessor) {
@@ -83,10 +93,7 @@ export class FirstLetterBoxes {
     again(sequence: InlineSequence): Array<InlineSequence> {
         const split: Split | undefined = this.splits.get(sequence);
         this.sequences = [];
-        if (split === undefined) {
-            return this.sequences;
-        }
-        if (split.origins !== undefined) {
+        if (split?.origins !== undefined) {
             const wrapped: Wrapped | undefined = this.wrap(split.owner, sequence, split.origins);
             if (wrapped === undefined) {
                 delete split.wrapped;
@@ -94,8 +101,14 @@ export class FirstLetterBoxes {
                 split.wrapped = wrapped;
             }
         }
-        if (split.lines !== undefined) {
+        if (split?.lines !== undefined) {
             sequence.firstLine = this.firstLine(split.owner, sequence, split.lines);
+        }
+        // A first line that holds a copy of this text makes it again, once the first letter is back in the text.
+        for (const outer of this.copied.get(sequence) ?? []) {
+            const held: Split = this.lined.get(outer) as Split;
+            outer.firstLine = this.firstLine(held.owner, outer, held.lines as ReadonlyArray<ElementBox>);
+            this.sequences.push(outer);
         }
         return this.sequences;
     }
@@ -124,6 +137,7 @@ export class FirstLetterBoxes {
                 }
             }
             if (lines !== undefined) {
+                this.lined.set(sequence, { owner: box, lines });
                 sequence.firstLine = this.firstLine(box, sequence, lines);
                 if (split !== undefined) {
                     split.lines = lines;
@@ -156,27 +170,100 @@ export class FirstLetterBoxes {
         if (owner.style.zoom !== undefined) {
             root.zoom = owner.style.zoom;
         }
-        const parents: Array<ComputedStyle> = [root];
+        const made: Map<ComputedStyle, ComputedStyle> = new Map<ComputedStyle, ComputedStyle>();
+        made.set(owner.style, root);
+        made.set(this.builder.inheritanceSource(owner.style), root);
         const open: Array<ElementBox> = [];
         const items: Array<InlineItem> = [];
+        const copies: Map<BoxNode, BoxNode> = new Map<BoxNode, BoxNode>();
         for (const item of sequence.items) {
-            const parent: ComputedStyle = parents[parents.length - 1];
-            if (item.kind === "open") {
-                const box: ElementBox = item.node as ElementBox;
-                const lined: ElementBox = { ...box, style: this.builder.firstLineBoxStyle(box, parent) };
-                open.push(lined);
-                parents.push(lined.style);
-                items.push({ kind: "open", node: lined });
-            } else if (item.kind === "close") {
-                parents.pop();
+            if (item.kind === "close") {
                 items.push({ kind: "close", node: open.pop() as ElementBox });
-            } else if (item.kind === "text" && item.node.kind === "text") {
-                items.push({ kind: "text", node: { ...item.node, style: { values: parent.inherited, inherited: parent.inherited, custom: parent.custom } } });
-            } else {
+                continue;
+            }
+            if (item.kind === "out-of-flow") {
                 items.push(item);
+                continue;
+            }
+            const node: BoxNode = copies.get(item.node) ?? this.copy(item.node, made, copies, sequence);
+            items.push({ kind: item.kind, node });
+            if (node.kind !== "box") {
+                continue;
+            }
+            if (item.kind === "open") {
+                open.push(node);
+            } else if (item.kind === "object") {
+                this.visit(node);
             }
         }
-        return { style: root, items };
+        const lined: InlineSequence = { style: root, items };
+        const backgrounds: Array<ElementBox> = styles.filter((style: ComputedStyle) => this.hasBackground(style)).map((style: ComputedStyle) => this.backgroundBox(owner, style));
+        if (backgrounds.length > 0) {
+            lined.backgrounds = backgrounds;
+        }
+        return lined;
+    }
+
+    private copy(node: BoxNode, made: Map<ComputedStyle, ComputedStyle>, copies: Map<BoxNode, BoxNode>, outer: InlineSequence): BoxNode {
+        const style: ComputedStyle = this.builder.styleUnder(node.style, made);
+        if (node.kind !== "box") {
+            const part: BoxNode = { ...node, style };
+            copies.set(node, part);
+            return part;
+        }
+        const children: Array<BoxNode> = node.children.map((child: BoxNode): BoxNode => {
+            if (child.kind === "box" && child.placement !== "in-flow" && child.placement !== "float") {
+                return child;
+            }
+            return this.copy(child, made, copies, outer);
+        });
+        const box: ElementBox = { ...node, style, children };
+        copies.set(node, box);
+        // A copy of text that already has its first letter wrapped keeps those boxes, and is not wrapped again.
+        this.builder.copyFirstOrigins(node, box, !this.lettered.has(node));
+        if (node.inline !== undefined) {
+            box.inline = node.inline.map((sequence: InlineSequence): InlineSequence => {
+                const items: Array<InlineItem> = sequence.items.map((item: InlineItem): InlineItem => {
+                    const copy: BoxNode | undefined = copies.get(item.node) ?? (item.kind === "text" ? this.copy(item.node, made, copies, outer) : undefined);
+                    return { kind: item.kind, node: copy ?? item.node };
+                });
+                const own: InlineSequence = { style: this.builder.styleUnder(sequence.style, made), items };
+                this.sequences.push(own);
+                if (this.whiteSpace.holds(sequence)) {
+                    this.copied.set(sequence, (this.copied.get(sequence) ?? new Set<InlineSequence>()).add(outer));
+                }
+                return own;
+            });
+        }
+        return box;
+    }
+
+    private hasBackground(style: ComputedStyle): boolean {
+        const color: CssValue | undefined = style.values["background-color"];
+        const painted: boolean = color !== undefined && !(color.kind === "color" && color.alpha === 0) && !(color.kind === "ident" && color.lower === "transparent");
+        const image: CssValue | undefined = style.values["background-image"];
+        const images: ReadonlyArray<CssValue> = image === undefined ? [] : (image.kind === "list" && image.separator === "comma" ? image.items : [image]);
+        return painted || images.some((item: CssValue) => !(item.kind === "ident" && item.lower === "none"));
+    }
+
+    private backgroundBox(owner: ElementBox, style: ComputedStyle): ElementBox {
+        // CSS Pseudo-Elements 4 §2.1.2: the box of ::first-line "behaves similar to that of an inline-level box", and "all background
+        // properties" apply to it; "currentcolor" in them is its own color.
+        const values: Record<string, CssValue> = Object.create(owner.style.inherited) as Record<string, CssValue>;
+        for (const property of BACKGROUND_PROPERTIES) {
+            const value: CssValue | undefined = style.values[property];
+            if (value !== undefined) {
+                values[property] = value;
+            }
+        }
+        const own: ComputedStyle = { values, inherited: owner.style.inherited, custom: owner.style.custom };
+        if (owner.style.zoom !== undefined) {
+            own.zoom = owner.style.zoom;
+        }
+        return {
+            kind: "box", style: own, display: LINE_DISPLAY, placement: "in-flow", replaced: false, hasStartEdge: true, hasEndEdge: true, usedPage: owner.usedPage,
+            startPage: owner.startPage, endPage: owner.endPage, children: []
+        };
     }
 
     private lineStyles(owner: ElementBox, origins: ReadonlyArray<ElementBox>): Array<ComputedStyle> {
@@ -204,6 +291,7 @@ export class FirstLetterBoxes {
         if (found === undefined) {
             return undefined;
         }
+        this.lettered.add(owner);
         const text: TextSequence = sequence.items[found.index].node as TextSequence;
         // CSS Pseudo-Elements 4 §2.2.3: the pseudo-elements of several originating elements "are nested in the same order as
         // their originating elements", and "Inheritance behaves accordingly".

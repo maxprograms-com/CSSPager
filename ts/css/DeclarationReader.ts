@@ -389,6 +389,10 @@ export class DeclarationReader {
         walk(value, {
             visit: "Function",
             enter: (node: FunctionNode) => {
+                // CSS Images 4 Appendix A: the alias "is turned into image-set() during parsing", so no later stage meets it.
+                if (this.asciiCase.foldLower(node.name) === "-webkit-image-set") {
+                    node.name = "image-set";
+                }
                 if (STRING_URL_FUNCTIONS.has(this.asciiCase.foldLower(node.name))) {
                     for (const child of node.children) {
                         if (child.type === "String") {

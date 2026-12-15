@@ -205,6 +205,8 @@ export class StyleComputer {
     private anchorOwners: number = 0;
     private inheritedNames?: ReadonlyArray<string>;
     private initialLengths?: ReadonlyArray<string>;
+    private inputs?: WeakMap<ComputedStyle, StyleInput>;
+    private layers?: WeakMap<Readonly<Record<string, CssValue>>, ComputedStyle>;
 
     constructor(table: PropertyTable, metrics: FontMetrics, substitution: ValueSubstitution, registered: ReadonlyMap<string, PropertyRule>,
         profiles: ProfileColors, language?: LanguageValue, languageProperties?: ReadonlySet<string>) {
@@ -271,7 +273,7 @@ export class StyleComputer {
             this.standard(property, resolution);
         }
         if (resolution.values === undefined) {
-            return zoom === 1 ? { values: parentLayer, inherited: parentLayer, custom } : { values: parentLayer, inherited: parentLayer, custom, zoom };
+            return this.kept(zoom === 1 ? { values: parentLayer, inherited: parentLayer, custom } : { values: parentLayer, inherited: parentLayer, custom, zoom }, input);
         }
         let inheritedOwn: Record<string, CssValue> | undefined;
         let own: Record<string, CssValue> | undefined;
@@ -290,6 +292,62 @@ export class StyleComputer {
         const style: ComputedStyle = resolution.owner === undefined ? { values, inherited, custom } : { values, inherited, custom, anchorOwner: resolution.owner };
         if (zoom !== 1) {
             style.zoom = zoom;
+        }
+        return this.kept(style, input);
+    }
+
+    remember(): void {
+        this.inputs = this.inputs ?? new WeakMap<ComputedStyle, StyleInput>();
+        this.layers = this.layers ?? new WeakMap<Readonly<Record<string, CssValue>>, ComputedStyle>();
+    }
+
+    source(style: ComputedStyle): ComputedStyle {
+        return this.inputs?.has(style) === true ? style : this.layers?.get(style.inherited) ?? style;
+    }
+
+    under(style: ComputedStyle, made: Map<ComputedStyle, ComputedStyle>): ComputedStyle {
+        // CSS Pseudo-Elements 4 §2.1.3 changes where inheritance comes from, so a style is computed again along the chain it
+        // was inherited through, which is not the chain of the boxes.
+        let found: ComputedStyle | undefined = made.get(style);
+        if (found !== undefined) {
+            return found;
+        }
+        const input: StyleInput | undefined = this.inputs?.get(style);
+        if (style.whole !== undefined) {
+            const whole: ComputedStyle = this.under(style.whole, made);
+            const values: Record<string, CssValue> = Object.create(whole.inherited) as Record<string, CssValue>;
+            for (const property of Object.keys(style.values)) {
+                values[property] = whole.values[property];
+            }
+            found = this.derived(values, whole);
+        } else if (input?.parent !== undefined) {
+            found = this.compute({ ...input, parent: this.under(input.parent, made) });
+        } else {
+            const source: ComputedStyle = this.source(style);
+            if (source === style) {
+                found = style;
+            } else {
+                const base: ComputedStyle = this.under(source, made);
+                found = this.derived(style.values === style.inherited ? base.inherited
+                    : Object.assign(Object.create(base.inherited) as Record<string, CssValue>, style.values), base);
+            }
+        }
+        made.set(style, found);
+        return found;
+    }
+
+    private derived(values: Readonly<Record<string, CssValue>>, base: ComputedStyle): ComputedStyle {
+        const style: ComputedStyle = { values, inherited: base.inherited, custom: base.custom };
+        if (base.zoom !== undefined) {
+            style.zoom = base.zoom;
+        }
+        return style;
+    }
+
+    private kept(style: ComputedStyle, input: StyleInput): ComputedStyle {
+        this.inputs?.set(style, input);
+        if (this.layers !== undefined && !this.layers.has(style.inherited)) {
+            this.layers.set(style.inherited, style);
         }
         return style;
     }
@@ -1231,6 +1289,10 @@ export class StyleComputer {
         if (OVERFLOW_AXES.has(property)) {
             return this.computeOverflow(property, value, resolution);
         }
+        if (property === "background-position-inline" || property === "background-position-block") {
+            const computed: CssValue | undefined = this.computeGeneric(value, units, false);
+            return computed === undefined ? undefined : this.fromStart(computed);
+        }
         if (RULE_WIDTHS.has(property)) {
             return this.lineWidths(value, units);
         }
@@ -1250,6 +1312,18 @@ export class StyleComputer {
             return this.lineWidth(value, units);
         }
         return this.computeGeneric(value, units, this.takesColor(property));
+    }
+
+    private fromStart(value: CssValue): CssValue {
+        // CSS Backgrounds 4 §2.6: the computed value is "an offset [...] plus an origin keyword", and an omitted one is start, which the
+        // physical longhand that shares this value would otherwise read as left or top.
+        if (value.kind === "list" && value.separator === "comma") {
+            return { kind: "list", separator: "comma", items: value.items.map((item: CssValue) => this.fromStart(item)) };
+        }
+        if (value.kind === "ident" || (value.kind === "list" && value.items.some((item: CssValue) => item.kind === "ident"))) {
+            return value;
+        }
+        return { kind: "list", separator: "space", items: [{ kind: "ident", name: "start", lower: "start" }, value] };
     }
 
     private anchorComputed(root: CalcNode, resolution: Resolution): CalcNode | undefined {

@@ -39,6 +39,8 @@ import { PdfSyntax } from "../writer/PdfSyntax.js";
 
 export type ImageReader = (position: number, length: number) => Buffer;
 
+export type ImageRegion = readonly [number, number, number, number];
+
 type FormatTest = (read: ImageReader, href: string) => boolean;
 
 interface Registration {
@@ -145,6 +147,8 @@ const PLACEHOLDER_KEY: string = "placeholder";
 // CSS Images 3 §4.3: the default object size.
 const DEFAULT_WIDTH: number = 300;
 const DEFAULT_HEIGHT: number = 150;
+const WHOLE_REGION: ImageRegion = [0, 0, 1, 1];
+const SPATIAL_FRAGMENT: RegExp = /^xywh=(pixel:|percent:)?(\d+),(\d+),(\d+),(\d+)$/;
 
 export class ImageFormats {
 
@@ -368,6 +372,33 @@ export class ImageFormats {
         return size;
     }
 
+    region(href: string): ImageRegion | undefined {
+        // CSS Images 4 §2.5.2: the part of the image that the fragment of its address names, as fractions of its two sizes;
+        // undefined for a fragment that is not understood or not valid for the image.
+        const hash: number = href.indexOf("#");
+        if (hash < 0 || hash === href.length - 1) {
+            return WHOLE_REGION;
+        }
+        const found: RegExpExecArray | null = SPATIAL_FRAGMENT.exec(href.substring(hash + 1));
+        const percent: boolean = found?.[1] === "percent:";
+        const size: ImageSize | undefined = found === null || percent ? undefined : this.size(href);
+        const width: number | undefined = percent ? 100 : size?.width;
+        const height: number | undefined = percent ? 100 : size?.height;
+        if (found === null || width === undefined || height === undefined) {
+            return undefined;
+        }
+        const [x, y, across, down]: Array<number> = found.slice(2).map(Number);
+        if (x >= width || y >= height || across === 0 || down === 0) {
+            return undefined;
+        }
+        return [x / width, y / height, Math.min(across, width - x) / width, Math.min(down, height - y) / height];
+    }
+
+    portion(href: string): ImageRegion {
+        // CSS Images 4 §2.5.2: only image() makes an address with such a fragment invalid; url() keeps the whole image.
+        return this.region(href) ?? WHOLE_REGION;
+    }
+
     natural(href: string, values: Readonly<Record<string, CssValue>>, zoom: number, decorative: boolean, available?: number,
         density?: number): readonly [number | undefined, number | undefined, number | undefined] | undefined {
         // The natural width, height and aspect ratio of the image as it is shown, in CSS pixels.
@@ -375,22 +406,27 @@ export class ImageFormats {
         if (image === undefined) {
             return undefined;
         }
-        let width: number | undefined = image.width;
-        let height: number | undefined = image.height;
+        const [, , across, down]: ImageRegion = this.portion(href);
+        let width: number | undefined = image.width === undefined ? undefined : image.width * across;
+        let height: number | undefined = image.height === undefined ? undefined : image.height * down;
         if (image.raster && width !== undefined && height !== undefined) {
             // CSS Images 4 §4.1: image-resolution gives the density of a raster image, from-image the one that the image
             // itself tells, and 1dppx is the initial value; §2.4: the resolution of an image-set() option overrides them.
             const resolution: CssValue | undefined = values["image-resolution"];
             let dots: number = 1;
             let fromImage: boolean = false;
+            let snap: boolean = false;
             if (resolution !== undefined) {
                 for (const item of resolution.kind === "list" ? resolution.items : [resolution]) {
                     fromImage = fromImage || (item.kind === "ident" && item.lower === "from-image");
+                    snap = snap || (item.kind === "ident" && item.lower === "snap");
                     dots = item.kind === "dimension" ? this.units.toCanonical(item.value, item.unit.toLowerCase()) ?? 1 : dots;
                 }
             }
-            width /= density ?? (fromImage && image.density !== undefined ? image.density[0] : dots);
-            height /= density ?? (fromImage && image.density !== undefined ? image.density[1] : dots);
+            // §6.1: snap rounds the resolution, the specified one or the image's own, to a whole number of device pixels, which in a PDF are CSS pixels.
+            const used: (value: number) => number = (value: number): number => snap ? this.snapped(value) : value;
+            width /= density ?? used(fromImage && image.density !== undefined ? image.density[0] : dots);
+            height /= density ?? used(fromImage && image.density !== undefined ? image.density[1] : dots);
         }
         // CSS Viewport 1 (Editor's Draft) §4: zoom "multiplies the natural size of all replaced elements".
         if (zoom !== 1) {
@@ -406,7 +442,8 @@ export class ImageFormats {
             ? image.turned : quarter;
         // An image that gives no ratio has none, such as a formula, whose size is not a shape to keep; the others keep the ratio
         // of the sizes above, which the densities of its two axes can change.
-        let ratio: number | undefined = image.ratio !== undefined && width !== undefined && height !== undefined && height > 0 ? width / height : image.ratio;
+        let ratio: number | undefined = image.ratio !== undefined && width !== undefined && height !== undefined && height > 0 ? width / height
+            : (image.ratio === undefined ? undefined : image.ratio * across / down);
         if (turned) {
             const swapped: number | undefined = width;
             width = height;
@@ -418,6 +455,15 @@ export class ImageFormats {
             ratio = undefined;
         }
         return [width, height, ratio];
+    }
+
+    private snapped(dppx: number): number {
+        // CSS Images 4 §6.1: the nearest resolution that maps one image pixel to a whole number of device pixels; above 1dppx that is
+        // a whole number of image pixels to a device pixel (300dpi gives 3dppx), below it a whole number of device pixels to an image pixel.
+        if (!(dppx > 0) || !Number.isFinite(dppx)) {
+            return dppx;
+        }
+        return dppx >= 1 ? Math.round(dppx) : 1 / Math.round(1 / dppx);
     }
 
     unclipped(href: string): boolean {
@@ -456,6 +502,28 @@ export class ImageFormats {
     }
 
     alpha(href: string): ImageAlpha | undefined {
+        const whole: ImageAlpha | undefined = this.wholeAlpha(href);
+        const [left, top, across, down]: ImageRegion = this.portion(href);
+        if (whole === undefined || (across === 1 && down === 1)) {
+            return whole;
+        }
+        const x: number = Math.min(whole.width - 1, Math.floor(left * whole.width));
+        const y: number = Math.min(whole.height - 1, Math.floor(top * whole.height));
+        const width: number = Math.max(1, Math.min(whole.width - x, Math.round(across * whole.width)));
+        const height: number = Math.max(1, Math.min(whole.height - y, Math.round(down * whole.height)));
+        if (whole.alpha === undefined) {
+            return { width, height, bits: whole.bits };
+        }
+        const bytes: number = whole.bits / 8;
+        const alpha: Buffer = Buffer.alloc(width * height * bytes);
+        for (let row: number = 0; row < height; row++) {
+            const from: number = ((y + row) * whole.width + x) * bytes;
+            whole.alpha.copy(alpha, row * width * bytes, from, from + width * bytes);
+        }
+        return { width, height, bits: whole.bits, alpha };
+    }
+
+    private wholeAlpha(href: string): ImageAlpha | undefined {
         const format: ImageFormat | undefined = this.format(href);
         if (format === undefined) {
             return this.found.get(href) === null ? this.placeholderAlpha(href) : undefined;

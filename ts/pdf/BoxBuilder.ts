@@ -216,18 +216,28 @@ export class BoxBuilder {
         this.firstLetterRules = cascade.usesPseudoElement(BoxBuilder.FIRST_LETTER) || cascade.usesPseudoElement(BoxBuilder.FIRST_LETTER_PREFIX)
             || cascade.usesPseudoElement(BoxBuilder.FIRST_LETTER_SUFFIX);
         this.firstLineRules = cascade.usesPseudoElement(BoxBuilder.FIRST_LINE);
+        if (this.firstLineRules) {
+            computer.remember();
+        }
         this.beforeRules = cascade.usesPseudoElement("before");
         this.afterRules = cascade.usesPseudoElement("after");
     }
 
-    build(root: SourceElement): ElementBox | undefined {
+    build(root: SourceElement): ElementBox {
         // CSS Display 3 §2.8: the root element's principal box is always blockified; display: none on it leaves no box tree.
         const style: ComputedStyle = this.style(root);
         this.rootStyle = style;
         const built: Built = this.element(root, style);
         this.expandTocs();
         this.linkCalls();
-        return built.nodes.length === 1 && built.nodes[0].kind === "box" ? built.nodes[0] : undefined;
+        if (built.nodes.length === 1 && built.nodes[0].kind === "box") {
+            return built.nodes[0];
+        }
+        // CSS Backgrounds 4 §4: when the element whose background the canvas takes is display: none, "the canvas background is
+        // transparent"; the document is an empty page, so the root stands as an empty block with the initial values of the background.
+        const empty: ElementBox = this.anonymousBlock([], style, this.usedPage(style, ""));
+        this.rootStyle = empty.style;
+        return empty;
     }
 
     private style(element: SourceElement, parent?: ComputedStyle, root?: ComputedStyle, pseudoElement?: string, containers?: Context): ComputedStyle {
@@ -836,14 +846,23 @@ export class BoxBuilder {
         return this.computer.compute(StyleComputer.input(cascaded, this.viewport, candidates, parent, context.root, context.element, BoxBuilder.FIRST_LINE));
     }
 
-    firstLineBoxStyle(box: ElementBox, parent: ComputedStyle): ComputedStyle {
-        // CSS Pseudo-Elements 4 §2.1.3: "the fragment of a child that occurs on the first line inherits any standard inherited
-        // properties [...] from the ::first-line pseudo-element", so its style is computed again under that parent.
-        const context: Context | undefined = box.element === undefined ? undefined : this.contexts.get(box.element);
-        if (context === undefined) {
-            return this.anonymousStyle(parent);
+    inheritanceSource(style: ComputedStyle): ComputedStyle {
+        return this.computer.source(style);
+    }
+
+    styleUnder(style: ComputedStyle, made: Map<ComputedStyle, ComputedStyle>): ComputedStyle {
+        return this.computer.under(style, made);
+    }
+
+    copyFirstOrigins(box: ElementBox, copy: ElementBox, letters: boolean): void {
+        const line: Context | undefined = this.firstLines.get(box);
+        if (line !== undefined) {
+            this.firstLines.set(copy, line);
         }
-        return this.style(context.element, parent, context.root, box.pseudoElement, box.pseudoElement === undefined ? context.parent : context);
+        const letter: FirstLetterSource | undefined = this.firstLetters.get(box);
+        if (letters && letter !== undefined) {
+            this.firstLetters.set(copy, letter);
+        }
     }
 
     private registerFirstLetter(box: ElementBox, context: Context): void {
@@ -1479,7 +1498,7 @@ export class BoxBuilder {
             }
             // White space that collapses away between the sequence and a block makes no box, so the block still follows it.
             let next: number = end;
-            while (next < children.length && children[next].kind === "text" && this.collapsesAway(children[next] as TextSequence)) {
+            while (next < children.length && children[next].kind === "text" && BoxBuilder.collapsesAway(children[next] as TextSequence)) {
                 next++;
             }
             const follower: BoxNode | undefined = children[next];
@@ -1661,7 +1680,7 @@ export class BoxBuilder {
     }
 
     private separates(node: BoxNode): boolean {
-        return node.kind === "box" ? node.placement !== "in-flow" : node.kind === "text" && this.collapsesAway(node);
+        return node.kind === "box" ? node.placement !== "in-flow" : node.kind === "text" && BoxBuilder.collapsesAway(node);
     }
 
     private usedPage(style: ComputedStyle, inherited: string): string {
@@ -1743,10 +1762,10 @@ export class BoxBuilder {
         if (node.kind === "box") {
             return node.placement === "in-flow";
         }
-        return node.kind === "deferred" || !this.collapsesAway(node);
+        return node.kind === "deferred" || !BoxBuilder.collapsesAway(node);
     }
 
-    private collapsesAway(text: TextSequence): boolean {
+    static collapsesAway(text: TextSequence): boolean {
         // CSS Text 4 §4.1: with white-space-collapse collapse or discard, document white space collapses away at line edges;
         // preserve-breaks keeps segment breaks, §4 makes a carriage return a space; string() is empty only until its page is known.
         if (text.named !== undefined || !SelectorMatcher.WHITESPACE_ONLY.test(text.text)) {

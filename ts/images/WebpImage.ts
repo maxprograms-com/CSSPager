@@ -22,6 +22,7 @@ import type { ColorSpaceResource } from "../writer/PdfColorSpaces.js";
 import { PdfColorSpaces } from "../writer/PdfColorSpaces.js";
 import type { ImageResource } from "../writer/PdfPage.js";
 import type { ImageAlpha, ImageDrawing, ImageFormat, ImageFormats, ImageReader, ImageRequest, ImageSamples, ImageSize } from "./ImageFormats.js";
+import { TiffTags } from "./TiffTags.js";
 import type { LossyImage } from "./Vp8Decoder.js";
 import { Vp8Decoder } from "./Vp8Decoder.js";
 import type { LosslessImage } from "./Vp8lDecoder.js";
@@ -33,9 +34,15 @@ interface WebpFile {
     image?: Buffer;
     lossless: boolean;
     animated: boolean;
+    width: number;
+    height: number;
+    left: number;
+    top: number;
 }
 
 const ANIMATION_FLAG: number = 0x02;
+const EXIF_FLAG: number = 0x08;
+const FRAME_HEADER: number = 16;
 const RED_WEIGHT: number = 0.299;
 const BLUE_WEIGHT: number = 0.114;
 const GREEN_WEIGHT: number = 1 - RED_WEIGHT - BLUE_WEIGHT;
@@ -49,6 +56,7 @@ const GREEN_FROM_CR: number = CHROMA_SCALE * (1 - RED_WEIGHT) * RED_WEIGHT / GRE
 export class WebpImage implements ImageFormat {
 
     private readonly images: ImageFormats;
+    private readonly tags: TiffTags = new TiffTags();
 
     constructor(images: ImageFormats) {
         this.images = images;
@@ -67,13 +75,35 @@ export class WebpImage implements ImageFormat {
         }
         const type: string = chunk.toString("latin1", 0, 4);
         if (type === "VP8X") {
-            return this.images.rasterSize(false, 1 + chunk.readUIntLE(12, 3), 1 + chunk.readUIntLE(15, 3));
+            const exif: ReadonlyMap<number, number> | undefined = (chunk[8] & EXIF_FLAG) !== 0 ? this.exif(read) : undefined;
+            const size: ImageSize | undefined = this.images.rasterSize(exif !== undefined && this.tags.isTurned(exif), 1 + chunk.readUIntLE(12, 3), 1 + chunk.readUIntLE(15, 3));
+            const orientation: number | undefined = this.tags.orientation(exif);
+            if (size !== undefined && orientation !== undefined) {
+                size.orientation = orientation;
+            }
+            return size;
         }
         if (type === "VP8L") {
             const bits: number = chunk.readUInt32LE(9);
             return this.images.rasterSize(false, 1 + (bits & 0x3FFF), 1 + ((bits >>> 14) & 0x3FFF));
         }
         return type === "VP8 " ? this.images.rasterSize(false, chunk.readUInt16LE(14) & 0x3FFF, chunk.readUInt16LE(16) & 0x3FFF) : undefined;
+    }
+
+    private exif(read: ImageReader): ReadonlyMap<number, number> | undefined {
+        for (let position: number = 12; ;) {
+            const head: Buffer = read(position, 8);
+            if (head.length < 8) {
+                return undefined;
+            }
+            const length: number = head.readUInt32LE(4);
+            if (head.toString("latin1", 0, 4) === "EXIF") {
+                // Some writers put the header of a JPEG APP1 segment before the Exif profile.
+                const prefixed: boolean = read(position + 8, 6).toString("latin1") === "Exif\u0000\u0000";
+                return this.tags.read(read, position + (prefixed ? 14 : 8));
+            }
+            position += 8 + length + (length & 1);
+        }
     }
 
     key(drawing: ImageDrawing): string {
@@ -91,12 +121,8 @@ export class WebpImage implements ImageFormat {
 
     samples(href: string, data: Buffer): readonly [ImageSamples, ColorSpaceResource] | undefined {
         const file: WebpFile = this.read(data);
-        if (file.animated) {
-            this.images.unsupported(href, "the decoding of animated WebP images");
-            return this.images.placeholderSamples(href);
-        }
         try {
-            const image: ImageSamples = this.decode(file);
+            const image: ImageSamples = file.animated ? this.placed(this.decode(file), file) : this.decode(file);
             return [image, file.profile === undefined ? PdfColorSpaces.RGB : this.images.document.colors.icc(file.profile, 3)];
         } catch (error) {
             this.images.report(href, "cannot be decoded: " + (error instanceof Error ? error.message : String(error)));
@@ -110,26 +136,58 @@ export class WebpImage implements ImageFormat {
 
     private read(data: Buffer): WebpFile {
         // RFC 9649 §2.4 and §2.7: chunks of a four-character code, a little-endian size and the data, padded to an even size.
-        const file: WebpFile = { lossless: false, animated: false };
-        for (let position: number = 12; position + 8 <= data.length;) {
+        const file: WebpFile = { lossless: false, animated: false, width: 0, height: 0, left: 0, top: 0 };
+        this.chunks(data.subarray(12), file);
+        return file;
+    }
+
+    private chunks(data: Buffer, file: WebpFile): void {
+        for (let position: number = 0; position + 8 <= data.length;) {
             const type: string = data.toString("latin1", position, position + 4);
             const size: number = data.readUInt32LE(position + 4);
             const body: Buffer = data.subarray(position + 8, position + 8 + size);
             if (type === "VP8X") {
                 file.animated = (body[0] & ANIMATION_FLAG) !== 0;
+                file.width = 1 + body.readUIntLE(4, 3);
+                file.height = 1 + body.readUIntLE(7, 3);
             } else if (type === "ICCP") {
                 file.profile = body;
             } else if (type === "ALPH") {
                 file.alpha = body;
-            } else if (type === "ANIM" || type === "ANMF") {
-                file.animated = true;
+            } else if (type === "ANMF" && file.animated && file.image === undefined) {
+                // RFC 9649 §2.7.1.1: a printed page shows the first frame, whose data is chunks after the frame's place and size.
+                file.left = 2 * body.readUIntLE(0, 3);
+                file.top = 2 * body.readUIntLE(3, 3);
+                this.chunks(body.subarray(FRAME_HEADER), file);
             } else if ((type === "VP8 " || type === "VP8L") && file.image === undefined) {
                 file.image = body;
                 file.lossless = type === "VP8L";
             }
             position += 8 + size + (size & 1);
         }
-        return file;
+    }
+
+    private placed(frame: ImageSamples, file: WebpFile): ImageSamples {
+        if (file.left === 0 && file.top === 0 && frame.width === file.width && frame.height === file.height) {
+            return frame;
+        }
+        if (file.left + frame.width > file.width || file.top + frame.height > file.height) {
+            throw new Error("the first frame of the animation is not inside its canvas");
+        }
+        // §2.7.1.1: viewers "are not required to use" the background color, so the canvas around the frame is transparent.
+        const pixels: Buffer = Buffer.alloc(file.width * file.height * 3);
+        const alpha: Buffer = Buffer.alloc(file.width * file.height);
+        for (let row: number = 0; row < frame.height; row++) {
+            const from: number = row * frame.width;
+            const to: number = (file.top + row) * file.width + file.left;
+            frame.pixels.copy(pixels, to * 3, from * 3, (from + frame.width) * 3);
+            if (frame.alpha === undefined) {
+                alpha.fill(0xFF, to, to + frame.width);
+            } else {
+                frame.alpha.copy(alpha, to, from, from + frame.width);
+            }
+        }
+        return { width: file.width, height: file.height, channels: 3, bits: 8, pixels, alpha };
     }
 
     private decode(file: WebpFile): ImageSamples {

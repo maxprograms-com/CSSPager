@@ -147,7 +147,7 @@ export class TableBoxes {
                 values[property] = style.values[property];
             }
         }
-        return { values, inherited: style.inherited, custom: style.custom };
+        return { values, inherited: style.inherited, custom: style.custom, whole: style };
     }
 
     private roleOf(display: DisplayType): string | undefined {

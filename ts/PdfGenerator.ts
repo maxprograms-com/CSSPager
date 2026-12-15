@@ -524,10 +524,7 @@ export class PdfGenerator {
         const usable: (value: CssValue, style: ComputedStyle) => boolean = (value: CssValue, style: ComputedStyle): boolean =>
             (value.kind === "function" && value.name === "element") || shapes.natural(value, style) !== undefined;
         boxBuilder.usableImage = usable;
-        let boxes: ElementBox | undefined = boxBuilder.build(input.root);
-        if (boxes === undefined) {
-            throw new Error("The root element generates no box (display: none)");
-        }
+        let boxes: ElementBox = boxBuilder.build(input.root);
         // The first page depends on the root's style, so styles are computed with the page area media queries assume (CSS Paged
         // Media 3 §7.1), and again only if they used a viewport unit and the first page has another area.
         const usedViewport: boolean = input.computer.viewportUsed || images.viewportUsed();
@@ -541,7 +538,7 @@ export class PdfGenerator {
             boxBuilder = new BoxBuilder(input.cascade, input.computer, images, viewport, input.counterStyles, quoteSystems, input.marginBoxes || input.linkCounters,
                 input.targetCounters, references, input.tocRules, input.pageFootnotes);
             boxBuilder.usableImage = usable;
-            boxes = boxBuilder.build(input.root) ?? boxes;
+            boxes = boxBuilder.build(input.root);
         }
         elements.boxes = boxes;
         const judge: PagePainter = new PagePainter({ metrics: input.metrics, viewport, colors, images, palettes: [], elements } as unknown as PageSetup, document);

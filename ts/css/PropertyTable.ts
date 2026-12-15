@@ -18,8 +18,8 @@
  * or in the LICENSE file provided in the root of this repository.
  *******************************************************************************/
 
-import type { CssNode, DSNode, Lexer, LexerMatchResult, SyntaxConfig } from "css-tree";
-import { lexer as defaultLexer, definitionSyntax, fork, tokenTypes } from "css-tree";
+import type { CssNode, DSNode, FunctionNode, Lexer, LexerMatchResult, SyntaxConfig } from "css-tree";
+import { lexer as defaultLexer, definitionSyntax, fork, tokenTypes, walk } from "css-tree";
 import type { CssDescriptorDefinition, CssPropertyDefinition } from "./generated/CssDefinitions.js";
 import type { MatchNode } from "./ShorthandExpander.js";
 import { CSS_AT_RULES, CSS_DESCRIPTOR_ALIASES, CSS_DESCRIPTORS, CSS_PROPERTIES, CSS_PROPERTY_ALIASES, CSS_TYPES } from "./generated/CssDefinitions.js";
@@ -71,6 +71,8 @@ const SIZING_TYPES: Readonly<Record<string, string>> = {
 const MAXIMUM_SIZES: ReadonlySet<string> = new Set<string>(["max-width", "max-height", "max-inline-size", "max-block-size"]);
 
 const OPENTYPE_TAG: RegExp = /^[ -~]{4}$/;
+const RADIAL_GRADIENTS: ReadonlySet<string> = new Set<string>(["radial-gradient", "repeating-radial-gradient"]);
+const RADIAL_EXTENTS: ReadonlySet<string> = new Set<string>(["closest-side", "closest-corner", "farthest-side", "farthest-corner"]);
 const ORIGIN_COLOR: RegExp =/\[\s*from <color>\s*\]\??/;
 const COLOR_PARAMETERS: string = "<colorspace-params>";
 const DEPRECATED_COLOR: string = "deprecated-color";
@@ -209,7 +211,7 @@ export class PropertyTable {
         // A grammar that refers to a production no specification defines cannot be matched; the value then does not match.
         try {
             const result: LexerMatchResult = this.lexer.matchProperty(name, value);
-            return result.matched === null || !this.validTags(name, value) ? undefined : result;
+            return result.matched === null || !this.validTags(name, value) || !this.validImages(value) ? undefined : result;
         } catch {
             return undefined;
         }
@@ -231,6 +233,56 @@ export class PropertyTable {
         } catch {
             return undefined;
         }
+    }
+
+    private validImages(value: CssNode | string): boolean {
+        // Restrictions CSS Images 4 gives in prose, which its grammars do not express: §2.4, image-set() "can not be nested
+        // inside of itself, either directly or indirectly", and §3.2.2, two sizes "remain invalid when specifying circle".
+        if (typeof value === "string" || value.type !== "Value") {
+            return true;
+        }
+        let valid: boolean = true;
+        let sets: number = 0;
+        walk(value, {
+            visit: "Function",
+            enter: (node: FunctionNode): void => {
+                const name: string = node.name.toLowerCase();
+                if (name === "image-set" || name === "-webkit-image-set") {
+                    valid = valid && sets === 0;
+                    sets++;
+                } else if (RADIAL_GRADIENTS.has(name)) {
+                    valid = valid && !this.circleWithTwoSizes(node);
+                }
+            },
+            leave: (node: FunctionNode): void => {
+                const name: string = node.name.toLowerCase();
+                if (name === "image-set" || name === "-webkit-image-set") {
+                    sets--;
+                }
+            }
+        });
+        return valid;
+    }
+
+    private circleWithTwoSizes(gradient: FunctionNode): boolean {
+        let circle: boolean = false;
+        let sizes: number = 0;
+        for (const node of gradient.children) {
+            if (node.type === "Operator" && node.value === ",") {
+                break;
+            }
+            if (node.type === "Identifier") {
+                const word: string = node.name.toLowerCase();
+                if (word === "at") {
+                    break;
+                }
+                circle = circle || word === "circle";
+                sizes += RADIAL_EXTENTS.has(word) ? 1 : 0;
+            } else if (node.type === "Dimension" || node.type === "Percentage" || node.type === "Number" || node.type === "Function") {
+                sizes++;
+            }
+        }
+        return circle && sizes > 1;
     }
 
     private validTags(name: string, value: CssNode | string): boolean {

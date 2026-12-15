@@ -22,7 +22,7 @@ import { CssUnits } from "../css/values/CssUnits.js";
 import type { ColorValue, CssValue, FunctionValue } from "../css/values/CssValue.js";
 import type { Matrix } from "../geometry/PathGeometry.js";
 import { PathGeometry } from "../geometry/PathGeometry.js";
-import type { ImageAlpha, ImageDrawing, ImageFormats, ImageSamples, ImageSize } from "../images/ImageFormats.js";
+import type { ImageAlpha, ImageDrawing, ImageFormats, ImageRegion, ImageSamples, ImageSize } from "../images/ImageFormats.js";
 import { BoxSizes } from "../layout/BoxSizes.js";
 import type { Transform } from "../layout/BoxSizes.js";
 import type { BoxFragment, ObjectArea } from "../layout/Fragment.js";
@@ -36,13 +36,6 @@ import type { ColorOutput } from "./ColorOutput.js";
 import { GradientPainter } from "./GradientPainter.js";
 
 export type Natural = readonly [number | undefined, number | undefined, number | undefined];
-
-type Region = readonly [number, number, number, number];
-
-interface ImagePart {
-    href: string;
-    region?: Region;
-}
 
 export interface ElementSources {
     natural(id: string, style: ComputedStyle): Natural | undefined;
@@ -72,11 +65,10 @@ export interface ImageMarks {
 const NO_MARKS: ImageMarks = { links: [], destinations: [] };
 const NO_NATURAL: Natural = [undefined, undefined, undefined];
 const SUPPORTED_TYPES: ReadonlySet<string> = new Set<string>([
-    "image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/tiff", "image/jp2", "image/svg+xml", "application/mathml+xml"
+    "image/png", "image/jpeg", "image/gif", "image/webp", "image/jp2", "image/svg+xml", "application/mathml+xml"
 ]);
 const LARGEST_GRID: number = 2048;
-const WHOLE: Region = [0, 0, 1, 1];
-const SPATIAL_FRAGMENT: RegExp = /^xywh=(pixel:|percent:)?(\d+),(\d+),(\d+),(\d+)$/;
+const DEFAULT_OBJECT: readonly [number, number] = [300, 150];
 const BLOCK_START: number = 0;
 const INLINE_END: number = 1;
 const BLOCK_END: number = 2;
@@ -107,7 +99,7 @@ export class ImagePainter {
         this.gradients = new GradientPainter(document, colors, new PathGeometry());
     }
 
-    natural(value: CssValue, style: ComputedStyle, decorative: boolean = true): Natural | undefined {
+    natural(value: CssValue, style: ComputedStyle, decorative: boolean = true, area: readonly [number, number] = DEFAULT_OBJECT): Natural | undefined {
         // CSS Images 3 §4.1: the natural width, height and aspect ratio of an <image>, any of which can be missing; undefined
         // for an image that cannot be shown, which still counts as a layer and draws nothing.
         const chosen: readonly [CssValue, number | undefined] | undefined = this.chosen(value, style);
@@ -119,21 +111,14 @@ export class ImagePainter {
             return this.images.natural(this.located(image.href), style.values, style.zoom ?? 1, decorative, undefined, density);
         }
         if (image.kind === "function" && image.name === "cross-fade") {
-            return this.crossFadeSize(image, style, decorative);
+            return this.crossFadeSize(image, style, decorative, area);
         }
         if (image.kind === "function" && image.name === "element") {
             return this.elements?.natural(this.referenced(image), style);
         }
         // CSS Images 4 §2.5: an image() that shows its source has the natural dimensions of that image, and a color has none.
-        const part: ImagePart | undefined = image.kind === "function" && image.name === "image" ? this.part(image) : undefined;
-        const whole: Natural | undefined = part === undefined ? undefined : this.images.natural(part.href, style.values, style.zoom ?? 1, decorative);
-        if (part?.region === undefined || whole === undefined) {
-            return whole ?? NO_NATURAL;
-        }
-        const turned: boolean = this.orientation(style.values["image-orientation"], part.href, decorative) > 4;
-        const width: number | undefined = whole[0] === undefined ? undefined : whole[0] * part.region[turned ? 3 : 2];
-        const height: number | undefined = whole[1] === undefined ? undefined : whole[1] * part.region[turned ? 2 : 3];
-        return [width, height, width !== undefined && height !== undefined ? width / height : undefined];
+        const href: string | undefined = image.kind === "function" && image.name === "image" ? this.part(image) : undefined;
+        return (href === undefined ? undefined : this.images.natural(href, style.values, style.zoom ?? 1, decorative)) ?? NO_NATURAL;
     }
 
     source(value: CssValue, style: ComputedStyle): string | undefined {
@@ -144,7 +129,7 @@ export class ImagePainter {
         if (image.kind === "url") {
             return this.located(image.href);
         }
-        return image.kind === "function" && image.name === "image" ? this.part(image)?.href : undefined;
+        return image.kind === "function" && image.name === "image" ? this.part(image) : undefined;
     }
 
     isRaster(value: CssValue, style: ComputedStyle): boolean {
@@ -156,26 +141,25 @@ export class ImagePainter {
         // The pixels are those the image is shown with, turned, cut to its fragment and flipped, so that a part of them can be cut.
         const chosen: CssValue | undefined = this.chosen(value, style)?.[0];
         const tagged: FunctionValue | undefined = chosen !== undefined && chosen.kind === "function" && chosen.name === "image" ? chosen : undefined;
-        const part: ImagePart | undefined = tagged !== undefined ? this.part(tagged)
-            : (chosen !== undefined && chosen.kind === "url" ? { href: this.located(chosen.href) } : undefined);
-        if (part === undefined) {
+        const href: string | undefined = tagged !== undefined ? this.part(tagged)
+            : (chosen !== undefined && chosen.kind === "url" ? this.located(chosen.href) : undefined);
+        if (href === undefined) {
             return undefined;
         }
-        const orientation: number = this.orientation(style.values["image-orientation"], part.href, true);
+        const orientation: number = this.orientation(style.values["image-orientation"], href, true);
         const vertical: boolean = (this.sizes.frame(style) & BoxSizes.VERTICAL) !== 0;
         const flip: string = tagged !== undefined && this.flipped(tagged, style) ? (vertical ? "y" : "x") : "";
-        const region: Region = part.region ?? WHOLE;
-        const key: string = part.href + "|" + orientation + "|" + region.join(",") + "|" + flip;
+        const key: string = href + "|" + orientation + "|" + flip;
         let raster: RasterImage | null | undefined = this.rasters.get(key);
         if (raster === undefined) {
-            const sampled: readonly [ImageSamples, ColorSpaceResource] | undefined = this.images.samples(part.href);
-            raster = sampled === undefined ? null : { key, image: this.shown(sampled[0], orientation, region, flip), space: sampled[1] };
+            const sampled: readonly [ImageSamples, ColorSpaceResource] | undefined = this.images.samples(href);
+            raster = sampled === undefined ? null : { key, image: this.shown(sampled[0], orientation, this.images.portion(href), flip), space: sampled[1] };
             this.rasters.set(key, raster);
         }
         return raster ?? undefined;
     }
 
-    private shown(image: ImageSamples, orientation: number, region: Region, flip: string): ImageSamples {
+    private shown(image: ImageSamples, orientation: number, region: ImageRegion, flip: string): ImageSamples {
         const left: number = Math.min(image.width - 1, Math.floor(region[0] * image.width));
         const top: number = Math.min(image.height - 1, Math.floor(region[1] * image.height));
         const across: number = Math.max(1, Math.min(image.width - left, Math.round(region[2] * image.width)));
@@ -218,31 +202,11 @@ export class ImagePainter {
         return tag !== undefined && tag.kind === "ident" && (tag.lower === "rtl") !== rtl && (tag.lower === "ltr" || tag.lower === "rtl");
     }
 
-    private part(value: FunctionValue): ImagePart | undefined {
-        // CSS Images 4 §2.5.2: a fragment names a portion used as an image of its own; one that is not understood, or not
-        // valid for the image, makes the URL an invalid image.
+    private part(value: FunctionValue): string | undefined {
+        // CSS Images 4 §2.5.2: a fragment that is not understood, or not valid for the image, makes the URL of image() an invalid image.
         const source: CssValue | undefined = this.imageSource(value);
         const href: string | undefined = source === undefined ? undefined : this.href(source);
-        const size: ImageSize | undefined = href === undefined ? undefined : this.images.size(href);
-        if (href === undefined || size === undefined) {
-            return undefined;
-        }
-        const hash: number = href.indexOf("#");
-        if (hash < 0 || hash === href.length - 1) {
-            return { href };
-        }
-        const found: RegExpExecArray | null = SPATIAL_FRAGMENT.exec(href.substring(hash + 1));
-        const percent: boolean = found?.[1] === "percent:";
-        const width: number | undefined = percent ? 100 : size.width;
-        const height: number | undefined = percent ? 100 : size.height;
-        if (found === null || width === undefined || height === undefined) {
-            return undefined;
-        }
-        const [x, y, across, down]: Array<number> = found.slice(2).map(Number);
-        if (x >= width || y >= height || across === 0 || down === 0) {
-            return undefined;
-        }
-        return { href, region: [x / width, y / height, Math.min(across, width - x) / width, Math.min(down, height - y) / height] };
+        return href === undefined || this.images.size(href) === undefined || this.images.region(href) === undefined ? undefined : href;
     }
 
     alpha(value: CssValue, style: ComputedStyle, width: number, height: number): ImageAlpha | undefined {
@@ -267,32 +231,14 @@ export class ImagePainter {
             return sampler === undefined ? undefined : this.grid(width, height, (x: number, y: number): number => sampler(x, y));
         }
         if (image.name === "image") {
-            const part: ImagePart | undefined = this.part(image);
-            if (part !== undefined) {
-                const alpha: ImageAlpha | undefined = this.images.alpha(part.href);
-                return alpha === undefined || part.region === undefined ? alpha : this.portion(alpha, part.region);
+            const href: string | undefined = this.part(image);
+            if (href !== undefined) {
+                return this.images.alpha(href);
             }
             const color: ColorValue | undefined = this.colors.colorValue(this.imageColor(image, style), style);
             return this.grid(1, 1, (): number => color?.alpha ?? 0);
         }
         return image.name === "cross-fade" ? this.crossFadeAlpha(image, style, width, height) : undefined;
-    }
-
-    private portion(image: ImageAlpha, region: Region): ImageAlpha {
-        const left: number = Math.min(image.width - 1, Math.floor(region[0] * image.width));
-        const top: number = Math.min(image.height - 1, Math.floor(region[1] * image.height));
-        const width: number = Math.max(1, Math.round(region[2] * image.width));
-        const height: number = Math.max(1, Math.round(region[3] * image.height));
-        if (image.alpha === undefined) {
-            return { width, height, bits: image.bits };
-        }
-        const bytes: number = image.bits === 16 ? 2 : 1;
-        const alpha: Buffer = Buffer.alloc(width * height * bytes);
-        for (let row: number = 0; row < height; row++) {
-            const from: number = ((top + row) * image.width + left) * bytes;
-            image.alpha.copy(alpha, row * width * bytes, from, from + width * bytes);
-        }
-        return { width, height, bits: image.bits, alpha };
     }
 
     private crossFadeAlpha(value: FunctionValue, style: ComputedStyle, width: number, height: number): ImageAlpha {
@@ -378,7 +324,7 @@ export class ImagePainter {
 
     tile(image: CssValue, layer: TileLayer, area: Rectangle, painting: Rectangle, base: Matrix, style: ComputedStyle, pdf: PdfPage, sizing?: Rectangle): void {
         // The image sized, positioned and repeated in the positioning area, and where it repeats, over the painting area.
-        const natural: Natural | undefined = this.natural(image, style);
+        const natural: Natural | undefined = this.natural(image, style, true, [area.width, area.height]);
         if (natural === undefined) {
             return;
         }
@@ -545,7 +491,7 @@ export class ImagePainter {
     }
 
     private axis(value: CssValue, start: number, length: number, size: number, repeat: string, reversed: boolean): readonly [number, number] {
-        // Backgrounds 4 §2.6: a percentage is of the area less the image, an offset is from the edge it names, else the axis start; §2.3:
+        // Backgrounds 4 §2.6: a percentage is of the area less the image; "An omitted origin keyword is assumed to be" left or top; §2.3:
         // space needs two whole images, first and last on the edges. The result is the start of a tile and the distance, zero if not repeated.
         if (repeat === "space") {
             const count: number = Math.floor(length / size);
@@ -554,7 +500,7 @@ export class ImagePainter {
             }
         }
         const items: ReadonlyArray<CssValue> = this.list(value, " ");
-        let edge: string = "start";
+        let edge: string = "";
         let offset: CssValue | undefined;
         for (const item of items) {
             if (item.kind === "ident") {
@@ -663,8 +609,8 @@ export class ImagePainter {
     }
 
     private imageFunction(value: FunctionValue, target: readonly [number, number, number, number], style: ComputedStyle, pdf: PdfPage, decorative: boolean): ImageMarks {
-        const part: ImagePart | undefined = this.part(value);
-        if (part === undefined) {
+        const href: string | undefined = this.part(value);
+        if (href === undefined) {
             pdf.content.save();
             if (this.colors.fill(this.imageColor(value, style), style, pdf)) {
                 pdf.content.rectangle(target[0], target[1], target[2], target[3]);
@@ -680,7 +626,7 @@ export class ImagePainter {
         if (this.flipped(value, style)) {
             pdf.content.transform(vertical ? 1 : -1, 0, 0, vertical ? -1 : 1, vertical ? 0 : 2 * target[0] + target[2], vertical ? 2 * target[1] + target[3] : 0);
         }
-        const marks: ImageMarks = this.draw(part.href, target, style.values, decorative, pdf, undefined, undefined, part.region);
+        const marks: ImageMarks = this.draw(href, target, style.values, decorative, pdf);
         pdf.content.restore();
         return marks;
     }
@@ -702,8 +648,8 @@ export class ImagePainter {
         return total > 1 ? [weights.map((part: readonly [CssValue, number]): readonly [CssValue, number] => [part[0], part[1] / total]), 0] : [weights, 1 - total];
     }
 
-    private crossFadeSize(value: FunctionValue, style: ComputedStyle, decorative: boolean): Natural {
-        // §2.6.1: the weighted average of the sizes of the images that have natural dimensions; colors take no part.
+    private crossFadeSize(value: FunctionValue, style: ComputedStyle, decorative: boolean, area: readonly [number, number]): Natural {
+        // §2.6.1: the weighted average of the concrete object sizes of the images that have natural dimensions; colors take no part.
         const [weights, leftover] = this.weights(value);
         if (leftover >= 1) {
             return NO_NATURAL;
@@ -712,14 +658,30 @@ export class ImagePainter {
         let height: number = 0;
         let total: number = 0;
         for (const [image, weight] of weights) {
-            const natural: Natural | undefined = this.colors.colorValue(image, style) === undefined ? this.natural(image, style, decorative) : undefined;
-            if (natural !== undefined && natural[0] !== undefined && natural[1] !== undefined) {
-                width += natural[0] * weight;
-                height += natural[1] * weight;
+            const natural: Natural | undefined = this.colors.colorValue(image, style) === undefined ? this.natural(image, style, decorative, area) : undefined;
+            const concrete: readonly [number, number] | undefined = natural === undefined ? undefined : this.concrete(natural, area);
+            if (concrete !== undefined) {
+                width += concrete[0] * weight;
+                height += concrete[1] * weight;
                 total += weight;
             }
         }
         return total > 0 ? [width / total, height / total, height > 0 ? width / height : undefined] : NO_NATURAL;
+    }
+
+    private concrete(natural: Natural, area: readonly [number, number]): readonly [number, number] | undefined {
+        // CSS Images 3 §4.3: the default sizing algorithm with no specified size; a ratio alone is contained in the default size.
+        const [width, height, ratio] = natural;
+        if (width !== undefined) {
+            return [width, height ?? (ratio === undefined ? area[1] : width / ratio)];
+        }
+        if (height !== undefined) {
+            return [ratio === undefined ? area[0] : height * ratio, height];
+        }
+        if (ratio === undefined) {
+            return undefined;
+        }
+        return area[0] / area[1] > ratio ? [area[1] * ratio, area[1]] : [area[0], area[0] / ratio];
     }
 
     private crossFade(value: FunctionValue, target: readonly [number, number, number, number], style: ComputedStyle, pdf: PdfPage, decorative: boolean): void {
@@ -734,6 +696,14 @@ export class ImagePainter {
         for (const [image, weight] of present) {
             sum += weight;
             const element: PdfPage = this.document.startForm(area[2], area[3], false);
+            if (knockout) {
+                // A knockout element replaces only where it has shape, and a transparent part has its share of the average too.
+                element.content.save();
+                element.content.graphicsState(element.useCover());
+                element.content.rectangle(area[0], area[1], area[2], area[3]);
+                element.content.fill(false);
+                element.content.restore();
+            }
             if (this.colors.colorValue(image, style) !== undefined) {
                 element.content.save();
                 if (this.colors.fill(image, style, element)) {
@@ -831,13 +801,13 @@ export class ImagePainter {
             pdf.content.clip(false);
         }
         const marks: ImageMarks = this.draw(value.href, [target[0], target[1], target[2], target[3]], fragment.box.style.values, false, pdf,
-            natural === undefined ? undefined : [natural[2], natural[3]], page, WHOLE, shapes);
+            natural === undefined ? undefined : [natural[2], natural[3]], page, shapes);
         pdf.content.restore();
         return marks;
     }
 
     draw(href: string, target: readonly [number, number, number, number], values: Readonly<Record<string, CssValue>>, decorative: boolean, pdf: PdfPage,
-        natural?: readonly [number, number], page?: Rectangle, region: Region = WHOLE, shapes: boolean = false): ImageMarks {
+        natural?: readonly [number, number], page?: Rectangle, shapes: boolean = false): ImageMarks {
         // The image fills the target, given as x, y, width and height on the page; the result is the links and destinations inside it. Exif 2.32
         // §4.6.4: each orientation puts the stored column s and row t of a point at X = xs s + xt t + x0 across and Y = ys s + yt t + y0 down the image.
         const [xs, xt, x0, ys, yt, y0]: readonly [number, number, number, number, number, number] = ORIENTATIONS[this.orientation(values["image-orientation"], href, decorative) - 1];
@@ -850,7 +820,7 @@ export class ImagePainter {
         const shownArea: readonly [number, number, number, number, number, number] = [across * xs, down * ys, -across * xt, -down * yt, x + width * (x0 + xt),
             y + height * (y0 + yt)];
         // The unit square of the whole image is placed so that the portion shown falls on the target, which the caller clips to.
-        const [left, top, wide, high]: Region = region;
+        const [left, top, wide, high]: ImageRegion = this.images.portion(href);
         const right: number = -left / wide;
         const up: number = -(1 - top - high) / high;
         const matrix: readonly [number, number, number, number, number, number] = [shownArea[0] / wide, shownArea[1] / wide, shownArea[2] / high, shownArea[3] / high,
@@ -879,7 +849,7 @@ export class ImagePainter {
         }
         return {
             links: (resource.links ?? []).map(([area, name, internal]: readonly [PageRectangle, string, boolean]): readonly [PageRectangle, string, boolean] =>
-                [this.placed(area, matrix), name, internal]).filter(([area]: readonly [PageRectangle, string, boolean]) => region === WHOLE
+                [this.placed(area, matrix), name, internal]).filter(([area]: readonly [PageRectangle, string, boolean]) => (wide === 1 && high === 1)
                     || (area.x < x + width && area.x + area.width > x && area.y < y + height && area.y + area.height > y)),
             destinations: (resource.destinations ?? []).map(([name, u, v]: readonly [string, number, number]): readonly [string, number, number] =>
                 [name, matrix[0] * u + matrix[2] * (1 - v) + matrix[4], matrix[1] * u + matrix[3] * (1 - v) + matrix[5]])

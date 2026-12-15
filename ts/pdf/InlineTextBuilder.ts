@@ -104,13 +104,16 @@ export class InlineTextBuilder {
     prepare(sequences: ReadonlyArray<InlineSequence>): void {
         // CSS Pseudo-Elements 4 §2.1: the first formatted line has the styles of ::first-line, so its text is prepared with
         // them too, and the lines choose between the two.
+        const prepared: Array<InlineSequence> = [];
         for (const sequence of sequences) {
             sequence.text = this.build(sequence);
+            prepared.push(sequence);
             if (sequence.firstLine !== undefined) {
                 sequence.firstLine.text = this.build(sequence.firstLine);
+                prepared.push(sequence.firstLine);
             }
         }
-        this.ruby.apply(sequences);
+        this.ruby.apply(prepared);
     }
 
     position(sequence: InlineSequence, end: number): number {

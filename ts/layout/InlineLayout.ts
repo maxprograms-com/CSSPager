@@ -306,6 +306,7 @@ export class InlineLayout {
         const balances: boolean = wrapStyle === "balance";
         const lengthens: boolean = wrapStyle === "pretty" || wrapStyle === "avoid-short-last-line";
         const lines: Array<LineFragment> = [];
+        const formatted: Array<LineFragment> = [];
         let main: Measured | undefined = lined === sequence ? measured : undefined;
         const mainText: () => Measured = (): Measured => {
             main = main ?? this.measure(sequence, sequence.text as InlineText, inlineSize, false, blockBasis);
@@ -430,6 +431,12 @@ export class InlineLayout {
                 if (part.offset !== 0) {
                     part.line.inline = part.offset;
                 }
+                if (first && lined.backgrounds !== undefined) {
+                    formatted.push(part.line);
+                    if (part.line.plain !== undefined) {
+                        formatted.push(part.line.plain.line);
+                    }
+                }
                 lines.push(part.line);
                 const source: LineSource | undefined = this.sources.get(part.line);
                 if (source !== undefined) {
@@ -457,7 +464,42 @@ export class InlineLayout {
             measured = next;
         }
         this.annotate(lines);
+        // The line kept for a page break may replace its line, so it takes the annotations as well.
+        for (const line of lines) {
+            if (line.plain !== undefined) {
+                this.annotate([line.plain.line]);
+            }
+        }
+        // After the annotations are in their lines, so that their text clips a background too.
+        for (const line of formatted) {
+            this.paintedLine(line, lined);
+        }
         return lines;
+    }
+
+    private paintedLine(line: LineFragment, lined: InlineSequence): void {
+        // CSS Pseudo-Elements 4 §2.1.1: the root inline box fragment of the line is inside ::first-line, so its background covers
+        // the content of the line, margins of its children included, as high as the content area of its font (CSS 2 §10.6.1).
+        const [left, length]: readonly [number, number] = line.content ?? [0, 0];
+        if (length <= 0) {
+            return;
+        }
+        const values: Values = lined.style.values;
+        const ascent: number = this.metrics.ascent(values);
+        const descent: number = this.metrics.descent(values);
+        const block: number = line.baseline - (this.overAtEnd(values) ? descent : ascent);
+        const content: ReadonlyArray<TextPiece | BoxFragment> = [...line.pieces];
+        const boxes: Array<BoxFragment> = (lined.backgrounds as Array<ElementBox>).map((box: ElementBox): BoxFragment => {
+            const fragment: BoxFragment = { kind: "box", box, inline: left, block, inlineSize: length, blockSize: ascent + descent };
+            const clip: CssValue | undefined = box.style.values["background-clip"];
+            const words: ReadonlyArray<CssValue> = clip === undefined ? [] : (clip.kind === "list" ? clip.items : [clip]);
+            if (words.some((word: CssValue) => (word.kind === "list" ? word.items : [word]).some((item: CssValue) => item.kind === "ident" && item.lower === "text"))) {
+                // Not a child: the line paints this content, and a child would be walked a second time.
+                fragment.textClip = { ...line, inline: -left, block: -block, pieces: [...content] };
+            }
+            return fragment;
+        });
+        line.pieces.unshift(...boxes);
     }
 
     private parts(measured: Measured, start: number, offset: number, wrap: number, segments: ReadonlyArray<readonly [number, number]>, values: Values, fresh: boolean,
@@ -676,6 +718,10 @@ export class InlineLayout {
             line.ruby = built[0].ruby;
         }
         this.annotate([line]);
+        if (built[0].content !== undefined && measured.sequence.backgrounds !== undefined) {
+            line.content = built[0].content;
+            this.paintedLine(line, measured.sequence);
+        }
     }
 
     private ellipsisBox(main: InlineSequence, text: string): BoxFragment | undefined {
@@ -1500,7 +1546,8 @@ export class InlineLayout {
         if (free > 0) {
             shift = align === "right" ? free : (align === "center" ? free / 2 : 0);
         }
-        this.place(tokens, (lineReversed ? 0 : offset) + shift);
+        const origin: number = (lineReversed ? 0 : offset) + shift;
+        const length: number = this.place(tokens, origin);
         const pieces: Array<TextPiece | BoxFragment> = [];
         for (const token of tokens) {
             if ("fragment" in token) {
@@ -1575,6 +1622,9 @@ export class InlineLayout {
         const fragment: LineFragment = { kind: "line", sequence, start, end, block: 0, blockSize: lineSize, baseline: flipped ? extent[1] : extent[0], pieces };
         if (measured.placed !== undefined && measured.placed.length > 0) {
             fragment.ruby = measured.placed;
+        }
+        if (first) {
+            fragment.content = [reversed ? inlineSize - origin - length : origin, length];
         }
         const letterBox: BoxFragment | undefined = state.letterBox;
         if (letterBox !== undefined && sequence.initial !== undefined) {
@@ -2135,7 +2185,7 @@ export class InlineLayout {
         // establishes the minimum height of the block's line boxes".
         const group: Group = { over: Number.NEGATIVE_INFINITY, under: Number.NEGATIVE_INFINITY, shift: "baseline", baseline: 0 };
         const root: LineBox = {
-            values, group, baseline: 0, dominant: this.dominant(values), normal: this.keyword("normal", values["line-height"]) === "normal",
+            values, group, baseline: 0, dominant: this.dominant(values), normal: this.normalHeight(values),
             inflate: NO_MARGIN, carried: NO_MARGIN, reversed: false, lead: BoxSizes.INLINE_START, trail: BoxSizes.INLINE_END, starts: false, ends: false, opened: -1
         };
         this.strut(root);
@@ -2190,7 +2240,7 @@ export class InlineLayout {
         const after: number = fit === undefined ? 0 : this.sizes.margin(sizes, underSide) ?? 0;
         const carries: boolean = before < 0 || after < 0;
         record = {
-            box, values, sizes, group, baseline, dominant: this.dominant(values), normal: this.keyword("normal", values["line-height"]) === "normal",
+            box, values, sizes, group, baseline, dominant: this.dominant(values), normal: this.normalHeight(values),
             inflate: fit === undefined ? parent.carried : [
                 parent.carried[0] + before + this.sizes.edges(sizes, overSide), parent.carried[1] + after + this.sizes.edges(sizes, underSide)
             ],
@@ -3172,5 +3222,11 @@ export class InlineLayout {
 
     private keyword(initial: string, value?: CssValue): string {
         return value !== undefined && value.kind === "ident" ? value.lower : initial;
+    }
+
+    private normalHeight(values: Values): boolean {
+        // CSS Inline 3 §5.3: only with line-height: normal do the layout bounds grow to enclose the glyphs; a length or a number is exact.
+        const value: CssValue | undefined = values["line-height"];
+        return value === undefined || value.kind === "ident";
     }
 }

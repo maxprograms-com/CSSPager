@@ -114,6 +114,9 @@ export interface BoxFragment {
     whole?: WholeBox;
     children?: Array<BoxFragment | LineFragment>;
     rules?: Array<readonly [number, number, number, number, number, number]>;
+    cells?: Array<ObjectArea>;
+    unrendered?: boolean;
+    textClip?: LineFragment;
 }
 
 export interface TextPiece {
@@ -150,4 +153,5 @@ export interface LineFragment {
     plain?: PlainLine;
     ruby?: Array<RubyColumn>;
     initial?: ObjectArea;
+    content?: readonly [number, number];
 }

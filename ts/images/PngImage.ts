@@ -23,7 +23,9 @@ import type { ColorSpaceResource } from "../writer/PdfColorSpaces.js";
 import { PdfColorSpaces } from "../writer/PdfColorSpaces.js";
 import type { ImageResource } from "../writer/PdfPage.js";
 import { PdfSyntax } from "../writer/PdfSyntax.js";
+import { CodingPoints } from "./CodingPoints.js";
 import type { ImageAlpha, ImageDrawing, ImageFormat, ImageFormats, ImageReader, ImageRequest, ImageSamples, ImageSize } from "./ImageFormats.js";
+import { TiffTags } from "./TiffTags.js";
 
 interface PngHeader {
     width: number;
@@ -41,7 +43,7 @@ interface PngFile {
     transparency: Buffer;
     data: Buffer;
     profile?: Buffer;
-    codingPoints: boolean;
+    codingPoints?: Buffer;
     standardRgb: boolean;
     gamma?: number;
     chromaticities?: ReadonlyArray<number>;
@@ -73,6 +75,8 @@ export class PngImage implements ImageFormat {
 
     private readonly images: ImageFormats;
     private readonly syntax: PdfSyntax = new PdfSyntax();
+    private readonly tags: TiffTags = new TiffTags();
+    private readonly codingPoints: CodingPoints = new CodingPoints();
 
     constructor(images: ImageFormats) {
         this.images = images;
@@ -90,6 +94,7 @@ export class PngImage implements ImageFormat {
             return undefined;
         }
         let density: readonly [number, number] | undefined;
+        let exif: ReadonlyMap<number, number> | undefined;
         for (let position: number = 33; ;) {
             const chunk: Buffer = read(position, 17);
             const type: string = chunk.length < 8 ? "IDAT" : chunk.toString("latin1", 4, 8);
@@ -98,10 +103,18 @@ export class PngImage implements ImageFormat {
             }
             if (type === "pHYs" && chunk.length === 17 && chunk[16] === 1) {
                 density = [chunk.readUInt32BE(8) * METRES_PER_INCH / CSS_PIXELS_PER_INCH, chunk.readUInt32BE(12) * METRES_PER_INCH / CSS_PIXELS_PER_INCH];
+            } else if (type === "eXIf") {
+                // PNG 3 §11.3.4.5: the chunk data is an Exif profile, from its byte order on; §5.6: it comes before IDAT.
+                exif = this.tags.read(read, position + 8);
             }
             position += 12 + chunk.readUInt32BE(0);
         }
-        return this.images.rasterSize(false, header.readUInt32BE(8), header.readUInt32BE(12), density);
+        const size: ImageSize | undefined = this.images.rasterSize(exif !== undefined && this.tags.isTurned(exif), header.readUInt32BE(8), header.readUInt32BE(12), density);
+        const orientation: number | undefined = this.tags.orientation(exif);
+        if (size !== undefined && orientation !== undefined) {
+            size.orientation = orientation;
+        }
+        return size;
     }
 
     key(drawing: ImageDrawing): string {
@@ -113,16 +126,14 @@ export class PngImage implements ImageFormat {
         if (png === undefined) {
             return undefined;
         }
-        if (png.codingPoints) {
-            this.images.unsupported(request.href, "the colour space of a PNG cICP chunk");
-            return this.images.placeholder(request.href);
-        }
         try {
-            if (!this.images.isMultiple(request)) {
+            const multiple: boolean = this.images.isMultiple(request);
+            if (!multiple && png.codingPoints === undefined) {
                 return this.embed(png, this.images.interpolates(request.rendering));
             }
-            const image: ImageSamples = this.decode(png);
-            return this.images.write(this.images.repeated(image, request.multiple), this.space(png, image.channels), true);
+            const [image, space]: readonly [ImageSamples, ColorSpaceResource] = this.colored(png);
+            return multiple ? this.images.write(this.images.repeated(image, request.multiple), space, true)
+                : this.images.write(image, space, this.images.interpolates(request.rendering));
         } catch (error) {
             this.images.report(request.href, "cannot be decoded: " + (error instanceof Error ? error.message : String(error)));
             return undefined;
@@ -134,13 +145,8 @@ export class PngImage implements ImageFormat {
         if (png === undefined) {
             return undefined;
         }
-        if (png.codingPoints) {
-            this.images.unsupported(href, "the colour space of a PNG cICP chunk");
-            return this.images.placeholderSamples(href);
-        }
         try {
-            const image: ImageSamples = this.decode(png);
-            return [image, this.space(png, image.channels)];
+            return this.colored(png);
         } catch (error) {
             this.images.report(href, "cannot be decoded: " + (error instanceof Error ? error.message : String(error)));
             return undefined;
@@ -164,6 +170,18 @@ export class PngImage implements ImageFormat {
             this.images.report(href, "cannot be decoded: " + (error instanceof Error ? error.message : String(error)));
             return undefined;
         }
+    }
+
+    private colored(png: PngFile): readonly [ImageSamples, ColorSpaceResource] {
+        const image: ImageSamples = this.decode(png);
+        if (png.codingPoints === undefined) {
+            return [image, this.space(png, image.channels)];
+        }
+        // ISO 32000-2 §8.6.5.3: CalRGB with a gamma of 1 takes linear samples with the primaries and the white point they have.
+        const chromaticities: ReadonlyArray<number> | undefined = this.codingPoints.chromaticities(png.codingPoints);
+        const white: ReadonlyArray<number> = chromaticities === undefined ? [1, 1, 1] : this.whitePoint(chromaticities[0], chromaticities[1]);
+        const matrix: ReadonlyArray<number> = chromaticities === undefined ? [1, 0, 0, 0, 1, 0, 0, 0, 1] : this.primaries(chromaticities, white);
+        return [this.codingPoints.linear(image, png.codingPoints), this.images.document.colors.calibrated([1, 1, 1], white, matrix)];
     }
 
     private embed(png: PngFile, interpolate: boolean): ImageResource {
@@ -257,7 +275,7 @@ export class PngImage implements ImageFormat {
         let palette: Buffer = Buffer.alloc(0);
         let transparency: Buffer = Buffer.alloc(0);
         const compressed: Array<Buffer> = [];
-        const file: Omit<PngFile, "header" | "palette" | "transparency" | "data"> = { codingPoints: false, standardRgb: false };
+        const file: Omit<PngFile, "header" | "palette" | "transparency" | "data"> = { standardRgb: false };
         for (let position: number = 8; position + 8 <= data.length;) {
             const length: number = data.readUInt32BE(position);
             const type: string = data.toString("latin1", position + 4, position + 8);
@@ -277,8 +295,8 @@ export class PngImage implements ImageFormat {
                 // §11.3.2.3: the profile name ends with a null byte, then the compression method and the zlib data.
                 const end: number = body.indexOf(0);
                 file.profile = inflateSync(body.subarray(end + 2));
-            } else if (type === "cICP") {
-                file.codingPoints = true;
+            } else if (type === "cICP" && this.codingPoints.understands(body)) {
+                file.codingPoints = body;
             } else if (type === "sRGB") {
                 file.standardRgb = true;
             } else if (type === "gAMA" && length === 4) {

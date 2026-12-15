@@ -35,29 +35,30 @@ export class RubyColumns {
     private readonly displays: DisplayTypes = new DisplayTypes();
     private readonly pairing: RubyPairing = new RubyPairing();
     private segments: number = 0;
+    // Kept between calls: a sequence is prepared again without the sequences that hold its annotations.
+    private readonly located: WeakMap<ElementBox, Location> = new WeakMap<ElementBox, Location>();
 
     apply(sequences: ReadonlyArray<InlineSequence>): void {
         // CSS Ruby 1 §2.3: the bases and the annotations of each ruby segment, in the text; how wide the columns are and where the
         // space goes is decided by the layout of each line (§3.4: "each fragment is laid out independently").
-        const located: Map<ElementBox, Location> = new Map<ElementBox, Location>();
         for (const sequence of sequences) {
-            this.locate(sequence, located);
+            this.locate(sequence);
         }
         for (const sequence of sequences) {
             delete sequence.ruby;
             if (sequence.text === undefined) {
                 continue;
             }
-            const marks: Uint8Array = this.baseCharacters(sequence, located);
+            const marks: Uint8Array = this.baseCharacters(sequence);
             for (const item of sequence.items) {
                 if (item.kind === "open" && item.node.kind === "box" && this.displays.isRubyContainer(item.node.display)) {
-                    this.container(sequence, item.node, located, marks);
+                    this.container(sequence, item.node, marks);
                 }
             }
         }
     }
 
-    private locate(sequence: InlineSequence, located: Map<ElementBox, Location>): void {
+    private locate(sequence: InlineSequence): void {
         const text: InlineText | undefined = sequence.text;
         if (text === undefined) {
             return;
@@ -69,24 +70,24 @@ export class RubyColumns {
             } else if (item.kind === "close") {
                 const opened: number | undefined = open.pop();
                 if (opened !== undefined && item.node.kind === "box") {
-                    located.set(item.node, { sequence, from: text.starts[opened], to: text.starts[index] });
+                    this.located.set(item.node, { sequence, from: text.starts[opened], to: text.starts[index] });
                 }
             }
         }
     }
 
-    private container(sequence: InlineSequence, ruby: ElementBox, located: Map<ElementBox, Location>, marks: Uint8Array): void {
+    private container(sequence: InlineSequence, ruby: ElementBox, marks: Uint8Array): void {
         const mode: string | undefined = this.keyword(ruby.style.values["writing-mode"]);
         const horizontal: boolean = mode === undefined || mode === "horizontal-tb";
         let baseContainer: ElementBox | undefined;
         let levels: Array<ElementBox> = [];
         let positions: Array<boolean> = [];
-        const home: Location | undefined = located.get(ruby);
+        const home: Location | undefined = this.located.get(ruby);
         const empties: Array<number> = this.emptyBases(sequence, home);
         let used: number = 0;
         const flush: () => void = (): void => {
             if (levels.length > 0) {
-                this.segment(sequence, baseContainer, levels, positions, located, baseContainer === undefined ? empties[used++] : undefined, marks);
+                this.segment(sequence, baseContainer, levels, positions, baseContainer === undefined ? empties[used++] : undefined, marks);
             }
             levels = [];
             positions = [];
@@ -132,13 +133,13 @@ export class RubyColumns {
     }
 
     private segment(sequence: InlineSequence, baseContainer: ElementBox | undefined, containers: ReadonlyArray<ElementBox>, positions: ReadonlyArray<boolean>,
-        located: Map<ElementBox, Location>, emptyAt: number | undefined, marks: Uint8Array): void {
+        emptyAt: number | undefined, marks: Uint8Array): void {
         const text: InlineText = sequence.text as InlineText;
         const boxes: Array<ElementBox> = baseContainer === undefined ? [] : baseContainer.children.filter((node: BoxNode): node is ElementBox =>
             node.kind === "box" && node.placement === "in-flow" && node.display.internal === "ruby-base" && node.rubyWhiteSpace === undefined);
         const bases: Array<RubyBase> = [];
         for (const box of boxes) {
-            const place: Location | undefined = located.get(box);
+            const place: Location | undefined = this.located.get(box);
             bases.push({ box, from: place?.from ?? 0, to: place?.to ?? 0, align: this.keyword(box.style.values["ruby-align"]) ?? "space-around" });
         }
         const levels: Array<RubyLevel> = [];
@@ -155,7 +156,7 @@ export class RubyColumns {
                     }
                     continue;
                 }
-                const place: Location | undefined = located.get(pair.annotation);
+                const place: Location | undefined = this.located.get(pair.annotation);
                 if (place === undefined) {
                     continue;
                 }
@@ -216,10 +217,11 @@ export class RubyColumns {
         sequence.ruby.push(segment);
     }
 
-    private baseCharacters(sequence: InlineSequence, located: ReadonlyMap<ElementBox, Location>): Uint8Array {
+    private baseCharacters(sequence: InlineSequence): Uint8Array {
         const marked: Uint8Array = new Uint8Array((sequence.text as InlineText).codepoints.length);
-        for (const [box, place] of located) {
-            if (place.sequence === sequence && box.display.internal === "ruby-base") {
+        for (const item of sequence.items) {
+            if (item.kind === "open" && item.node.kind === "box" && item.node.display.internal === "ruby-base") {
+                const place: Location = this.located.get(item.node) as Location;
                 marked.fill(1, place.from, place.to);
             }
         }

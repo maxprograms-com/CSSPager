@@ -18,9 +18,10 @@
  * or in the LICENSE file provided in the root of this repository.
  *******************************************************************************/
 
+import { CalcSimplifier } from "../css/values/CalcSimplifier.js";
 import { ColorSpaces } from "../css/values/ColorSpaces.js";
 import { CssUnits } from "../css/values/CssUnits.js";
-import type { ColorSpace, ColorValue, CssValue, FunctionValue } from "../css/values/CssValue.js";
+import type { CalcLeaf, CalcNode, ColorSpace, ColorValue, CssValue, FunctionValue } from "../css/values/CssValue.js";
 import type { Matrix, PathGeometry } from "../geometry/PathGeometry.js";
 import type { ComputedStyle } from "../pdf/ComputedStyle.js";
 import type { ColorSpaceResource } from "../writer/PdfColorSpaces.js";
@@ -57,11 +58,13 @@ interface Piece {
     start: ColorStop;
     end: ColorStop;
     alphas: readonly [number, number];
+    space: ColorSpace;
 }
 
 interface Method {
     space: ColorSpace;
     hue: string;
+    stated: boolean;
     profile?: string;
 }
 
@@ -69,6 +72,7 @@ interface Gradient {
     repeating: boolean;
     line: Line;
     colors: ReadonlyArray<ColorValue>;
+    sRgb: ReadonlyArray<boolean>;
     placed: ReadonlyArray<number>;
     hints: ReadonlyMap<number, number>;
     method: Method;
@@ -76,7 +80,7 @@ interface Gradient {
 
 const SIDES: Readonly<Record<string, number>> = { top: 0, right: 90, bottom: 180, left: 270 };
 const EXTENTS: ReadonlySet<string> = new Set<string>(["closest-side", "closest-corner", "farthest-side", "farthest-corner"]);
-const DEFAULT_METHOD: Method = { space: "oklab", hue: "shorter" };
+const DEFAULT_METHOD: Method = { space: "oklab", hue: "shorter", stated: false };
 const TOLERANCE: number = 0.5 / 255;
 const FINEST: number = 0.0001;
 const PRECISION: number = 0.0001;
@@ -92,6 +96,7 @@ export class GradientPainter {
     private readonly geometry: PathGeometry;
     private readonly spaces: ColorSpaces = new ColorSpaces();
     private readonly units: CssUnits = new CssUnits();
+    private readonly simplifier: CalcSimplifier = new CalcSimplifier();
 
     constructor(document: PdfDocument, colors: ColorOutput, geometry: PathGeometry) {
         this.document = document;
@@ -106,7 +111,7 @@ export class GradientPainter {
         if (read === undefined) {
             return;
         }
-        const { repeating, line, colors, placed, hints, method } = read;
+        const { repeating, line, colors, placed } = read;
         if (line.solid === true || (repeating && placed[placed.length - 1] - placed[0] <= 0)) {
             // Images 3 §3.2.3 and §3.3: an ending shape of no height shows the last stop, or the average color when it repeats; a
             // repeating gradient whose stops are all at one place shows the average color of its stops spread out evenly.
@@ -114,7 +119,7 @@ export class GradientPainter {
                 : colors[colors.length - 1], box, pdf);
             return;
         }
-        this.shade(line, colors, placed, hints, method, repeating, box, pdf);
+        this.shade(read, box, pdf);
     }
 
     alphaAt(value: FunctionValue, box: Box, style: ComputedStyle): ((x: number, y: number) => number) | undefined {
@@ -164,7 +169,7 @@ export class GradientPainter {
             if (exponent !== undefined) {
                 start.exponent = exponent;
             }
-            const piece: Piece = { from, to, start, end: { offset: to, components: [] }, alphas: [alphas[index], alphas[index + 1]] };
+            const piece: Piece = { from, to, start, end: { offset: to, components: [] }, alphas: [alphas[index], alphas[index + 1]], space: read.method.space };
             return alphas[index] + (alphas[index + 1] - alphas[index]) * this.progress(piece, position);
         };
     }
@@ -189,6 +194,7 @@ export class GradientPainter {
         const shape: ReadonlyArray<CssValue> = this.before(preamble, "in");
         const line: Line = kind === "linear" ? this.linear(shape, box) : (kind === "radial" ? this.radial(shape, box, style) : this.conic(shape, box, style));
         const stops: Array<StopEntry> = [];
+        const sRgb: Array<boolean> = [];
         const hints: Map<number, number> = new Map<number, number>();
         for (const entry of entries) {
             const items: ReadonlyArray<CssValue> = this.items(entry);
@@ -198,51 +204,65 @@ export class GradientPainter {
                 continue;
             }
             const positions: ReadonlyArray<CssValue> = items.slice(1);
+            const compatible: boolean = this.sRgbInterpolating(items[0], color);
             if (positions.length === 0) {
                 stops.push({ color });
+                sRgb.push(compatible);
             }
             for (const position of positions) {
                 stops.push({ color, position: this.offset(position, line.length, kind === "conic") });
+                sRgb.push(compatible);
             }
         }
         if (stops.length === 0) {
             return undefined;
         }
         const placed: Array<number> = this.fixup(stops, hints, line.length);
-        return { repeating, line, colors: stops.map((stop: StopEntry) => stop.color as ColorValue), placed, hints, method };
+        return { repeating, line, colors: stops.map((stop: StopEntry) => stop.color as ColorValue), sRgb, placed, hints, method };
     }
 
-    private shade(gradient: Line, colors: ReadonlyArray<ColorValue>, placed: ReadonlyArray<number>, hints: ReadonlyMap<number, number>, method: Method,
-        repeating: boolean, box: Box, pdf: PdfPage): void {
+    private sRgbInterpolating(written: CssValue, color: ColorValue): boolean {
+        // CSS Color 4 §13.3: currentcolor, or a color serialized as legacy rgb(), which one with a missing component is not.
+        if (written.kind === "ident" && written.lower === "currentcolor") {
+            return true;
+        }
+        return color.legacy && color.space === "srgb" && color.alpha !== null && color.components.every((component: number | null) => component !== null);
+    }
+
+    private shade(gradient: Gradient, box: Box, pdf: PdfPage): void {
         // Images 4 §3.5.2: between two stops the colors are interpolated in the space of the method with premultiplied alpha, a
         // missing component taking the other color's, the hues fixed up for each pair; a hint bends the weight to P^log_H(.5).
-        const plain: number | undefined = method.profile === undefined ? this.spaces.hueIndex(method.space) : undefined;
+        const { repeating, colors, sRgb, placed, hints, method } = gradient;
         const line: Array<ColorStop> = [];
         const alphas: Array<number> = [];
+        const spaces: Array<ColorSpace> = [];
         let output: ColorSpaceResource | undefined;
-        const add: (offset: number, components: ReadonlyArray<number>, alpha: number, exponent?: number) => void =
-            (offset: number, components: ReadonlyArray<number>, alpha: number, exponent?: number): void => {
+        const add: (offset: number, components: ReadonlyArray<number>, alpha: number, space: ColorSpace, exponent?: number) => void =
+            (offset: number, components: ReadonlyArray<number>, alpha: number, space: ColorSpace, exponent?: number): void => {
                 const stop: ColorStop = { offset, components };
                 if (exponent !== undefined) {
                     stop.exponent = exponent;
                 }
                 line.push(stop);
                 alphas.push(alpha);
+                spaces.push(space);
             };
-        const components: (color: ColorValue) => ReadonlyArray<number | null> = (color: ColorValue): ReadonlyArray<number | null> => {
+        const components: (color: ColorValue, space: ColorSpace) => ReadonlyArray<number | null> = (color: ColorValue, space: ColorSpace): ReadonlyArray<number | null> => {
             if (method.profile === undefined) {
-                return this.spaces.carriedForward(color, method.space).components;
+                return this.spaces.carriedForward(color, space).components;
             }
             const converted: readonly [ColorSpaceResource, ReadonlyArray<number>] | undefined = this.colors.profileOutput(method.profile, color);
             output = converted?.[0];
             return converted?.[1] ?? [0, 0, 0];
         };
         if (colors.length === 1) {
-            add(placed[0], components(colors[0]).map((component: number | null) => component ?? 0), colors[0].alpha ?? 0);
+            add(placed[0], components(colors[0], method.space).map((component: number | null) => component ?? 0), colors[0].alpha ?? 0, method.space);
         }
         for (let index: number = 0; index + 1 < colors.length; index++) {
-            const from: ReadonlyArray<number | null> = components(colors[index]);
-            const to: ReadonlyArray<number | null> = components(colors[index + 1]);
+            const space: ColorSpace = !method.stated && sRgb[index] && sRgb[index + 1] ? "srgb" : method.space;
+            const plain: number | undefined = method.profile === undefined ? this.spaces.hueIndex(space) : undefined;
+            const from: ReadonlyArray<number | null> = components(colors[index], space);
+            const to: ReadonlyArray<number | null> = components(colors[index + 1], space);
             const start: Array<number> = from.map((component: number | null, channel: number) => component ?? to[channel] ?? 0);
             const end: Array<number> = to.map((component: number | null, channel: number) => component ?? from[channel] ?? 0);
             if (plain !== undefined) {
@@ -250,30 +270,31 @@ export class GradientPainter {
             }
             const startAlpha: number = colors[index].alpha ?? colors[index + 1].alpha ?? 0;
             const endAlpha: number = colors[index + 1].alpha ?? colors[index].alpha ?? 0;
-            add(placed[index], start, startAlpha, this.bend(hints.get(index + 1), placed[index], placed[index + 1]));
-            add(placed[index + 1], end, endAlpha);
+            add(placed[index], start, startAlpha, space, this.bend(hints.get(index + 1), placed[index], placed[index + 1]));
+            add(placed[index + 1], end, endAlpha, space);
         }
         // Viewers draw a shading from a few samples of its function, which blurs stops that meet, so each piece between two
         // stops is a shading of its own clipped to its region; before the first stop and after the last the colors extend.
         const pieces: Array<Piece> = [];
         for (let index: number = 0; index + 1 < line.length; index += 2) {
             if (line[index + 1].offset > line[index].offset) {
-                pieces.push({ from: line[index].offset, to: line[index + 1].offset, start: line[index], end: line[index + 1], alphas: [alphas[index], alphas[index + 1]] });
+                pieces.push({ from: line[index].offset, to: line[index + 1].offset, start: line[index], end: line[index + 1], alphas: [alphas[index], alphas[index + 1]], space: spaces[index] });
             }
         }
-        const [low, high]: readonly [number, number] = gradient.reach;
+        const [low, high]: readonly [number, number] = gradient.line.reach;
         const covering: Array<Piece> = [];
         const first: ColorStop = line[0];
         const last: ColorStop = line[line.length - 1];
         if (!repeating) {
-            const extended: (from: number, to: number, stop: ColorStop, alpha: number) => Piece = (from: number, to: number, stop: ColorStop, alpha: number): Piece =>
-                ({ from, to, start: { offset: from, components: stop.components }, end: { offset: to, components: stop.components }, alphas: [alpha, alpha] });
+            const extended: (from: number, to: number, index: number) => Piece = (from: number, to: number, index: number): Piece =>
+                ({ from, to, start: { offset: from, components: line[index].components }, end: { offset: to, components: line[index].components },
+                    alphas: [alphas[index], alphas[index]], space: spaces[index] });
             if (first.offset > low) {
-                covering.push(extended(low, first.offset, first, alphas[0]));
+                covering.push(extended(low, first.offset, 0));
             }
             covering.push(...pieces);
             if (last.offset < high) {
-                covering.push(extended(last.offset, high, last, alphas[alphas.length - 1]));
+                covering.push(extended(last.offset, high, line.length - 1));
             }
         } else {
             const period: number = last.offset - first.offset;
@@ -281,7 +302,7 @@ export class GradientPainter {
                 for (const piece of pieces) {
                     if (piece.to + shift > low && piece.from + shift < high) {
                         covering.push({ from: piece.from + shift, to: piece.to + shift, start: { ...piece.start, offset: piece.start.offset + shift },
-                            end: { ...piece.end, offset: piece.end.offset + shift }, alphas: piece.alphas });
+                            end: { ...piece.end, offset: piece.end.offset + shift }, alphas: piece.alphas, space: piece.space });
                     }
                 }
             }
@@ -296,24 +317,28 @@ export class GradientPainter {
             const piece: Piece = covering[index];
             const next: Piece | undefined = covering[index + 1];
             const end: number = next !== undefined && opaque(piece) && opaque(next) ? next.to : piece.to;
-            this.piece(gradient, piece, end, method, plain, output, box, pdf);
+            this.piece(gradient.line, piece, end, output, box, pdf);
         }
         pdf.content.restore();
     }
 
-    private piece(gradient: Line, piece: Piece, end: number, method: Method, plain: number | undefined, output: ColorSpaceResource | undefined, box: Box,
-        pdf: PdfPage): void {
+    private piece(gradient: Line, piece: Piece, end: number, output: ColorSpaceResource | undefined, box: Box, pdf: PdfPage): void {
         // The colors are found as solid colors are, gamut mapping included, and each piece is filled by linear functions between
         // samples of them: every viewer draws those, and the conic ones as the corners of a mesh.
         const [startAlpha, endAlpha]: readonly [number, number] = piece.alphas;
         if (startAlpha <= 0 && endAlpha <= 0) {
             return;
         }
+        // Images 4 §3.3.1: stops outside the gradient line "are not directly painted", though they affect the colors of the part that is.
+        const [low, high]: readonly [number, number] = gradient.reach;
+        const [from, to, until]: readonly [number, number, number] = [Math.max(piece.from, low), Math.min(piece.to, high), Math.min(end, high)];
+        if (to <= from) {
+            return;
+        }
         const shadings: PdfShadings = this.document.shadings;
-        const [from, to]: readonly [number, number] = [piece.from, piece.to];
         const space: ColorSpaceResource = output ?? PdfColorSpaces.RGB;
         const translucent: boolean = startAlpha !== endAlpha;
-        const color: Colors = (position: number): ReadonlyArray<number> => this.colorAt(piece, method, plain, position, output !== undefined);
+        const color: Colors = (position: number): ReadonlyArray<number> => this.colorAt(piece, position, output !== undefined);
         const alpha: Colors = (position: number): ReadonlyArray<number> => [startAlpha + (endAlpha - startAlpha) * this.progress(piece, position)];
         const [cx, cy]: readonly [number, number] = gradient.origin;
         const regions: Array<readonly [(target: ColorSpaceResource, colors: Colors) => ShadingResource, (() => void) | undefined, Matrix | undefined]> = [];
@@ -323,8 +348,8 @@ export class GradientPainter {
                 const reach: number = Math.hypot(box[2], box[3]) + Math.hypot(cx - box[0], cy - box[1]);
                 const band: () => void = (): void => {
                     pdf.content.moveTo(cx + ux * from - uy * reach, cy + uy * from + ux * reach);
-                    pdf.content.lineTo(cx + ux * end - uy * reach, cy + uy * end + ux * reach);
-                    pdf.content.lineTo(cx + ux * end + uy * reach, cy + uy * end - ux * reach);
+                    pdf.content.lineTo(cx + ux * until - uy * reach, cy + uy * until + ux * reach);
+                    pdf.content.lineTo(cx + ux * until + uy * reach, cy + uy * until - ux * reach);
                     pdf.content.lineTo(cx + ux * from + uy * reach, cy + uy * from - ux * reach);
                     pdf.content.closePath();
                     pdf.content.clip(false);
@@ -336,7 +361,7 @@ export class GradientPainter {
             case "across":
                 for (const side of [1, -1]) {
                     const band: () => void = (): void => {
-                        pdf.content.rectangle(Math.min(cx + side * from, cx + side * end), box[1], end - from, box[3]);
+                        pdf.content.rectangle(Math.min(cx + side * from, cx + side * until), box[1], until - from, box[3]);
                         pdf.content.clip(false);
                     };
                     regions.push([(target: ColorSpaceResource, colors: Colors): ShadingResource =>
@@ -345,7 +370,7 @@ export class GradientPainter {
                 break;
             case "radial": {
                 const ring: () => void = (): void => {
-                    this.circle(end, pdf);
+                    this.circle(until, pdf);
                     if (from > 0) {
                         this.circle(from, pdf);
                     }
@@ -356,7 +381,7 @@ export class GradientPainter {
                 break;
             }
             default:
-                regions.push([(target: ColorSpaceResource, colors: Colors): ShadingResource => shadings.meshed(target, this.wedge(gradient, from, end, to, colors)),
+                regions.push([(target: ColorSpaceResource, colors: Colors): ShadingResource => shadings.meshed(target, this.wedge(gradient, from, until, to, colors)),
                     undefined, undefined]);
         }
         for (const [shading, clip, matrix] of regions) {
@@ -390,10 +415,11 @@ export class GradientPainter {
         return exponent === 0 ? (fraction > 0 ? 1 : 0) : Math.pow(fraction, exponent);
     }
 
-    private colorAt(piece: Piece, method: Method, plain: number | undefined, position: number, profile: boolean): ReadonlyArray<number> {
+    private colorAt(piece: Piece, position: number, profile: boolean): ReadonlyArray<number> {
         // CSS Color 4 §12.3: the components are interpolated premultiplied by alpha, except a hue; the color goes out as sRGB,
         // gamut mapped as ColorOutput maps solid colors, or in the space of the profile of the method.
         const weight: number = this.progress(piece, position);
+        const plain: number | undefined = profile ? undefined : this.spaces.hueIndex(piece.space);
         const [startAlpha, endAlpha]: readonly [number, number] = piece.alphas;
         const alpha: number = startAlpha + (endAlpha - startAlpha) * weight;
         const components: Array<number> = piece.start.components.map((first: number, channel: number) => {
@@ -406,7 +432,7 @@ export class GradientPainter {
         if (profile) {
             return components;
         }
-        const color: ColorValue = { kind: "color", space: method.space, components: [components[0], components[1], components[2]], alpha: 1, legacy: false };
+        const color: ColorValue = { kind: "color", space: piece.space, components: [components[0], components[1], components[2]], alpha: 1, legacy: false };
         return this.spaces.gamutMap(color, "srgb").components.map((channel: number | null) => channel ?? 0);
     }
 
@@ -583,32 +609,35 @@ export class GradientPainter {
         const bottom: number = box[3] - center[1];
         const near: readonly [number, number] = [Math.min(Math.abs(left), Math.abs(right)), Math.min(Math.abs(top), Math.abs(bottom))];
         const far: readonly [number, number] = [Math.max(Math.abs(left), Math.abs(right)), Math.max(Math.abs(top), Math.abs(bottom))];
-        const extent: (keyword: string, axis: number) => number = (keyword: string, axis: number): number => keyword.startsWith("closest") ? near[axis] : far[axis];
+        // §3.2.1: a corner ellipse keeps the aspect ratio of the side one of the same kind and passes through the corner.
+        const ellipse: (keyword: string) => readonly [number, number] = (keyword: string): readonly [number, number] => {
+            const sides: readonly [number, number] = keyword.startsWith("closest") ? near : far;
+            if (!keyword.endsWith("corner")) {
+                return sides;
+            }
+            const ratio: number = sides[1] === 0 ? 0 : sides[0] / sides[1];
+            const across: number = Math.hypot(sides[0], sides[1] * ratio);
+            return [across, ratio === 0 ? 0 : across / ratio];
+        };
         let rx: number;
         let ry: number;
         const keyword: string = size.length === 0 ? "farthest-corner" : (size[0].kind === "ident" ? size[0].lower : "");
         if (size.length <= 1 && EXTENTS.has(keyword)) {
-            const corner: boolean = keyword.endsWith("corner");
             if (circle) {
-                rx = corner ? Math.hypot(extent(keyword, 0), extent(keyword, 1)) : (keyword.startsWith("closest") ? Math.min(near[0], near[1]) : Math.max(far[0], far[1]));
-                ry = rx;
-            } else if (!corner) {
-                rx = extent(keyword, 0);
-                ry = extent(keyword, 1);
-            } else {
-                // §3.2.1: a corner ellipse keeps the aspect ratio of the side one of the same kind and passes through the corner.
                 const sides: readonly [number, number] = keyword.startsWith("closest") ? near : far;
-                const ratio: number = sides[1] === 0 ? 0 : sides[0] / sides[1];
-                rx = Math.hypot(sides[0], sides[1] * ratio);
-                ry = ratio === 0 ? 0 : rx / ratio;
+                rx = keyword.endsWith("corner") ? Math.hypot(sides[0], sides[1]) : (keyword.startsWith("closest") ? Math.min(near[0], near[1]) : Math.max(far[0], far[1]));
+                ry = rx;
+            } else {
+                [rx, ry] = ellipse(keyword);
             }
         } else if (circle) {
             rx = Math.max(0, this.geometry.pixels(size[0], Math.hypot(box[2], box[3]) / Math.SQRT2));
             ry = rx;
         } else {
             const second: CssValue = size[1] ?? size[0];
-            rx = size[0].kind === "ident" ? extent(size[0].lower, 0) : Math.max(0, this.geometry.pixels(size[0], box[2]));
-            ry = second.kind === "ident" ? extent(second.lower, 1) : Math.max(0, this.geometry.pixels(second, box[3]));
+            // Images 4 §3.2: two extents give the horizontal radius of the first one's ellipse and the vertical radius of the second's.
+            rx = size[0].kind === "ident" ? ellipse(size[0].lower)[0] : Math.max(0, this.geometry.pixels(size[0], box[2]));
+            ry = second.kind === "ident" ? ellipse(second.lower)[1] : Math.max(0, this.geometry.pixels(second, box[3]));
         }
         const cx: number = box[0] + center[0];
         const cy: number = box[1] + center[1];
@@ -657,7 +686,7 @@ export class GradientPainter {
     }
 
     private method(preamble: ReadonlyArray<CssValue>): Method {
-        // CSS Color 4 §12.1: in a space, with a hue method for a polar one; Oklab when the gradient gives none. CSS Color 5
+        // CSS Color 4 §13.3: in a space, with a hue method for a polar one; Oklab when the gradient gives none. CSS Color 5
         // §9.1: a custom color space is the space of a profile.
         const start: number = preamble.findIndex((item: CssValue) => item.kind === "ident" && item.lower === "in");
         if (start < 0) {
@@ -665,7 +694,7 @@ export class GradientPainter {
         }
         const name: CssValue | undefined = preamble[start + 1];
         if (name !== undefined && name.kind === "ident" && name.name.startsWith("--")) {
-            return { space: "srgb", hue: "shorter", profile: name.name };
+            return { space: "srgb", hue: "shorter", stated: true, profile: name.name };
         }
         const parts: Array<CssValue> = preamble.slice(start, start + 2);
         const next: CssValue | undefined = preamble[start + 2];
@@ -674,7 +703,7 @@ export class GradientPainter {
             parts.push(next, word);
         }
         const parsed: readonly [ColorSpace, string] | undefined = this.colors.interpolation({ kind: "list", separator: "space", items: parts });
-        return parsed === undefined ? DEFAULT_METHOD : { space: parsed[0], hue: parsed[1] };
+        return parsed === undefined ? DEFAULT_METHOD : { space: parsed[0], hue: parsed[1], stated: true };
     }
 
     private before(items: ReadonlyArray<CssValue>, keyword: string): ReadonlyArray<CssValue> {
@@ -697,6 +726,15 @@ export class GradientPainter {
     }
 
     private degrees(value: CssValue): number {
+        if (value.kind === "calc") {
+            // §3.3.1: the positions are an <angle-percentage>, so inside calc() too a percentage is of the full turn.
+            const root: CalcNode = this.simplifier.simplify(value.root, {
+                toCanonical: (number: number, unit: string): number | undefined => this.units.toCanonical(number, unit),
+                resolvePercentage: (percentage: number): CalcLeaf => ({ kind: "leaf", value: percentage * 3.6, unit: "deg" }),
+                rawPercentages: false
+            });
+            return root.kind === "leaf" && Number.isFinite(root.value) ? root.value : 0;
+        }
         if (value.kind === "dimension") {
             return this.units.toCanonical(value.value, value.unit) ?? 0;
         }

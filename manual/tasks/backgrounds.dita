@@ -20,7 +20,7 @@
 </pre>
                 </stepxmp>
                 <info>
-                    <p>The background of the root element fills the page area, which is the part of the page inside the page margins. To paint the page margins too, set a background in an <codeph>@page</codeph> rule.</p>
+                    <p>The background of the root element fills the page area, which is the part of the page inside the page margins. To paint the page margins too, set a background in an <codeph>@page</codeph> rule. When the root element has <codeph>display: none</codeph>, the page is transparent.</p>
                 </info>
             </step>
             <step id="background-image">
@@ -36,6 +36,50 @@
                 </stepxmp>
                 <info>
                     <p>The watermark is above the gradient, and the background color is below both. A relative <codeph>url()</codeph> is found from the location of the stylesheet.</p>                </info>
+            </step>
+            <step id="gradient-colors">
+                <cmd>Choose how a gradient mixes colors</cmd>
+                <info>
+                    <p>A gradient mixes the colors of two neighboring stops in a color space. When a gradient does not name one, a pair of stops that are both written as <codeph>rgb()</codeph>, as hexadecimal values, as names, with <codeph>hsl()</codeph> or <codeph>hwb()</codeph>, or as <codeph>currentcolor</codeph> or <codeph>transparent</codeph>, is mixed in sRGB. Any other pair, for example one with a <codeph>color()</codeph> stop, is mixed in Oklab.</p>
+                    <p>To choose the space yourself, write <codeph>in</codeph> and the name of the space before the first stop. For a space with a hue, you can also say which way the hue goes around.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">#a {
+    background-image: linear-gradient(red, blue);
+}
+
+#b {
+    background-image: linear-gradient(in oklab, red, blue);
+}
+
+#c {
+    background-image: linear-gradient(in hsl longer hue to right, red, blue);
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The first gradient goes through dark purple, because sRGB mixes the red and blue channels directly. The second is lighter and has no dark band, because Oklab mixes colors by how the eye sees them. The third goes through all the hues of the rainbow, from red to blue the long way around.</p>
+                </info>
+            </step>
+            <step id="mix-images">
+                <cmd>Mix two images</cmd>
+                <info>
+                    <p>The <codeph>cross-fade()</codeph> function mixes images, gradients and colors. Give each one a percentage. The percentages say how much of each image is in the result. A transparent part counts as a share of the mix, so it makes the other images show the background below them.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">#a {
+    background-image: cross-fade(red 50%, transparent 50%);
+    background-color: #cccccc;
+}
+
+#b {
+    background-image: cross-fade(linear-gradient(red, red) 25%, linear-gradient(blue, blue) 75%);
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The first box is half red over grey, which gives a pale red. The second box is a quarter red and three quarters blue.</p>
+                </info>
             </step>
             <step id="part-of-an-image">
                 <cmd>Show a part of an image file</cmd>
@@ -77,6 +121,64 @@ summary::before {
                 <info>
                     <p>A gradient or a color made with <codeph>image()</codeph> has no size of its own. Inside <codeph>content</codeph> it is 300px wide and 150px high. As a <codeph>list-style-image</codeph> it is a square of the size of the font. An image that cannot be shown takes no room, and a list item then shows its <codeph>list-style-type</codeph>.</p>
                 </info>
+            </step>
+            <step id="image-function-background">
+                <cmd>Use a part of a file, or a color, as a background image</cmd>
+                <info>
+                    <p>In <codeph>background-image</codeph>, <codeph>image()</codeph> works as it does in <codeph>content</codeph>. With <codeph>#xywh=</codeph> it paints a part of the file, and a part has the size of that part. A color after the file is painted when the file cannot be used, for example when its fragment is not one that CSSPager reads.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">#part {
+    background-image: image("sprites.svg#xywh=20,0,20,20");
+    background-repeat: no-repeat;
+}
+
+#fallback {
+    background-image: image("sprites.svg#unknown", #99ccff);
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The first box shows only the second square of <codeph>sprites.svg</codeph>. The second box is light blue.</p>
+                </info>
+            </step>
+            <step id="image-set-background">
+                <cmd>Offer images of several resolutions</cmd>
+                <info>
+                    <p>The <codeph>image-set()</codeph> function lists images, each with a resolution such as <codeph>1x</codeph> or <codeph>2x</codeph>. A PDF is made for print, so CSSPager uses the image with the highest resolution.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">#set {
+    background-image: image-set("tile.svg" 1x, "sprites.svg" 2x);
+    background-repeat: no-repeat;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The box shows <codeph>sprites.svg</codeph>, the <codeph>2x</codeph> image.</p>
+                </info>
+            </step>
+            <step id="background-image-size">
+                <cmd>Set the natural size of a raster image</cmd>
+                <info>
+                    <p>With <codeph>background-size: auto</codeph>, a raster image is as large as its pixels, at 1 pixel of the image for each CSS pixel. The <codeph>image-resolution</codeph> property changes that. At <codeph>2dppx</codeph>, two pixels of the image make one CSS pixel, so the image is half as large. A resolution that is not a whole number makes an image whose pixels do not line up with the pixels of the page. Add <codeph>snap</codeph> to round the resolution to a whole number of image pixels for each CSS pixel, so that <codeph>1.4dppx snap</codeph> works as <codeph>1dppx</codeph>. A resolution below <codeph>1dppx</codeph> is rounded to one image pixel for a whole number of CSS pixels.</p>
+                    <p>When you scale an image up with <codeph>background-size</codeph>, <codeph>image-rendering: pixelated</codeph> keeps each pixel of the image a sharp square.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">#resolution {
+    background-image: url("key.png");
+    background-repeat: no-repeat;
+    image-resolution: 2dppx;
+}
+
+#pixelated {
+    background-image: url("key.png");
+    background-repeat: no-repeat;
+    background-size: 120px 60px;
+    image-rendering: pixelated;
+}
+</pre>
+                </stepxmp>
             </step>
             <step id="place-an-image">
                 <cmd>Place an image</cmd>

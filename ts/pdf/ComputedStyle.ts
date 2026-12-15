@@ -28,6 +28,7 @@ export interface ComputedStyle {
     anchorOwner?: number;
     zoom?: number;
     positionOptions?: ReadonlyArray<PositionOption>;
+    whole?: ComputedStyle;
 }
 
 export interface PositionOption {
