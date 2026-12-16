@@ -120,6 +120,96 @@
                             <entry><codeph>x</codeph>, <codeph>y</codeph>, <codeph>width</codeph>, <codeph>height</codeph>, <codeph>maskUnits</codeph>, <codeph>maskContentUnits</codeph></entry>
                         </row>
                         <row>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-1/#elementdef-filter" scope="external" format="html"><codeph>filter</codeph></xref></entry>
+                            <entry>A chain of primitives that change how an element looks. Nothing is painted outside its region.</entry>
+                            <entry><codeph>x</codeph>, <codeph>y</codeph>, <codeph>width</codeph>, <codeph>height</codeph>, <codeph>filterUnits</codeph>, <codeph>primitiveUnits</codeph>, <codeph>href</codeph> (a filter without primitives takes those of the filter it refers to)</entry>
+                        </row>
+                        <row>
+                            <entry>Every primitive</entry>
+                            <entry>A primitive reads its input and writes a result. Without <codeph>in</codeph> it reads the result of the one before it.</entry>
+                            <entry><codeph>in</codeph>, <codeph>in2</codeph> (on the primitives with two inputs), <codeph>result</codeph>, <codeph>x</codeph>, <codeph>y</codeph>, <codeph>width</codeph>, <codeph>height</codeph>. The inputs <codeph>SourceGraphic</codeph> and <codeph>SourceAlpha</codeph> are the element and its alpha.</entry>
+                        </row>
+                        <row>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-1/#elementdef-feblend" scope="external" format="html"><codeph>feBlend</codeph></xref></entry>
+                            <entry>Blends two inputs.</entry>
+                            <entry><codeph>mode</codeph> (<codeph>normal</codeph>, <codeph>multiply</codeph>, <codeph>screen</codeph>, <codeph>overlay</codeph>, <codeph>darken</codeph>, <codeph>lighten</codeph>, <codeph>color-dodge</codeph>, <codeph>color-burn</codeph>, <codeph>hard-light</codeph>, <codeph>soft-light</codeph>, <codeph>difference</codeph>, <codeph>exclusion</codeph>, <codeph>hue</codeph>, <codeph>saturation</codeph>, <codeph>color</codeph> or <codeph>luminosity</codeph>)</entry>
+                        </row>
+                        <row>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-1/#elementdef-fecolormatrix" scope="external" format="html"><codeph>feColorMatrix</codeph></xref></entry>
+                            <entry>Changes the colors with a matrix.</entry>
+                            <entry><codeph>type</codeph> (<codeph>matrix</codeph>, <codeph>saturate</codeph>, <codeph>hueRotate</codeph> or <codeph>luminanceToAlpha</codeph>), <codeph>values</codeph></entry>
+                        </row>
+                        <row>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-1/#elementdef-fecomponenttransfer" scope="external" format="html"><codeph>feComponentTransfer</codeph></xref></entry>
+                            <entry>Changes each channel with a function. It holds <codeph>feFuncR</codeph>, <codeph>feFuncG</codeph>, <codeph>feFuncB</codeph> and <codeph>feFuncA</codeph>.</entry>
+                            <entry>On the function elements: <codeph>type</codeph> (<codeph>identity</codeph>, <codeph>linear</codeph>, <codeph>table</codeph>, <codeph>discrete</codeph> or <codeph>gamma</codeph>), <codeph>slope</codeph>, <codeph>intercept</codeph>, <codeph>tableValues</codeph>, <codeph>amplitude</codeph>, <codeph>exponent</codeph>, <codeph>offset</codeph></entry>
+                        </row>
+                        <row>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-1/#elementdef-fecomposite" scope="external" format="html"><codeph>feComposite</codeph></xref></entry>
+                            <entry>Combines two inputs with a compositing operator or an arithmetic formula.</entry>
+                            <entry><codeph>operator</codeph> (<codeph>over</codeph>, <codeph>in</codeph>, <codeph>out</codeph>, <codeph>atop</codeph>, <codeph>xor</codeph> or <codeph>arithmetic</codeph>), <codeph>k1</codeph>, <codeph>k2</codeph>, <codeph>k3</codeph>, <codeph>k4</codeph></entry>
+                        </row>
+                        <row>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-1/#elementdef-feconvolvematrix" scope="external" format="html"><codeph>feConvolveMatrix</codeph></xref></entry>
+                            <entry>Mixes each pixel with its neighbors through a kernel.</entry>
+                            <entry><codeph>order</codeph>, <codeph>kernelMatrix</codeph>, <codeph>divisor</codeph>, <codeph>bias</codeph>, <codeph>targetX</codeph>, <codeph>targetY</codeph>, <codeph>edgeMode</codeph> (<codeph>duplicate</codeph>, <codeph>wrap</codeph> or <codeph>none</codeph>), <codeph>kernelUnitLength</codeph>, <codeph>preserveAlpha</codeph></entry>
+                        </row>
+                        <row>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-1/#elementdef-fediffuselighting" scope="external" format="html"><codeph>feDiffuseLighting</codeph></xref> and <xref href="https://www.w3.org/TR/filter-effects-1/#elementdef-fespecularlighting" scope="external" format="html"><codeph>feSpecularLighting</codeph></xref></entry>
+                            <entry>Light the alpha of the input as a surface. They hold one light source: <codeph>feDistantLight</codeph>, <codeph>fePointLight</codeph> or <codeph>feSpotLight</codeph>.</entry>
+                            <entry><codeph>surfaceScale</codeph>, <codeph>kernelUnitLength</codeph>, <codeph>diffuseConstant</codeph> or <codeph>specularConstant</codeph> and <codeph>specularExponent</codeph>. On the lights: <codeph>azimuth</codeph> and <codeph>elevation</codeph>; <codeph>x</codeph>, <codeph>y</codeph> and <codeph>z</codeph>; and for the spot light <codeph>pointsAtX</codeph>, <codeph>pointsAtY</codeph>, <codeph>pointsAtZ</codeph> and <codeph>limitingConeAngle</codeph></entry>
+                        </row>
+                        <row>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-1/#elementdef-fedisplacementmap" scope="external" format="html"><codeph>feDisplacementMap</codeph></xref></entry>
+                            <entry>Moves the pixels of the first input by the channels of the second.</entry>
+                            <entry><codeph>scale</codeph>, <codeph>xChannelSelector</codeph> and <codeph>yChannelSelector</codeph> (<codeph>R</codeph>, <codeph>G</codeph>, <codeph>B</codeph> or <codeph>A</codeph>)</entry>
+                        </row>
+                        <row>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-1/#elementdef-fedropshadow" scope="external" format="html"><codeph>feDropShadow</codeph></xref></entry>
+                            <entry>Paints a blurred, moved copy of the input under it.</entry>
+                            <entry><codeph>dx</codeph>, <codeph>dy</codeph>, <codeph>stdDeviation</codeph></entry>
+                        </row>
+                        <row>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-1/#elementdef-feflood" scope="external" format="html"><codeph>feFlood</codeph></xref></entry>
+                            <entry>Fills its region with <codeph>flood-color</codeph> at <codeph>flood-opacity</codeph>.</entry>
+                            <entry>None of its own</entry>
+                        </row>
+                        <row>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-1/#elementdef-fegaussianblur" scope="external" format="html"><codeph>feGaussianBlur</codeph></xref></entry>
+                            <entry>Blurs the input.</entry>
+                            <entry><codeph>stdDeviation</codeph> (one value, or two for x and y; 0 turns the blur off in that direction), <codeph>edgeMode</codeph> (<codeph>none</codeph>, <codeph>duplicate</codeph> or <codeph>wrap</codeph>)</entry>
+                        </row>
+                        <row>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-1/#elementdef-feimage" scope="external" format="html"><codeph>feImage</codeph></xref></entry>
+                            <entry>Draws an image file, or an element of the drawing like <codeph>use</codeph> does, in its region.</entry>
+                            <entry><codeph>href</codeph> (a file or <codeph>#id</codeph>; <codeph>xlink:href</codeph> works too), <codeph>preserveAspectRatio</codeph></entry>
+                        </row>
+                        <row>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-1/#elementdef-femerge" scope="external" format="html"><codeph>feMerge</codeph></xref></entry>
+                            <entry>Stacks inputs, the last <codeph>feMergeNode</codeph> on top.</entry>
+                            <entry>On <codeph>feMergeNode</codeph>: <codeph>in</codeph></entry>
+                        </row>
+                        <row>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-1/#elementdef-femorphology" scope="external" format="html"><codeph>feMorphology</codeph></xref></entry>
+                            <entry>Thickens or thins the shapes of the input.</entry>
+                            <entry><codeph>operator</codeph> (<codeph>erode</codeph> or <codeph>dilate</codeph>), <codeph>radius</codeph> (one value, or two for x and y; a value of zero or less in either direction leaves the input as it is)</entry>
+                        </row>
+                        <row>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-1/#elementdef-feoffset" scope="external" format="html"><codeph>feOffset</codeph></xref></entry>
+                            <entry>Moves the input.</entry>
+                            <entry><codeph>dx</codeph>, <codeph>dy</codeph></entry>
+                        </row>
+                        <row>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-1/#elementdef-fetile" scope="external" format="html"><codeph>feTile</codeph></xref></entry>
+                            <entry>Repeats the sub-region of its input over its own region.</entry>
+                            <entry>None of its own</entry>
+                        </row>
+                        <row>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-1/#elementdef-feturbulence" scope="external" format="html"><codeph>feTurbulence</codeph></xref></entry>
+                            <entry>Makes noise.</entry>
+                            <entry><codeph>baseFrequency</codeph>, <codeph>numOctaves</codeph>, <codeph>seed</codeph>, <codeph>stitchTiles</codeph> (<codeph>stitch</codeph> or <codeph>noStitch</codeph>), <codeph>type</codeph> (<codeph>turbulence</codeph> or <codeph>fractalNoise</codeph>)</entry>
+                        </row>
+                        <row>
                             <entry><xref href="https://www.w3.org/TR/SVG2/text.html#TextElement" scope="external" format="html"><codeph>text</codeph></xref></entry>
                             <entry>Text, in a line, wrapped to a length or inside a shape.</entry>
                             <entry><codeph>x</codeph>, <codeph>y</codeph>, <codeph>dx</codeph>, <codeph>dy</codeph>, <codeph>rotate</codeph>, <codeph>textLength</codeph>, <codeph>lengthAdjust</codeph></entry>

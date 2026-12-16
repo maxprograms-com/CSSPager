@@ -6,29 +6,33 @@
         </marker>
     </defs>
     <g stroke="#1d4f7a" fill="#cfe3f5">
-        <rect x="6" y="26" width="82" height="56" rx="6"/>
-        <rect x="104" y="26" width="82" height="56" rx="6"/>
-        <rect x="202" y="26" width="82" height="56" rx="6"/>
-        <rect x="300" y="26" width="82" height="56" rx="6"/>
-        <rect x="398" y="26" width="76" height="56" rx="6"/>
+        <rect x="4" y="26" width="66" height="56" rx="6"/>
+        <rect x="86" y="26" width="66" height="56" rx="6"/>
+        <rect x="168" y="26" width="66" height="56" rx="6"/>
+        <rect x="250" y="26" width="66" height="56" rx="6"/>
+        <rect x="332" y="26" width="66" height="56" rx="6"/>
+        <rect x="414" y="26" width="62" height="56" rx="6"/>
     </g>
     <g stroke="#555555" stroke-width="1.5" fill="none">
-        <path d="M88 54 H102" marker-end="url(#next)"/>
-        <path d="M186 54 H200" marker-end="url(#next)"/>
-        <path d="M284 54 H298" marker-end="url(#next)"/>
-        <path d="M382 54 H396" marker-end="url(#next)"/>
+        <path d="M70 54 H84" marker-end="url(#next)"/>
+        <path d="M152 54 H166" marker-end="url(#next)"/>
+        <path d="M234 54 H248" marker-end="url(#next)"/>
+        <path d="M316 54 H330" marker-end="url(#next)"/>
+        <path d="M398 54 H412" marker-end="url(#next)"/>
     </g>
     <g fill="#222222" text-anchor="middle">
-        <text x="47" y="48" font-weight="bold">1</text>
-        <text x="47" y="64">Drawing</text>
-        <text x="145" y="48" font-weight="bold">2</text>
-        <text x="145" y="64">Transform</text>
-        <text x="243" y="48" font-weight="bold">3</text>
-        <text x="243" y="64">Clip</text>
-        <text x="341" y="48" font-weight="bold">4</text>
-        <text x="341" y="64">Mask</text>
-        <text x="436" y="48" font-weight="bold">5</text>
-        <text x="436" y="64">Opacity</text>
-        <text x="436" y="76" font-size="10">and blend</text>
+        <text x="37" y="48" font-weight="bold">1</text>
+        <text x="37" y="64">Drawing</text>
+        <text x="119" y="48" font-weight="bold">2</text>
+        <text x="119" y="64">Transform</text>
+        <text x="201" y="48" font-weight="bold">3</text>
+        <text x="201" y="64">Filter</text>
+        <text x="283" y="48" font-weight="bold">4</text>
+        <text x="283" y="64">Clip</text>
+        <text x="365" y="48" font-weight="bold">5</text>
+        <text x="365" y="64">Mask</text>
+        <text x="445" y="48" font-weight="bold">6</text>
+        <text x="445" y="64">Opacity</text>
+        <text x="445" y="76" font-size="10">and blend</text>
     </g>
 </svg>

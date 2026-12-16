@@ -28,6 +28,7 @@ import type { ComputedStyle } from "../pdf/ComputedStyle.js";
 import type { Rectangle } from "../pdf/PageCanvas.js";
 import type { Coverage } from "../raster/AlphaRenderer.js";
 import { AlphaRenderer } from "../raster/AlphaRenderer.js";
+import { LuminanceMasks } from "../raster/LuminanceMasks.js";
 import type { ColorSpaceResource } from "../writer/PdfColorSpaces.js";
 import { PdfColorSpaces } from "../writer/PdfColorSpaces.js";
 import type { PdfDocument } from "../writer/PdfDocument.js";
@@ -222,11 +223,14 @@ export class BorderImagePainter {
         const mode: CssValue | undefined = style.values["mask-border-mode"];
         const luminous: boolean = mode !== undefined && mode.kind === "ident" && mode.lower === "luminance";
         // What is written is gray levels of the mask for either mode, so the caller takes it as a luminosity mask.
-        const source: Coverage = new AlphaRenderer(this.document).coverage(width, height, Math.max(natural, this.density(arrangement)), luminous,
-            (page: PdfPage): void => {
-                this.images.paintImage(image.source, [0, 0, width, height], style, page);
-            });
-        const mask: Coverage = this.composed(arrangement, { width: source.width, height: source.height, alpha: luminous ? source.color : source.alpha,
+        const draw: (page: PdfPage) => void = (page: PdfPage): void => {
+            this.images.paintImage(image.source, [0, 0, width, height], style, page);
+        };
+        const density: number = Math.max(natural, this.density(arrangement));
+        const renderer: AlphaRenderer = new AlphaRenderer(this.document);
+        // CSS Masking 1 §7.10.1: the luminance takes the coefficients of luminanceToAlpha, which a luminosity soft mask of a viewer does not.
+        const source: Coverage = luminous ? renderer.rgb(width, height, density, draw) : renderer.coverage(width, height, density, false, draw);
+        const mask: Coverage = this.composed(arrangement, { width: source.width, height: source.height, alpha: luminous ? LuminanceMasks.values(source, false) : source.alpha,
             color: new Float32Array(0) }, DENSITY, false);
         const pixels: Buffer = Buffer.from(mask.alpha.map((value: number): number => Math.round(255 * Math.max(0, Math.min(1, value)))));
         this.place(area, this.shared({ width: mask.width, height: mask.height, channels: 1, bits: 8, pixels }, PdfColorSpaces.GRAY, true), pdf);

@@ -112,6 +112,7 @@
         <topicref href="tasks/transform-3d.dita"/>
         <topicref href="tasks/clip-elements.dita"/>
         <topicref href="tasks/mask-elements.dita"/>
+        <topicref href="tasks/filter-elements.dita"/>
         <topicref href="tasks/blend-elements.dita"/>
         <topicref href="references/effects-chapter-reference.dita"/>
     </chapter>

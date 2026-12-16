@@ -2,10 +2,10 @@
 <!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
 <concept id="intro-effects">
     <title>Shadows, opacity, transforms and masks</title>
-    <shortdesc>Effects change how an element is drawn without changing what it is. They make it transparent, move it, turn it or scale it, cut parts of it away, fade it with a mask, and mix it with what is behind it. This chapter shows how to apply them to the elements of an <xref href="../glossaries/SVG.dita">SVG</xref> drawing. The <xref href="../references/effects-chapter-reference.dita#effects-chapter-reference">effects reference</xref> at the end lists the properties.</shortdesc>
+    <shortdesc>Effects change how an element is drawn without changing what it is. They make it transparent, move it, turn it or scale it, cut parts of it away, fade it with a mask, and mix it with what is behind it. This chapter shows how to apply them to the elements of an <xref href="../glossaries/SVG.dita">SVG</xref> drawing and to the boxes of your document. The <xref href="../references/effects-chapter-reference.dita#effects-chapter-reference">effects reference</xref> at the end lists the properties.</shortdesc>
     <conbody>
         <p>An effect belongs to an element and to everything inside it. When you turn a group, its shapes turn with it. When you make a group transparent, CSSPager first draws the whole group as one picture and then makes that picture transparent, so shapes that overlap inside the group do not show through each other.</p>
-        <p>CSSPager applies the effects of this chapter to the elements of a drawing: shapes, text, images, groups, <codeph>use</codeph> elements and nested <codeph>svg</codeph> elements. The drawing itself comes from your XML or from a file, as the <xref href="../tasks/place-svg.dita#place-svg">SVG chapter</xref> explains.</p>
+        <p>CSSPager applies the effects of this chapter to the elements of a drawing: shapes, text, images, groups, <codeph>use</codeph> elements and nested <codeph>svg</codeph> elements. The properties <codeph>filter</codeph>, <codeph>backdrop-filter</codeph> and <codeph>mask-image</codeph> also work on the boxes of your document. The drawing itself comes from your XML or from a file, as the <xref href="../tasks/place-svg.dita#place-svg">SVG chapter</xref> explains.</p>
         <table frame="all">
             <tgroup cols="3">
                 <colspec colname="c1" colwidth="2*"/>
@@ -45,6 +45,11 @@
                         <entry><xref href="../tasks/mask-elements.dita#mask-elements">Mask elements</xref></entry>
                     </row>
                     <row>
+                        <entry>Blur, recolor or shadow an element, or what is behind it</entry>
+                        <entry><codeph>filter</codeph>, <codeph>backdrop-filter</codeph>, <codeph>color-interpolation-filters</codeph>, <codeph>flood-color</codeph>, <codeph>flood-opacity</codeph>, <codeph>lighting-color</codeph></entry>
+                        <entry><xref href="../tasks/filter-elements.dita#filter-elements">Filter elements</xref></entry>
+                    </row>
+                    <row>
                         <entry>Mix an element with what is behind it</entry>
                         <entry><codeph>mix-blend-mode</codeph>, <codeph>isolation</codeph></entry>
                         <entry><xref href="../tasks/blend-elements.dita#blend-elements">Blend elements</xref></entry>
@@ -63,13 +68,12 @@
             </tgroup>
         </table>
         <p>You set an effect with a rule of a style sheet, as with any other property. The SVG elements of a drawing have more ways to set style, which <xref href="../tasks/style-svg.dita#style-svg">Style a drawing</xref> explains.</p>
-        <p>CSSPager applies the effects of an element in a fixed order. First it places the element with its transform. Then it cuts the element with its clip, fades it with its mask, and finally draws it with its opacity and blend mode. The clip and the mask are in the transformed coordinates, so they move with the element.</p>
+        <p>CSSPager applies the effects of an element in a fixed order. First it places the element with its transform. Then it changes its look with its filter, cuts it with its clip, fades it with its mask, and finally draws it with its opacity and blend mode. The filter, the clip and the mask are in the transformed coordinates, so they move with the element.</p>
         <fig id="effects-order">
             <title>The order of the effects</title>
             <image href="../images/effects-order.svg" placement="break" scale="125">
-                <alt>Five boxes in a row joined by arrows: Drawing, Transform, Clip, Mask, and Opacity and blend.</alt>
+                <alt>Six boxes in a row joined by arrows: Drawing, Transform, Filter, Clip, Mask, and Opacity and blend.</alt>
             </image>
         </fig>
-        <!-- TODO: outline, filter, and clip-path and mask on the boxes of the document or on the svg element itself, stop the run; clip-path and mask work on the elements inside the drawing, filter is not painted there, and opacity, mix-blend-mode, isolation, transform, translate, rotate, scale and perspective work on the boxes of the document -->
     </conbody>
 </concept>

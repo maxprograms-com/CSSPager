@@ -119,8 +119,13 @@ export interface ImageFormat {
         growth: number): readonly [number, number, number, number] | undefined;
     clip?(href: string, pdf: PdfPage, place: readonly [number, number, number, number], area: readonly [number, number, number, number],
         boxes: (kind: string) => readonly [number, number, number, number] | undefined, rtl: boolean, scale: number): ImageResource | null | undefined;
+    mask?(href: string, place: readonly [number, number, number, number], area: readonly [number, number, number, number],
+        boxes: (kind: string) => readonly [number, number, number, number] | undefined, scale: number): readonly [ImageResource, boolean, boolean] | null | undefined;
     clipOutlines?(href: string, place: readonly [number, number, number, number], boxes: (kind: string) => readonly [number, number, number, number] | undefined,
         rtl: boolean): Array<Array<readonly [PathData, boolean]>> | null | undefined;
+    filter?(value: CssValue, style: ComputedStyle, box: readonly [number, number, number, number], source: readonly [PdfPage, readonly [number, number, number, number, number, number]],
+        area: readonly [number, number, number, number], backdrop: readonly [PdfPage, readonly [number, number, number, number, number, number]] | undefined,
+        scale: number, mirror: readonly [number, number, number, number] | undefined): ImageResource | null | undefined;
     outermost?(element: SourceElement): SourceElement | undefined;
     isElementSource?(element: SourceElement): boolean;
     elementSize?(element: SourceElement, width: number, height: number): readonly [number, number] | undefined;
@@ -233,6 +238,33 @@ export class ImageFormats {
         // of its own; undefined when it names none, which clips nothing, and null when it clips everything away.
         for (const registration of new Set<Registration>(this.elementFormats.values())) {
             const result: ImageResource | null | undefined = this.instance(registration).clip?.(href, pdf, place, area, boxes, rtl, scale);
+            if (result !== undefined) {
+                return result;
+            }
+        }
+        return undefined;
+    }
+
+    filter(value: CssValue, style: ComputedStyle, box: readonly [number, number, number, number], source: readonly [PdfPage, readonly [number, number, number, number, number, number]],
+        area: readonly [number, number, number, number], backdrop: readonly [PdfPage, readonly [number, number, number, number, number, number]] | undefined,
+        scale: number, mirror: readonly [number, number, number, number] | undefined): ImageResource | null | undefined {
+        // Filter Effects 1: the group of a box with the filter applied, each page with the matrix that takes its content coordinates to the
+        // default user space; undefined when no format can filter, null when the filter has no effect.
+        for (const registration of this.formats) {
+            const result: ImageResource | null | undefined = this.instance(registration).filter?.(value, style, box, source, area, backdrop, scale, mirror);
+            if (result !== undefined) {
+                return result;
+            }
+        }
+        return undefined;
+    }
+
+    mask(href: string, place: readonly [number, number, number, number], area: readonly [number, number, number, number],
+        boxes: (kind: string) => readonly [number, number, number, number] | undefined, scale: number): readonly [ImageResource, boolean, boolean] | null | undefined {
+        // CSS Masking 1 §7.1: the mask element that a URL names, as a mask in the space of the reference box, whether it is of luminance and whether
+        // its color-interpolation is linearRGB; undefined when it names none, which is a layer of transparent black.
+        for (const registration of new Set<Registration>(this.elementFormats.values())) {
+            const result: readonly [ImageResource, boolean, boolean] | null | undefined = this.instance(registration).mask?.(href, place, area, boxes, scale);
             if (result !== undefined) {
                 return result;
             }

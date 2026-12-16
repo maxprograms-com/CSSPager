@@ -19,12 +19,15 @@
  *******************************************************************************/
 
 import type { XMLElement } from "typesxml";
-import type { CssValue } from "../css/values/CssValue.js";
+import { ColorSpaces } from "../css/values/ColorSpaces.js";
+import type { ColorValue, CssValue } from "../css/values/CssValue.js";
 import type { StrokeStyle } from "../geometry/PathGeometry.js";
 import { PathGeometry } from "../geometry/PathGeometry.js";
 import type { ImageAlpha, ImageFormats, ImageSamples, ImageSize } from "../images/ImageFormats.js";
 import { BoxSizes } from "../layout/BoxSizes.js";
+import type { Coverage } from "../raster/AlphaRenderer.js";
 import { AlphaRenderer } from "../raster/AlphaRenderer.js";
+import { LuminanceMasks } from "../raster/LuminanceMasks.js";
 import type { PhysicalSides } from "../paint/BorderPainter.js";
 import { BorderImagePainter, type BorderImage } from "../paint/BorderImagePainter.js";
 import type { ColorOutput, PdfColor } from "../paint/ColorOutput.js";
@@ -44,6 +47,7 @@ import { PdfSyntax } from "../writer/PdfSyntax.js";
 import type { Box, Facet, Homography, Matrix, Matrix4, SvgPath } from "./SvgGeometry.js";
 import { SvgGeometry } from "./SvgGeometry.js";
 import { SvgElementImages } from "./SvgElementImages.js";
+import { SvgFilter } from "./SvgFilter.js";
 import type { SvgImage } from "./SvgImage.js";
 import type { SvgNode, SvgStyles } from "./SvgStyles.js";
 import { SvgText } from "./SvgText.js";
@@ -123,6 +127,9 @@ export class SvgPainter {
     private readonly images: SvgImage;
     private readonly geometry: SvgGeometry = new SvgGeometry();
     private readonly text: SvgText;
+    private readonly filter: SvgFilter;
+    private readonly luminance: LuminanceMasks;
+    private readonly spaces: ColorSpaces = new ColorSpaces();
     private maskPainter?: ImagePainter;
     private readonly sizes: BoxSizes = new BoxSizes(() => undefined);
     private readonly active: Set<XMLElement> = new Set<XMLElement>();
@@ -133,6 +140,8 @@ export class SvgPainter {
         this.colors = colors;
         this.images = images;
         this.text = new SvgText(document, formats, colors, this);
+        this.filter = new SvgFilter(formats, this);
+        this.luminance = new LuminanceMasks(document, formats);
     }
 
     paint(styles: SvgStyles, pdf: PdfPage, width: number, height: number, scale: number): ReadonlyArray<readonly [PageRectangle, string, boolean]> {
@@ -829,12 +838,21 @@ export class SvgPainter {
             return;
         }
         const border: readonly [ImageResource, boolean] | undefined = this.borderMask(node, style);
-        if (clip === undefined && mask === undefined && border === undefined && opacity === 1 && blend === "Normal"
+        const effect: CssValue | undefined = style.values["filter"] === undefined || this.keyword(style.values["filter"]) === "none" ? undefined : style.values["filter"];
+        if (effect === undefined && clip === undefined && mask === undefined && border === undefined && opacity === 1 && blend === "Normal"
             && (!blending || this.keyword(style.values["isolation"]) !== "isolate")) {
             draw();
             return;
         }
-        let group: ImageResource | undefined = this.group(draw);
+        // Filter Effects 1: "first any filter effect is applied, then any clipping, masking and opacity".
+        const filtered: ImageResource | null | undefined = effect === undefined ? null : this.filter.apply(effect, {
+            node, style, bbox: this.bbox(node, style, "fill"), ink: this.bbox(node, style, "ink"),
+            source: (area: Box, density: number): Coverage => this.rasterize(area, density, draw), backdrop: (area: Box, density: number): Coverage | undefined => this.backdrop(area, density)
+        });
+        if (filtered === undefined && effect !== undefined) {
+            return;
+        }
+        let group: ImageResource | undefined = filtered === null || filtered === undefined ? this.group(draw) : filtered;
         // CSS Masking 1 §8: mask-border-source and mask-image apply one after the other.
         for (const soft of [mask, border]) {
             if (group !== undefined && soft !== undefined) {
@@ -1081,6 +1099,110 @@ export class SvgPainter {
         return inverse === undefined ? undefined : this.geometry.transformBox(inverse, this.area);
     }
 
+    boxFilter(styles: SvgStyles, value: CssValue, style: ComputedStyle, box: Box, source: readonly [PdfPage, Matrix], area: Box, backdrop: readonly [PdfPage, Matrix] | undefined,
+        scale: number, mirror: Box | undefined): ImageResource | null | undefined {
+        // A box of the document: its group is a page already painted, in the pixels of the page, with the box as the object bounding box; the
+        // matrix of each page takes its content to the default user space, which the stream of a page leaves it in.
+        let result: ImageResource | null | undefined;
+        this.apart(() => {
+            this.scale = scale;
+            this.inDocument(styles, area[0] + area[2], area[1] + area[3], undefined, undefined, () => {
+                const from: (page: readonly [PdfPage, Matrix], region: Box, density: number) => Coverage = (page: readonly [PdfPage, Matrix], region: Box, density: number): Coverage =>
+                    new AlphaRenderer(this.document).rgbOfPage(page[0], this.geometry.concat([1, 0, 0, 1, -region[0], -region[1]], this.geometry.invert(page[1]) ?? SvgGeometry.IDENTITY),
+                        region[2], region[3], density);
+                result = this.filter.apply(value, {
+                    style, bbox: box, ink: area, mirror, source: (region: Box, density: number): Coverage => from(source, region, density),
+                    backdrop: (region: Box, density: number): Coverage | undefined => backdrop === undefined ? undefined : from(backdrop, region, density)
+                });
+            });
+        });
+        return result;
+    }
+
+    pixelScale(): number {
+        return this.scale;
+    }
+
+    lookupIn(styles: SvgStyles, href: string): readonly [XMLElement, SvgStyles] | undefined {
+        const saved: SvgStyles = this.styles;
+        this.styles = styles;
+        try {
+            return this.lookup(href);
+        } finally {
+            this.styles = saved;
+        }
+    }
+
+    rasterize(area: Box, density: number, draw: () => void): Coverage {
+        // A group in the user space as pixels of sRGB, which the filter primitives work on, over the area given in user units.
+        const shift: Matrix = [1, 0, 0, 1, -area[0], -area[1]];
+        return new AlphaRenderer(this.document).rgb(area[2], area[3], density, (page: PdfPage) => {
+            page.content.transform(shift[0], shift[1], shift[2], shift[3], shift[4], shift[5]);
+            this.drawIn(page, shift, [0, 0, area[2], area[3]], draw);
+        });
+    }
+
+    backdrop(area: Box, density: number): Coverage | undefined {
+        // The content of the current group that is already painted, over the area, as the filter input BackgroundImage.
+        const inverse: Matrix | undefined = this.geometry.invert(this.ctm);
+        if (inverse === undefined) {
+            return undefined;
+        }
+        return new AlphaRenderer(this.document).rgbOfPage(this.pdf, this.geometry.concat([1, 0, 0, 1, -area[0], -area[1]], inverse), area[2], area[3], density);
+    }
+
+    placedImage(image: ImageResource, area: Box): ImageResource {
+        // The pixels of a filter result, in a group of the user space like the ones that clipping and masking take.
+        const form: PdfPage = this.document.startForm(area[2], area[3], false);
+        this.drawIn(form, SvgGeometry.IDENTITY, area, () => {
+            this.pdf.content.save();
+            this.pdf.content.transform(area[2], 0, 0, -area[3], area[0], area[1] + area[3]);
+            this.pdf.content.paintXObject(this.pdf.useImage(image));
+            this.pdf.content.restore();
+        });
+        return this.document.finishForm(form, area, SvgGeometry.IDENTITY);
+    }
+
+    rgba(value: CssValue | undefined, style: ComputedStyle): readonly [number, number, number, number] | undefined {
+        const color: ColorValue | undefined = this.colors.colorValue(value, style);
+        if (color === undefined) {
+            return undefined;
+        }
+        const converted: ColorValue = this.spaces.convert(color, "srgb");
+        const clamp: (component: number | null) => number = (component: number | null): number => Math.min(1, Math.max(0, component ?? 0));
+        return [clamp(converted.components[0]), clamp(converted.components[1]), clamp(converted.components[2]), converted.alpha === null ? 1 : clamp(converted.alpha)];
+    }
+
+    paintRegion(node: SvgNode | undefined, style: ComputedStyle, stroking: boolean, region: Box, box?: Box): void {
+        // FillPaint and StrokePaint: the paint of the element over a rectangle; a box of the document gives its own box.
+        const value: CssValue | undefined = style.values[stroking ? "stroke" : "fill"];
+        const opacity: number = this.fraction(style.values[stroking ? "stroke-opacity" : "fill-opacity"]);
+        this.pdf.content.save();
+        if (this.paintWith(value, opacity, false, node, style, box ?? (node === undefined ? undefined : this.bbox(node, style))) && this.outline(this.geometry.rectangle(region[0], region[1], region[2], region[3], 0, 0))) {
+            this.painted(false);
+        }
+        this.pdf.content.restore();
+    }
+
+    rasterizeReference(styles: SvgStyles, href: string, area: Box, grid: Box, density: number, aspect: string | undefined, style: ComputedStyle, offset: Matrix): Coverage | undefined {
+        // Filter Effects 1, feImage: an element reference renders like use, and any other resource like an image element.
+        const url: string = styles.resolve(href);
+        const hash: number = url.indexOf("#");
+        const local: boolean = hash >= 0 && url.substring(0, hash) === styles.url.split("#")[0];
+        if (!local) {
+            return this.rasterize(grid, density, () => this.inDocument(styles, this.width, this.height, undefined, undefined, () => this.drawImage(url, this.formats.size(url), area, area[2], area[3], aspect, style)));
+        }
+        const target: readonly [XMLElement, SvgStyles] | undefined = this.lookupIn(styles, href);
+        if (target === undefined || !target[1].isSvg(target[0])) {
+            return undefined;
+        }
+        return this.rasterize(grid, density, () => this.guarded(target[0], () => this.inDocument(target[1], this.width, this.height, undefined, undefined, () => {
+            this.pdf.content.save();
+            this.transformed(offset, () => this.render({ element: target[0] }, style));
+            this.pdf.content.restore();
+        })));
+    }
+
     private spatial(node: SvgNode, style: ComputedStyle): Matrix4 {
         // CSS Transforms 2 §11: on clipPath, the gradients and pattern a transform with three-dimensional functions is ignored.
         const values: Readonly<Record<string, CssValue>> = style.values;
@@ -1144,7 +1266,14 @@ export class SvgPainter {
             const [box, reference]: readonly [Box, readonly [number | undefined, number | undefined] | undefined] = this.usedViewport(instance, instanceStyle, style, size);
             this.effects(instance, instanceStyle, SvgGeometry.IDENTITY, () => this.viewport(instance, instanceStyle, box, reference));
         });
-        this.guarded(element, this.boxless(style) ? instanced : () => this.effects(node, style, translation, instanced));
+        // The effects of the use element read its bounding box, which is the one of the element it references, so that element is guarded only
+        // while it is drawn and not while the effects are set up.
+        const guarded: () => void = () => this.guarded(element, instanced);
+        if (this.boxless(style)) {
+            guarded();
+            return;
+        }
+        this.effects(node, style, translation, guarded);
     }
 
     private usedViewport(instance: SvgNode, style: ComputedStyle, useStyle: ComputedStyle, size: readonly [number, number]): readonly [Box, readonly [number | undefined, number | undefined] | undefined] {
@@ -1547,7 +1676,7 @@ export class SvgPainter {
         return this.withoutEmptyDashes(lengths.map((length: number) => length * scale), this.styles.pixels(style.values["stroke-dashoffset"], diagonal) * scale, style);
     }
 
-    paintWith(value: CssValue | undefined, opacity: number, stroking: boolean, node: SvgNode, style: ComputedStyle, box: Box | undefined): boolean {
+    paintWith(value: CssValue | undefined, opacity: number, stroking: boolean, node: SvgNode | undefined, style: ComputedStyle, box: Box | undefined): boolean {
         // SVG 2 §13.2: none, a colour, context-fill and context-stroke, or a paint server with an optional fallback colour,
         // which a reference to anything but a paint server falls back to.
         delete this.tiling;
@@ -1572,8 +1701,8 @@ export class SvgPainter {
         const target: readonly [XMLElement, SvgStyles] | undefined = this.lookup(url.href);
         const name: string = target === undefined || !target[1].isSvg(target[0]) ? "" : target[1].localName(target[0]);
         if (target !== undefined && (name === "linearGradient" || name === "radialGradient" || name === "pattern")) {
-            const bounds: Box | undefined = box ?? this.bbox(node, style);
-            return name === "pattern" ? this.pattern(target[0], target[1], opacity, stroking, bounds, this.projection === undefined ? undefined : this.bbox(node, style, "stroke"))
+            const bounds: Box | undefined = box ?? (node === undefined ? undefined : this.bbox(node, style));
+            return name === "pattern" ? this.pattern(target[0], target[1], opacity, stroking, bounds, this.projection === undefined || node === undefined ? undefined : this.bbox(node, style, "stroke"))
                 : this.gradient(target[0], target[1], opacity, stroking, bounds);
         }
         const fallback: CssValue | undefined = items.find((item: CssValue) => item !== url);
@@ -2030,12 +2159,16 @@ export class SvgPainter {
         if (width <= 0 || height <= 0) {
             return;
         }
+        this.drawImage(url, natural, box, width, height, this.styles.attribute(node.element, "preserveAspectRatio"), style);
+    }
+
+    private drawImage(url: string, natural: ImageSize | undefined, box: Box, width: number, height: number, aspect: string | undefined, style: ComputedStyle): void {
         const known: boolean = natural?.width !== undefined && natural.height !== undefined;
         const drawn: readonly [number, number] = known ? [natural?.width as number, natural?.height as number] : [width, height];
         if (drawn[0] <= 0 || drawn[1] <= 0) {
             return;
         }
-        const fit: Matrix = known ? this.geometry.fit([0, 0, drawn[0], drawn[1]], this.styles.attribute(node.element, "preserveAspectRatio"), box[0], box[1], width, height)
+        const fit: Matrix = known ? this.geometry.fit([0, 0, drawn[0], drawn[1]], aspect, box[0], box[1], width, height)
             : this.geometry.translation(box[0], box[1]);
         const rendering: string = this.keyword(style.values["image-rendering"]) ?? "auto";
         const shown: readonly [number, number] = [drawn[0] * Math.hypot(fit[0], fit[1]) * this.scale, drawn[1] * Math.hypot(fit[2], fit[3]) * this.scale];
@@ -2666,12 +2799,14 @@ export class SvgPainter {
         if (reference.kind !== "url" || !this.styles.resolve(reference.href).includes("#")) {
             return this.imageLayer(reference, index, node, style);
         }
-        const element: readonly [ImageResource, boolean] | null = this.maskElement(reference.href, node, style);
-        if (element === null) {
+        const element: readonly [ImageResource, boolean, boolean] | null = this.maskElement(reference.href, node, style);
+        const area: Box | undefined = this.localArea();
+        if (element === null || area === undefined) {
             return null;
         }
         const mode: string | undefined = this.keyword(this.layerOf(style.values["mask-mode"], index));
-        return [element[0], mode === "alpha" ? false : (mode === "luminance" ? true : element[1])];
+        const luminous: boolean = mode === "alpha" ? false : (mode === "luminance" ? true : element[1]);
+        return [luminous ? this.luminance.convert(element[0], area, this.scale, element[2]) : element[0], luminous];
     }
 
     private imageLayer(image: CssValue, index: number, node: SvgNode, style: ComputedStyle): readonly [ImageResource, boolean] | null {
@@ -2696,7 +2831,8 @@ export class SvgPainter {
             }
             this.pdf.content.restore();
         });
-        return [this.document.finishForm(form, area, SvgGeometry.IDENTITY), this.keyword(this.layerOf(style.values["mask-mode"], index)) === "luminance"];
+        const content: ImageResource = this.document.finishForm(form, area, SvgGeometry.IDENTITY);
+        return this.keyword(this.layerOf(style.values["mask-mode"], index)) === "luminance" ? [this.luminance.convert(content, area, this.scale, false), true] : [content, false];
     }
 
     private maskBox(name: string, node: SvgNode, style: ComputedStyle): Box | undefined {
@@ -2773,18 +2909,45 @@ export class SvgPainter {
         return this.document.finishForm(form, area, SvgGeometry.IDENTITY, PdfColorSpaces.GRAY);
     }
 
-    private maskElement(href: string, node: SvgNode, style: ComputedStyle): readonly [ImageResource, boolean] | null {
+    private maskElement(href: string, node: SvgNode, style: ComputedStyle): readonly [ImageResource, boolean, boolean] | null {
         // CSS Masking 1 §9.1: the mask region in the units of maskUnits and its content in those of maskContentUnits, as a
         // luminance or an alpha mask.
         const target: readonly [XMLElement, SvgStyles] | undefined = this.lookup(href);
-        if (target === undefined || !target[1].isSvg(target[0], "mask") || this.active.has(target[0])) {
+        return target === undefined ? null : this.maskOf(target, () => this.ownBox(node, style));
+    }
+
+    maskFor(styles: SvgStyles, element: XMLElement, place: Box, area: Box, boxes: (kind: string) => Box | undefined, scale: number): readonly [ImageResource, boolean, boolean] | null {
+        // A mask that a box of the CSS box model names: its user space has its origin at the top left of the reference box, as for clipFor,
+        // and the object bounding box is the box of fill-box.
+        const saved: readonly [number, Array<readonly [PageRectangle, string, boolean]>, number, number, Matrix, Matrix] =
+            [this.scale, this.links, this.formHeight, this.quiet, this.ctm, this.origin];
+        this.scale = scale;
+        this.links = [];
+        this.formHeight = 0;
+        this.quiet = 1;
+        this.ctm = SvgGeometry.IDENTITY;
+        this.origin = SvgGeometry.IDENTITY;
+        let result: readonly [ImageResource, boolean, boolean] | null = null;
+        try {
+            styles.setViewport(place[2], place[3]);
+            this.withProfiles(styles, () => this.inDocument(styles, place[2], place[3], undefined, undefined, () => {
+                result = this.maskOf([element, styles], () => boxes("fill"), area);
+            }));
+        } finally {
+            [this.scale, this.links, this.formHeight, this.quiet, this.ctm, this.origin] = saved;
+        }
+        return result;
+    }
+
+    private maskOf(target: readonly [XMLElement, SvgStyles], bounds: () => Box | undefined, painting?: Box): readonly [ImageResource, boolean, boolean] | null {
+        if (!target[1].isSvg(target[0], "mask") || this.active.has(target[0])) {
             return null;
         }
         const [element, styles]: readonly [XMLElement, SvgStyles] = target;
         const [maskNode, maskStyle]: readonly [SvgNode, ComputedStyle] = styles.placed(element);
         const units: boolean = styles.attribute(element, "maskUnits") !== "userSpaceOnUse";
         const contentUnits: boolean = styles.attribute(element, "maskContentUnits") === "objectBoundingBox";
-        const box: Box | undefined = units || contentUnits ? this.ownBox(node, style) : undefined;
+        const box: Box | undefined = units || contentUnits ? bounds() : undefined;
         if ((units || contentUnits) && (box === undefined || box[2] === 0 || box[3] === 0)) {
             return null;
         }
@@ -2796,7 +2959,7 @@ export class SvgPainter {
         if (units && box !== undefined) {
             region = [box[0] + region[0] * box[2], box[1] + region[1] * box[3], region[2] * box[2], region[3] * box[3]];
         }
-        const area: Box | undefined = this.localArea();
+        const area: Box | undefined = painting ?? this.localArea();
         if (region[2] <= 0 || region[3] <= 0 || area === undefined) {
             return null;
         }
@@ -2807,7 +2970,8 @@ export class SvgPainter {
                     this.inDocument(styles, this.width, this.height, undefined, undefined, () => this.guarded(element, () => this.quietly(() => this.children(maskNode, maskStyle, false)))));
             }
         });
-        return [this.document.finishForm(form, area, SvgGeometry.IDENTITY), this.keyword(maskStyle.values["mask-type"]) !== "alpha"];
+        return [this.document.finishForm(form, area, SvgGeometry.IDENTITY), this.keyword(maskStyle.values["mask-type"]) !== "alpha",
+            this.keyword(maskStyle.values["color-interpolation"]) === "linearrgb"];
     }
 
     private bbox(node: SvgNode, style: ComputedStyle, kind: string = "fill"): Box | undefined {

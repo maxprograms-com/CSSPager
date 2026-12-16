@@ -40,11 +40,14 @@ import type { Size } from "../pdf/PageCanvas.js";
 import type { QueryContainer } from "../pdf/StyleComputer.js";
 import { StyleComputer } from "../pdf/StyleComputer.js";
 import { UserAgentRules } from "../pdf/UserAgentRules.js";
+import type { Coverage } from "../raster/AlphaRenderer.js";
+import { AlphaRenderer } from "../raster/AlphaRenderer.js";
 import type { ColorSpaceResource } from "../writer/PdfColorSpaces.js";
+import { PdfColorSpaces } from "../writer/PdfColorSpaces.js";
 import type { PdfDocument } from "../writer/PdfDocument.js";
 import type { ImageResource, PageRectangle, PdfPage } from "../writer/PdfPage.js";
 import { SVG_PROPERTIES, SVG_TYPES } from "./generated/SvgDefinitions.js";
-import type { Box, SvgPath } from "./SvgGeometry.js";
+import type { Box, Matrix, SvgPath } from "./SvgGeometry.js";
 import { SvgGeometry } from "./SvgGeometry.js";
 import { SvgPainter } from "./SvgPainter.js";
 import { SvgParser } from "./SvgParser.js";
@@ -112,18 +115,46 @@ export class SvgImage implements ImageFormat {
     }
 
     clip(href: string, pdf: PdfPage, place: Box, area: Box, boxes: (kind: string) => Box | undefined, rtl: boolean, scale: number): ImageResource | null | undefined {
-        const found: readonly [XMLElement, SvgStyles] | undefined = this.clipTarget(href);
+        const found: readonly [XMLElement, SvgStyles] | undefined = this.clipTarget(href, "clipPath");
         return found === undefined ? undefined : this.painter.clipFor(found[1], found[0], pdf, place, area, boxes, rtl, scale);
     }
 
+    mask(href: string, place: Box, area: Box, boxes: (kind: string) => Box | undefined, scale: number): readonly [ImageResource, boolean, boolean] | null | undefined {
+        const found: readonly [XMLElement, SvgStyles] | undefined = this.clipTarget(href, "mask");
+        return found === undefined ? undefined : this.painter.maskFor(found[1], found[0], place, area, boxes, scale);
+    }
+
+    filter(value: CssValue, style: ComputedStyle, box: Box, source: readonly [PdfPage, Matrix], area: Box, backdrop: readonly [PdfPage, Matrix] | undefined,
+        scale: number, mirror: Box | undefined): ImageResource | null | undefined {
+        return this.painter.boxFilter(this.filterStyles(value), value, style, box, source, area, backdrop, scale, mirror);
+    }
+
+    private filterStyles(value: CssValue): SvgStyles {
+        // A filter that a box names is an element of the document, found in the styles of the outermost svg element that holds it, or of a
+        // file; a chain of functions has no element to look for.
+        for (const item of value.kind === "list" ? value.items : [value]) {
+            const hash: number = item.kind === "url" ? item.href.indexOf("#") : -1;
+            if (item.kind === "url" && hash >= 0) {
+                const address: string = item.href.substring(0, hash);
+                const element: SourceElement | undefined = address.length === 0 || address === this.input.documentUri
+                    ? this.documentElement(BaseUrls.percentDecoded(item.href.substring(hash + 1)).toString("utf8")) : undefined;
+                const root: SourceElement | undefined = element === undefined ? undefined : this.outermost(element);
+                if (root !== undefined) {
+                    return this.documentStyles(root);
+                }
+            }
+        }
+        return this.documentStyles(this.input.root);
+    }
+
     clipOutlines(href: string, place: Box, boxes: (kind: string) => Box | undefined, rtl: boolean): Array<Array<readonly [SvgPath, boolean]>> | null | undefined {
-        const found: readonly [XMLElement, SvgStyles] | undefined = this.clipTarget(href);
+        const found: readonly [XMLElement, SvgStyles] | undefined = this.clipTarget(href, "clipPath");
         return found === undefined ? undefined : this.painter.clipOutlines(found[1], found[0], place, boxes, rtl);
     }
 
-    private clipTarget(href: string): readonly [XMLElement, SvgStyles] | undefined {
-        // CSS Masking 1 §5.1: a reference to anything but a clipPath element applies no clipping; CSS Values 4 §4.5.1: a fragment-only URL
-        // names an element of the document.
+    private clipTarget(href: string, kind: string): readonly [XMLElement, SvgStyles] | undefined {
+        // CSS Masking 1 §5.1: a reference to anything but a clipPath element applies no clipping, and §7.1 a reference to anything but a mask
+        // element or an image is a transparent layer; CSS Values 4 §4.5.1: a fragment-only URL names an element of the document.
         const hash: number = href.indexOf("#");
         if (hash < 0) {
             return undefined;
@@ -138,7 +169,7 @@ export class SvgImage implements ImageFormat {
             const element: XMLElement | undefined = styles?.element(id);
             found = styles === undefined || element === undefined ? undefined : [element, styles];
         }
-        return found === undefined || !found[1].isSvg(found[0], "clipPath") ? undefined : found;
+        return found === undefined || !found[1].isSvg(found[0], kind) ? undefined : found;
     }
 
     private documentClip(id: string): readonly [XMLElement, SvgStyles] | undefined {
@@ -376,13 +407,58 @@ export class SvgImage implements ImageFormat {
     }
 
     samples(href: string): readonly [ImageSamples, ColorSpaceResource] | undefined {
-        this.images.unsupported(href, "the rendering of an SVG image into samples");
-        return this.images.placeholderSamples(href);
+        // The image is drawn at its natural size, one user unit to one pixel, over a transparent backdrop.
+        const found: Coverage | undefined = this.rendered(href, (renderer: AlphaRenderer, width: number, height: number, draw: (page: PdfPage) => void) =>
+            renderer.rgb(width, height, 1, draw));
+        if (found === undefined) {
+            return undefined;
+        }
+        const count: number = found.width * found.height;
+        const pixels: Buffer = Buffer.alloc(count * 3);
+        const alpha: Buffer = Buffer.alloc(count);
+        for (let index: number = 0; index < count; index++) {
+            const covered: number = Math.min(1, Math.max(0, found.alpha[index]));
+            alpha[index] = Math.round(covered * 255);
+            for (let channel: number = 0; channel < 3 && covered > 0; channel++) {
+                pixels[index * 3 + channel] = Math.round(Math.min(1, Math.max(0, found.color[index * 3 + channel] / covered)) * 255);
+            }
+        }
+        return [{ width: found.width, height: found.height, channels: 3, bits: 8, pixels, alpha }, PdfColorSpaces.RGB];
     }
 
     alpha(href: string): ImageAlpha | undefined {
-        this.images.unsupported(href, "the rendering of an SVG image into an alpha channel");
-        return this.images.placeholderAlpha(href);
+        const found: Coverage | undefined = this.rendered(href, (renderer: AlphaRenderer, width: number, height: number, draw: (page: PdfPage) => void) =>
+            renderer.coverage(width, height, 1, false, draw));
+        if (found === undefined) {
+            return undefined;
+        }
+        const alpha: Buffer = Buffer.alloc(found.width * found.height);
+        for (let index: number = 0; index < alpha.length; index++) {
+            alpha[index] = Math.round(255 * Math.min(1, Math.max(0, found.alpha[index])));
+        }
+        return { width: found.width, height: found.height, bits: 8, alpha };
+    }
+
+    private rendered(href: string, render: (renderer: AlphaRenderer, width: number, height: number, draw: (page: PdfPage) => void) => Coverage): Coverage | undefined {
+        // An image without a size of its own is drawn into the default object size.
+        if (this.drawing.has(href)) {
+            this.images.report(href, "refers to itself");
+            return undefined;
+        }
+        const data: Buffer | undefined = this.images.bytes(href);
+        const styles: SvgStyles | undefined = data === undefined ? undefined : this.read(href, data);
+        if (styles === undefined) {
+            return undefined;
+        }
+        const natural: ImageAlpha = this.images.placeholderAlpha(href);
+        this.drawing.add(href);
+        try {
+            return render(new AlphaRenderer(this.document), natural.width, natural.height, (page: PdfPage) => {
+                this.painter.paint(styles, page, natural.width, natural.height, 1);
+            });
+        } finally {
+            this.finished(href);
+        }
     }
 
     form(href: string, data: Buffer, width: number, height: number, scale: number): ImageResource | undefined {

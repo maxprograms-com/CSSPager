@@ -37,6 +37,7 @@ import { SvgGeometry } from "../svg/SvgGeometry.js";
 import type { Matrix4, SvgPath } from "../svg/SvgGeometry.js";
 import type { PdfDocument } from "../writer/PdfDocument.js";
 import { PdfSyntax } from "../writer/PdfSyntax.js";
+import { PdfColorSpaces } from "../writer/PdfColorSpaces.js";
 import type { ImageResource, PageRectangle, PdfPage } from "../writer/PdfPage.js";
 import type { BackgroundPlace, BackgroundShape } from "./BackgroundPainter.js";
 import { BackgroundPainter } from "./BackgroundPainter.js";
@@ -48,6 +49,7 @@ import type { BorderShape, Clipping, ShapeRegion } from "./BorderShapePainter.js
 import { BorderShapePainter } from "./BorderShapePainter.js";
 import type { CornerRadii, CornerShapes, Corners } from "./CornerContour.js";
 import { CornerContour } from "./CornerContour.js";
+import { LuminanceMasks } from "../raster/LuminanceMasks.js";
 import { GapDecorations } from "./GapDecorations.js";
 import type { ColorOutput } from "./ColorOutput.js";
 import type { ImageMarks } from "./ImagePainter.js";
@@ -165,7 +167,7 @@ const SIDE_NAMES: ReadonlyArray<string> = ["block-start", "inline-end", "block-e
 const PHYSICAL_NAMES: ReadonlyArray<string> = ["top", "right", "bottom", "left"];
 const RULE_WIDTHS: ReadonlyMap<string, number> = new Map<string, number>([["thin", 1], ["medium", 3], ["thick", 5]]);
 const HIDDEN: ReadonlySet<string> = new Set<string>(["hidden", "collapse", "force-hidden"]);
-const UNPAINTED: ReadonlyArray<string> = ["filter", "backdrop-filter", "mask-image"];
+const MASK_OPERATORS: Readonly<Record<string, string>> = { add: "Screen", intersect: "Multiply", exclude: "Exclusion" };
 const OUTLINE_MEDIUM: number = 3;
 const REGION_FLATNESS: number = 0.05;
 const PIECE_TOLERANCE: number = 0.001;
@@ -204,6 +206,7 @@ export class PagePainter {
     private readonly borderShapes: BorderShapePainter;
     private readonly images: ImagePainter;
     private readonly borderImages: BorderImagePainter;
+    private readonly luminance: LuminanceMasks;
     private readonly shadows: ShadowPainter;
     private annotated?: PdfPage;
     private readonly geometry: SvgGeometry = new SvgGeometry();
@@ -211,6 +214,8 @@ export class PagePainter {
     private lens?: Homography;
     private space?: Space;
     private footprint?: Box;
+    private backdropRoot: readonly [PdfPage, Matrix] | undefined;
+    private plane: Layer | undefined;
     private moved: boolean = false;
     private outlined: number = 0;
     private base: Matrix = PathGeometry.IDENTITY;
@@ -256,6 +261,7 @@ export class PagePainter {
         this.text.textOf = (fragment: BoxFragment, transform: Transform, frame: number, line: LineFragment | undefined, stroked: boolean, mode: string): Rectangle | undefined =>
             this.textBox(fragment, transform, frame, line, stroked, mode);
         this.borderImages = new BorderImagePainter(this.images, setup.images, document, this.sizes);
+        this.luminance = new LuminanceMasks(document, setup.images);
         this.backgrounds = new BackgroundPainter(colors, this.borders, this.images, document);
         this.shadows = new ShadowPainter(this.sizes, this.borders, colors, document,
             (rectangle: Rectangle, distance: number, corners: Corners): readonly [Rectangle, Corners] => this.spread(rectangle, [-distance, -distance, -distance, -distance], corners));
@@ -786,7 +792,7 @@ export class PagePainter {
         const clip: CssValue | undefined = values["clip"];
         const painted: boolean = (this.displays.containment(values, box.display, box.replaced) & DisplayTypes.PAINT_CONTAINMENT) !== 0;
         return !clipping && !painted && (clip === undefined || (clip.kind === "ident" && clip.lower === "auto"))
-            && ["filter", "clip-path", "mask-image", "mask-border-source"].every((property: string) => PagePainter.isNone(values[property]));
+            && ["filter", "backdrop-filter", "clip-path", "mask-image", "mask-border-source"].every((property: string) => PagePainter.isNone(values[property]));
     }
 
     private establish(entry: Layer, pdf: PdfPage, root: boolean): void {
@@ -898,24 +904,119 @@ export class PagePainter {
     private grouped(entry: Layer, pdf: PdfPage, draw: (target: PdfPage) => void): void {
         // Compositing 1 §3.1: the stacking context of a grouping box is painted into a group composited with the box's opacity and blend
         // mode as one object; the group is a form in the page's pixels and holds no tiling patterns, whose matrices a form would change.
-        const grouping: Grouping | undefined = this.grouping(entry.fragment.box.style);
-        if (grouping === undefined) {
-            draw(pdf);
+        // Filter Effects 2 §3: what a backdrop filter reads is the image of the nearest ancestor that makes a Backdrop Root, which is the target
+        // that this box is painted on.
+        const saved: readonly [PdfPage, Matrix] | undefined = this.backdropRoot;
+        this.backdropRoot = [pdf, this.base];
+        try {
+            const grouping: Grouping | undefined = this.grouping(entry.fragment.box.style);
+            if (grouping === undefined) {
+                draw(pdf);
+                return;
+            }
+            const area: Box = [this.reach.x, this.reach.y, this.reach.width, this.reach.height];
+            const group: PdfPage = this.document.startForm(area[2], area[3], false);
+            const base: Matrix = this.base;
+            this.base = PathGeometry.IDENTITY;
+            try {
+                draw(group);
+            } finally {
+                this.base = base;
+            }
+            pdf.content.save();
+            pdf.content.graphicsState(pdf.useState(grouping.alpha, grouping.alpha, grouping.blend));
+            pdf.content.paintXObject(pdf.useImage(this.document.finishForm(group, area, PathGeometry.IDENTITY)));
+            pdf.content.restore();
+        } finally {
+            this.backdropRoot = saved;
+        }
+    }
+
+    private effected(entry: Layer, pdf: PdfPage, paint: (target: PdfPage) => void): void {
+        // Filter Effects 1 §5: "first any filter effect is applied, then any clipping, masking and opacity", so the filter is the innermost
+        // group of a box. Filter Effects 2 §2.1: the filtered backdrop is drawn into the group under the box, so that the filter, the clip,
+        // the mask and the opacity apply to both; a filter that renders nothing paints nothing.
+        const values: Readonly<Record<string, CssValue>> = entry.fragment.box.style.values;
+        const filter: CssValue | undefined = PagePainter.isNone(values["filter"]) ? undefined : values["filter"];
+        const backdrop: CssValue | undefined = PagePainter.isNone(values["backdrop-filter"]) ? undefined : values["backdrop-filter"];
+        if (filter === undefined && backdrop === undefined) {
+            paint(pdf);
             return;
         }
+        const root: readonly [PdfPage, Matrix] = this.backdropRoot ?? [pdf, this.base];
         const area: Box = [this.reach.x, this.reach.y, this.reach.width, this.reach.height];
         const group: PdfPage = this.document.startForm(area[2], area[3], false);
+        if (backdrop !== undefined && this.plane !== entry) {
+            this.backdropped(entry, group, root, backdrop);
+        }
         const base: Matrix = this.base;
         this.base = PathGeometry.IDENTITY;
         try {
-            draw(group);
+            paint(group);
         } finally {
             this.base = base;
         }
-        pdf.content.save();
-        pdf.content.graphicsState(pdf.useState(grouping.alpha, grouping.alpha, grouping.blend));
-        pdf.content.paintXObject(pdf.useImage(this.document.finishForm(group, area, PathGeometry.IDENTITY)));
-        pdf.content.restore();
+        let content: ImageResource = this.document.finishForm(group, area, PathGeometry.IDENTITY);
+        if (filter !== undefined) {
+            const result: ImageResource | null | undefined = this.filtered(entry, group, filter, root);
+            if (result === undefined) {
+                return;
+            }
+            content = result === null ? content : result;
+        }
+        pdf.content.paintXObject(pdf.useImage(content));
+    }
+
+    private backdropped(entry: Layer, target: PdfPage, source: readonly [PdfPage, Matrix], filter: CssValue, homography?: Homography): void {
+        // Filter Effects 2 §2.1: the filter applies to the whole backdrop image, which is then clipped to the border box with its rounded
+        // corners; a box on a projected plane covers the quadrilateral its corners project to.
+        const fragment: BoxFragment = entry.fragment;
+        const [rectangle, corners]: readonly [Rectangle, Corners] = this.shapeBox(fragment, entry.transform, "border-box");
+        if (rectangle.width <= 0 || rectangle.height <= 0) {
+            return;
+        }
+        let box: Box = [rectangle.x, rectangle.y, rectangle.width, rectangle.height];
+        let quad: Array<readonly [number, number]> | undefined;
+        if (homography !== undefined) {
+            const points: Array<readonly [number, number] | undefined> = [[rectangle.x, rectangle.y], [rectangle.x + rectangle.width, rectangle.y],
+                [rectangle.x + rectangle.width, rectangle.y + rectangle.height], [rectangle.x, rectangle.y + rectangle.height]]
+                .map((point: Array<number>) => this.geometry.project(homography, point[0], point[1]));
+            if (points.some((point: readonly [number, number] | undefined) => point === undefined)) {
+                return;
+            }
+            quad = points as Array<readonly [number, number]>;
+            const left: number = Math.min(...quad.map((point: readonly [number, number]) => point[0]));
+            const top: number = Math.min(...quad.map((point: readonly [number, number]) => point[1]));
+            box = [left, top, Math.max(...quad.map((point: readonly [number, number]) => point[0])) - left, Math.max(...quad.map((point: readonly [number, number]) => point[1])) - top];
+        }
+        // What lies outside the border box only matters through the growth of the filter, which its regions add, so the image that is read is
+        // the box and not the page; a smaller image keeps the sampling density at its best.
+        const result: ImageResource | null | undefined = this.setup.images.filter(filter, fragment.box.style, box, source, box, undefined, 1, box);
+        if (result === undefined || result === null) {
+            return;
+        }
+        target.content.save();
+        if (quad === undefined) {
+            this.borders.shape(rectangle, corners, target);
+        } else {
+            target.content.moveTo(quad[0][0], quad[0][1]);
+            target.content.lineTo(quad[1][0], quad[1][1]);
+            target.content.lineTo(quad[2][0], quad[2][1]);
+            target.content.lineTo(quad[3][0], quad[3][1]);
+            target.content.closePath();
+        }
+        target.content.clip(false);
+        target.content.paintXObject(target.useImage(result));
+        target.content.restore();
+    }
+
+    private filtered(entry: Layer, group: PdfPage, filter: CssValue, backdrop: readonly [PdfPage, Matrix]): ImageResource | null | undefined {
+        // The object bounding box of a box is its border box, and what the filter can reach is what the box and its descendants paint.
+        const fragment: BoxFragment = entry.fragment;
+        const own: readonly [number, number, number, number] = this.sizes.mapped(entry.transform, fragment.inline, fragment.block, fragment.inlineSize, fragment.blockSize);
+        const box: Box = [own[0], own[1], own[2], own[3]];
+        const ink: Box = this.geometry.union(this.ink(entry, { popped: new Set<BoxFragment>(), extending: new Set<BoxFragment>() }), box) ?? box;
+        return this.setup.images.filter(filter, fragment.box.style, box, [group, PathGeometry.IDENTITY], ink, backdrop, 1, undefined);
     }
 
     private borderMasked(entry: Layer, pdf: PdfPage, draw: (target: PdfPage) => void): void {
@@ -956,8 +1057,153 @@ export class PagePainter {
         pdf.content.restore();
     }
 
+    private imageMasked(entry: Layer, pdf: PdfPage, draw: (target: PdfPage) => void): void {
+        // CSS Masking 1 §7.1 and §7.10.2: each mask-image is a layer, the first on top, and each layer but the lowest composites with those below
+        // it; the box and its descendants are one group painted through the combined mask.
+        const value: CssValue | undefined = entry.fragment.box.style.values["mask-image"];
+        if (value === undefined || PagePainter.isNone(value)) {
+            draw(pdf);
+            return;
+        }
+        const references: ReadonlyArray<CssValue> = value.kind === "list" ? value.items : [value];
+        const area: Box = [this.reach.x, this.reach.y, this.reach.width, this.reach.height];
+        const layers: Array<readonly [PdfPage, boolean] | null> = references.map((reference: CssValue, index: number) => this.maskLayer(entry, reference, index, area));
+        if (layers.length === 1 && layers[0] === null) {
+            this.veiledMarks(entry.fragment, entry.transform, entry.frame, undefined, false);
+            return;
+        }
+        const group: PdfPage = this.document.startForm(area[2], area[3], false);
+        const base: Matrix = this.base;
+        this.base = PathGeometry.IDENTITY;
+        try {
+            draw(group);
+        } finally {
+            this.base = base;
+        }
+        let mask: PdfPage;
+        let luminosity: boolean;
+        if (layers.length === 1) {
+            [mask, luminosity] = layers[0] as readonly [PdfPage, boolean];
+        } else {
+            const values: Readonly<Record<string, CssValue>> = entry.fragment.box.style.values;
+            let combined: ImageResource = this.maskCoverage(layers[layers.length - 1], area);
+            for (let index: number = layers.length - 2; index >= 0; index--) {
+                combined = this.maskComposite(this.maskCoverage(layers[index], area), combined, this.keyword(this.maskValue(values["mask-composite"], index)), area);
+            }
+            mask = this.document.startForm(area[2], area[3], false);
+            mask.content.paintXObject(mask.useImage(combined));
+            luminosity = true;
+        }
+        pdf.content.save();
+        this.document.applyMask(pdf, mask, area, luminosity);
+        pdf.content.paintXObject(pdf.useImage(this.document.finishForm(group, area, PathGeometry.IDENTITY)));
+        pdf.content.restore();
+    }
+
+    private maskLayer(entry: Layer, reference: CssValue, index: number, area: Box): readonly [PdfPage, boolean] | null {
+        // CSS Masking 1 §7.1 and §7.2: the image is positioned in the mask-origin box, repeated, and painted inside the mask-clip box, or all
+        // over with no-clip; with match-source an image is an alpha mask, and luminance takes its luminance. A none, or a reference that names
+        // no image, is a layer of transparent black.
+        if (reference.kind === "ident" && reference.lower === "none") {
+            return null;
+        }
+        const fragment: BoxFragment = entry.fragment;
+        const style: ComputedStyle = fragment.box.style;
+        const values: Readonly<Record<string, CssValue>> = style.values;
+        if (reference.kind === "url" && reference.href.includes("#")) {
+            // §7.2: mask-mode, when it is not match-source, replaces the mask-type of the mask element.
+            const place: Box = this.clipReference(fragment, entry.transform);
+            const found: readonly [ImageResource, boolean, boolean] | null | undefined = this.setup.images.mask(reference.href, place,
+                [area[0] - place[0], area[1] - place[1], area[2], area[3]], this.boxesOf(fragment, entry.transform, place), this.scaleAt(place));
+            if (found === null) {
+                return null;
+            }
+            if (found !== undefined) {
+                const mode: string = this.keyword(this.maskValue(values["mask-mode"], index));
+                const element: PdfPage = this.document.startForm(area[2], area[3], false);
+                element.content.save();
+                element.content.transform(1, 0, 0, 1, place[0], place[1]);
+                element.content.paintXObject(element.useImage(found[0]));
+                element.content.restore();
+                const luminous: boolean = mode === "alpha" ? false : (mode === "luminance" ? true : found[1]);
+                return luminous ? [this.luminous(element, area, found[2]), true] : [element, false];
+            }
+        }
+        const [origin]: readonly [Rectangle, Corners] = this.shapeBox(fragment, entry.transform, this.keyword(this.maskValue(values["mask-origin"], index)));
+        const clipName: string = this.keyword(this.maskValue(values["mask-clip"], index));
+        const clip: readonly [Rectangle, Corners] | undefined = clipName === "no-clip" ? undefined : this.shapeBox(fragment, entry.transform, clipName);
+        if (clip !== undefined && (clip[0].width <= 0 || clip[0].height <= 0)) {
+            return null;
+        }
+        const form: PdfPage = this.document.startForm(area[2], area[3], false);
+        form.content.save();
+        if (clip !== undefined) {
+            this.borders.shape(clip[0], clip[1], form);
+            form.content.clip(false);
+        }
+        this.images.tile(reference, this.images.maskTile(this.maskValue(values["mask-position"], index), this.maskValue(values["mask-size"], index),
+            this.maskValue(values["mask-repeat"], index)), origin, clip === undefined ? { x: area[0], y: area[1], width: area[2], height: area[3] } : clip[0],
+            PathGeometry.IDENTITY, style, form);
+        form.content.restore();
+        return this.keyword(this.maskValue(values["mask-mode"], index)) === "luminance" ? [this.luminous(form, area, false), true] : [form, false];
+    }
+
+    private luminous(form: PdfPage, area: Box, linear: boolean): PdfPage {
+        // CSS Masking 1 §7.10.1: the mask value is the luminance with the coefficients of luminanceToAlpha, not those of a PDF luminosity mask; the
+        // form is replaced by one that holds that value as its gray.
+        const gray: ImageResource = this.luminance.convert(this.document.finishForm(form, area, PathGeometry.IDENTITY), area, this.scaleAt(area), linear);
+        const holder: PdfPage = this.document.startForm(area[2], area[3], false);
+        holder.content.paintXObject(holder.useImage(gray));
+        return holder;
+    }
+
+    private maskValue(value: CssValue | undefined, index: number): CssValue | undefined {
+        // CSS Masking 1 §7.10.2: a list shorter than the number of layers repeats, and the excess values of a longer one are not used.
+        return value === undefined || value.kind !== "list" || value.separator !== "comma" ? value : value.items[index % value.items.length];
+    }
+
+    private maskCoverage(layer: readonly [PdfPage, boolean] | null, area: Box): ImageResource {
+        // A layer as a form in DeviceGray whose gray is the mask value, so that blend modes can composite the layers.
+        const form: PdfPage = this.document.startForm(area[2], area[3], false);
+        this.grayArea(form, area, 0);
+        if (layer !== null) {
+            const resource: ImageResource = this.document.finishForm(layer[0], area, PathGeometry.IDENTITY);
+            form.content.graphicsState(form.useMask(resource.object, layer[1]));
+            this.grayArea(form, area, 1);
+        }
+        return this.document.finishForm(form, area, PathGeometry.IDENTITY, PdfColorSpaces.GRAY);
+    }
+
+    private grayArea(form: PdfPage, area: Box, gray: number): void {
+        form.content.fillSpace(form.useColorSpace(PdfColorSpaces.GRAY));
+        form.content.fillColor([gray]);
+        form.content.rectangle(area[0], area[1], area[2], area[3]);
+        form.content.fill(false);
+    }
+
+    private maskComposite(source: ImageResource, destination: ImageResource, operator: string, area: Box): ImageResource {
+        // CSS Masking 1 §7.8 gives Porter-Duff operators on mask values, which are alpha: add is Screen (s + d - sd), intersect Multiply (sd),
+        // exclude Exclusion (s + d - 2sd), and subtract Multiply by the inverse of the destination (s(1 - d)).
+        const form: PdfPage = this.document.startForm(area[2], area[3], false);
+        if (operator === "subtract") {
+            const inverse: PdfPage = this.document.startForm(area[2], area[3], false);
+            this.grayArea(inverse, area, 1);
+            inverse.content.graphicsState(inverse.useState(1, 1, "Difference"));
+            inverse.content.paintXObject(inverse.useImage(destination));
+            form.content.paintXObject(form.useImage(source));
+            form.content.graphicsState(form.useState(1, 1, "Multiply"));
+            form.content.paintXObject(form.useImage(this.document.finishForm(inverse, area, PathGeometry.IDENTITY, PdfColorSpaces.GRAY)));
+        } else {
+            form.content.paintXObject(form.useImage(destination));
+            form.content.graphicsState(form.useState(1, 1, MASK_OPERATORS[operator] ?? "Screen"));
+            form.content.paintXObject(form.useImage(source));
+        }
+        return this.document.finishForm(form, area, PathGeometry.IDENTITY, PdfColorSpaces.GRAY);
+    }
+
     private clipped(entry: Layer, pdf: PdfPage, paint: (target: PdfPage) => void): void {
-        const draw: (target: PdfPage) => void = (target: PdfPage): void => this.borderMasked(entry, target, paint);
+        const draw: (target: PdfPage) => void = (target: PdfPage): void => this.imageMasked(entry, target,
+            (inner: PdfPage): void => this.borderMasked(entry, inner, (effect: PdfPage): void => this.effected(entry, effect, paint)));
         // CSS Masking 1 §5.1: the clipping region restricts all that the box and its descendants paint, in the box's own space and before the
         // opacity of its group; a clipPath is a soft mask, put on a group of its own so that the masks inside cannot replace it.
         const fragment: BoxFragment = entry.fragment;
@@ -1232,10 +1478,22 @@ export class PagePainter {
         // map is affine to within a fraction of a pixel, and each cell shows the form of the layer through its own map.
         const area: Box = [this.reach.x, this.reach.y, this.reach.width, this.reach.height];
         const form: PdfPage = this.document.startForm(area[2], area[3], false);
+        const outerBase: Matrix = this.base;
         this.base = PathGeometry.IDENTITY;
-        draw(form);
+        const plane: Layer | undefined = this.plane;
+        this.plane = entry;
+        try {
+            draw(form);
+        } finally {
+            this.plane = plane;
+            this.base = outerBase;
+        }
         const content: ImageResource = this.document.finishForm(form, area, PathGeometry.IDENTITY);
         const grouping: Grouping | undefined = this.grouping(entry.fragment.box.style);
+        const backdrop: CssValue | undefined = entry.fragment.box.style.values["backdrop-filter"];
+        if (backdrop !== undefined && !PagePainter.isNone(backdrop)) {
+            this.backdropped(entry, pdf, [pdf, outerBase], backdrop, homography);
+        }
         const cell: Box = [outer.x, outer.y, outer.width, outer.height];
         if (grouping === undefined) {
             this.limited(limit, () => this.tiles(pdf, content, homography, inverse, cell));
@@ -2653,7 +2911,6 @@ export class PagePainter {
         if (box.placement === "running" || box.placement === "footnote" || box.placement === "page-float") {
             return;
         }
-        this.supported(fragment);
         const area: readonly [number, number, number, number] = this.sizes.mapped(transform, fragment.inline, fragment.block, fragment.inlineSize, fragment.blockSize);
         const rectangle: Rectangle = { x: area[0], y: area[1], width: area[2], height: area[3] };
         const hidden: boolean = fragment.unrendered === true || HIDDEN.has(this.keyword(style.values["visibility"]));
@@ -3115,15 +3372,6 @@ export class PagePainter {
         return [radii[0] * factor, radii[1] * factor, radii[2] * factor, radii[3] * factor, radii[4] * factor, radii[5] * factor, radii[6] * factor, radii[7] * factor];
     }
 
-    private supported(fragment: BoxFragment): void {
-        const values: Readonly<Record<string, CssValue>> = fragment.box.style.values;
-        for (const property of UNPAINTED) {
-            if (!PagePainter.isNone(values[property])) {
-                throw new Error("The painting of " + property + " is not implemented");
-            }
-        }
-    }
-
     private containsFixed(box: ElementBox): boolean {
         // CSS Transforms 1 §3, CSS Containment 2 §3.2 and §3.4: a transform and layout or paint containment make the containing block of the fixed
         // boxes inside, and Filter Effects 1 §5 a filter on any box "unless the element it applies to is a document root element".
@@ -3148,7 +3396,7 @@ export class PagePainter {
         // §3.1.4: "A MathML element with computed style display: block math or display: inline math generates a new stacking context."
         const values: Readonly<Record<string, CssValue>> = box.style.values;
         return (box.display.inner === "math" && box.display.internal === undefined) || this.grouping(box.style) !== undefined
-            || ["clip-path", "mask-image", "mask-border-source"].some((property: string) => !PagePainter.isNone(values[property]))
+            || ["filter", "backdrop-filter", "clip-path", "mask-image", "mask-border-source"].some((property: string) => !PagePainter.isNone(values[property]))
             || (this.displays.isTransformable(box.display, box.replaced) && this.displays.isTransforming(values))
             || (this.displays.containment(values, box.display, box.replaced) & (DisplayTypes.LAYOUT_CONTAINMENT | DisplayTypes.PAINT_CONTAINMENT)) !== 0
             || this.displays.changesStacking(values, box.display, box.replaced, this.isPositioned(box));

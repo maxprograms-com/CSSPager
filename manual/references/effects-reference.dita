@@ -33,7 +33,7 @@
                         </row>
                         <row>
                             <entry><codeph>mask</codeph></entry>
-                            <entry>Makes parts of an element inside an SVG drawing transparent with one or more <codeph>mask</codeph> elements. It is the shorthand of the mask layer properties.</entry>
+                            <entry>Makes parts of an element transparent with one or more layers, which can be <codeph>mask</codeph> elements, images and gradients. It works on the boxes of the document and on the elements of an SVG drawing. It is the shorthand of the mask layer properties.</entry>
                             <entry><codeph>none</codeph>, or a list of layers separated by commas, each with <codeph>url(#id)</codeph> of a <codeph>mask</codeph> element</entry>
                             <entry><codeph>none</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-masking-1/#the-mask" scope="external" format="html">CSS Masking 1 §7.9</xref></entry>
@@ -215,6 +215,58 @@
                             <entry><codeph>visible</codeph> or <codeph>hidden</codeph></entry>
                             <entry><codeph>visible</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-transforms-2/#backface-visibility-property" scope="external" format="html">CSS Transforms 2 §10</xref></entry>
+                        </row>
+                    </tbody>
+                </tgroup>
+            </table>
+        </section>
+        <section id="effects-filters">
+            <title>Filters</title>
+            <table id="effects-filters__table">
+                <tgroup cols="5">
+                    <thead conkeyref="ref-headers/head-properties"><row><entry/><entry/><entry/><entry/><entry/></row></thead>
+                    <tbody>
+                        <row>
+                            <entry><codeph>filter</codeph></entry>
+                            <entry>Changes how an element looks before it is clipped, masked and faded.</entry>
+                            <entry><codeph>none</codeph>, or a list of the functions <codeph>blur()</codeph>, <codeph>brightness()</codeph>, <codeph>contrast()</codeph>, <codeph>drop-shadow()</codeph>, <codeph>grayscale()</codeph>, <codeph>hue-rotate()</codeph>, <codeph>invert()</codeph>, <codeph>opacity()</codeph>, <codeph>saturate()</codeph>, <codeph>sepia()</codeph> and <codeph>url(#id)</codeph> of a <codeph>filter</codeph> element</entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-1/#FilterProperty" scope="external" format="html">Filter Effects 1 §5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>backdrop-filter</codeph></entry>
+                            <entry>Applies filters to what is painted behind a box, inside its border box.</entry>
+                            <entry>The values of <codeph>filter</codeph></entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-2/#BackdropFilterProperty" scope="external" format="html">Filter Effects 2 §2</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>color-interpolation-filters</codeph></entry>
+                            <entry>Chooses the color space in which the primitives of a filter work.</entry>
+                            <entry><codeph>auto</codeph>, <codeph>sRGB</codeph> or <codeph>linearRGB</codeph></entry>
+                            <entry><codeph>linearRGB</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-1/#ColorInterpolationFiltersProperty" scope="external" format="html">Filter Effects 1 §10</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>flood-color</codeph></entry>
+                            <entry>Sets the color of an <codeph>feFlood</codeph> or <codeph>feDropShadow</codeph> primitive.</entry>
+                            <entry>A color</entry>
+                            <entry><codeph>black</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-1/#FloodColorProperty" scope="external" format="html">Filter Effects 1 §9.13.1</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>flood-opacity</codeph></entry>
+                            <entry>Sets the opacity of the color of an <codeph>feFlood</codeph> or <codeph>feDropShadow</codeph> primitive.</entry>
+                            <entry>A number or a percentage</entry>
+                            <entry><codeph>1</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-1/#FloodOpacityProperty" scope="external" format="html">Filter Effects 1 §9.13.2</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>lighting-color</codeph></entry>
+                            <entry>Sets the color of the light of an <codeph>feDiffuseLighting</codeph> or <codeph>feSpecularLighting</codeph> primitive.</entry>
+                            <entry>A color</entry>
+                            <entry><codeph>white</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/filter-effects-1/#LightingColorProperty" scope="external" format="html">Filter Effects 1 §11.5</xref></entry>
                         </row>
                     </tbody>
                 </tgroup>

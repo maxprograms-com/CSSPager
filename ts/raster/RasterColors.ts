@@ -78,6 +78,13 @@ export class RasterColors {
         this.recording = false;
     }
 
+    standardRgb(): void {
+        this.mode = SRGB;
+        this.composed = 3;
+        this.subtractive = false;
+        this.recording = false;
+    }
+
     compose(): ColorSpaceResource {
         // ISO 32000-2 §11.3.4 composites in one space: that of the content where it has one, to which gray converts, else sRGB.
         const others: Array<string> = Array.from(this.found.keys()).filter((key: string) => key !== JSON.stringify("/DeviceGray"));

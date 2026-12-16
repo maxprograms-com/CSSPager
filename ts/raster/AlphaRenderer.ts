@@ -139,6 +139,16 @@ export class AlphaRenderer {
         return this.colors.unreadable ? undefined : { ...found, space };
     }
 
+    rgb(width: number, height: number, density: number, draw: (page: PdfPage) => void): Coverage {
+        // Filter Effects 1: the source graphic goes to the primitives as sRGB samples, whatever spaces the content paints with.
+        const page: PdfPage = this.drawn(width, height, draw);
+        this.colors.standardRgb();
+        this.colors.unreadable = false;
+        const found: Coverage = this.rendered(page, width, height, density, 3);
+        this.colors.luminosity();
+        return found;
+    }
+
     private drawn(width: number, height: number, draw: (page: PdfPage) => void): PdfPage {
         // The page is drawn on and never written.
         const page: PdfPage = new PdfPage(0, width, height, false);
@@ -146,13 +156,22 @@ export class AlphaRenderer {
         return page;
     }
 
-    private rendered(page: PdfPage, width: number, height: number, density: number, count: number): Coverage {
+    rgbOfPage(page: PdfPage, placed: Matrix, width: number, height: number, density: number): Coverage {
+        // A page already painted, as sRGB samples, with placed taking its coordinates to the area that is read.
+        this.colors.standardRgb();
+        this.colors.unreadable = false;
+        const found: Coverage = this.rendered(page, width, height, density, 3, placed);
+        this.colors.luminosity();
+        return found;
+    }
+
+    private rendered(page: PdfPage, width: number, height: number, density: number, count: number, placed: Matrix = PathGeometry.IDENTITY): Coverage {
         const columns: number = Math.min(LARGEST_GRID, Math.max(1, Math.ceil(width * density)));
         const rows: number = Math.min(LARGEST_GRID, Math.max(1, Math.ceil(height * density)));
         this.sized(columns, rows);
         const canvas: Canvas = this.canvas(count, false);
         const resources: Map<string, PdfValue> = this.reader.tokens(page.resources())[0] as Map<string, PdfValue>;
-        const ctm: Matrix = [width > 0 ? columns / width : 0, 0, 0, height > 0 ? rows / height : 0, 0, 0];
+        const ctm: Matrix = this.geometry.concat([width > 0 ? columns / width : 0, 0, 0, height > 0 ? rows / height : 0, 0, 0], placed);
         this.run(page.content.bytes(), this.initial(ctm, resources, canvas));
         return { width: columns, height: rows, alpha: canvas.alpha, color: canvas.color };
     }

@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="filter-elements">
+    <title>Filter elements</title>
+    <shortdesc>A filter changes how an element looks before it is clipped, masked and faded. You can use short filter functions, or build your own filter from the primitives of an SVG <codeph>filter</codeph> element.</shortdesc>
+    <taskbody>
+        <steps>
+            <step id="filter-functions">
+                <cmd>Apply filter functions</cmd>
+                <info>
+                    <p>The <codeph>filter</codeph> property takes a list of functions, applied from left to right. Each function works on the result of the one before it. You can set it on boxes of the document and on shapes, text, images, groups and <codeph>use</codeph> elements inside a drawing.</p>
+                    <ul>
+                        <li><codeph>blur(2px)</codeph> blurs the element. The length is the standard deviation of the blur.</li>
+                        <li><codeph>brightness(0.5)</codeph> multiplies the colors. Values below 1 darken and values above 1 brighten.</li>
+                        <li><codeph>contrast(0.5)</codeph> moves the colors toward gray when it is below 1 and away from it when it is above 1.</li>
+                        <li><codeph>drop-shadow(30px 0 0 blue)</codeph> paints a copy of the element in the given color under it. The lengths are the horizontal offset, the vertical offset and the blur.</li>
+                        <li><codeph>grayscale(100%)</codeph> removes the color. <codeph>sepia(100%)</codeph> gives it a brown tone.</li>
+                        <li><codeph>hue-rotate(180deg)</codeph> turns the hues around the color wheel.</li>
+                        <li><codeph>invert(100%)</codeph> swaps light and dark. <codeph>opacity(50%)</codeph> makes the element partly transparent.</li>
+                        <li><codeph>saturate(0)</codeph> sets the strength of the colors. Zero is gray, and values above 1 give stronger colors.</li>
+                    </ul>
+                    <p>The effects are applied before the clip, the mask and the opacity of the element, so a clip cuts the filtered element and a drop shadow is cut with it.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">.photo {
+    filter: grayscale(100%) contrast(1.2);
+}
+.card {
+    filter: drop-shadow(4px 4px 3px #444444);
+}
+</pre>
+                </stepxmp>
+            </step>
+            <step id="filter-element">
+                <cmd>Build a filter with an element</cmd>
+                <info>
+                    <p>A <codeph>filter</codeph> element holds one or more primitives. You name it in the <codeph>filter</codeph> property as <codeph>url(#id)</codeph>. You can mix it with functions in one list.</p>
+                    <p>The filter has a region, given by <codeph>x</codeph>, <codeph>y</codeph>, <codeph>width</codeph> and <codeph>height</codeph>, and nothing is painted outside it. By default the region is the box of the element made 10% larger on every side, as the initial values <codeph>-10%</codeph> and <codeph>120%</codeph> say. The numbers are fractions of the box until you write <codeph>filterUnits="userSpaceOnUse"</codeph>, which makes them user units. <codeph>primitiveUnits="objectBoundingBox"</codeph> makes the numbers of the primitives fractions of the box. The box of a box of the document is its border box.</p>
+                    <p>A filter that has no primitives takes those of the filter named by its <codeph>href</codeph>.</p>                </info>
+                <stepxmp>
+                    <pre outputclass="language-xml">&lt;filter id="swap">
+    &lt;feColorMatrix type="matrix"
+        values="0 0 1 0 0  0 1 0 0 0  1 0 0 0 0  0 0 0 1 0"/>
+&lt;/filter>
+</pre>
+                </stepxmp>
+                <stepxmp>
+                    <pre outputclass="language-css21">.tinted {
+    filter: url(#swap);
+}
+</pre>
+                </stepxmp>
+            </step>
+            <step id="filter-primitives">
+                <cmd>Choose primitives</cmd>
+                <info>
+                    <p>Each primitive reads an input, named by <codeph>in</codeph>, and writes a result, named by <codeph>result</codeph>. Without <codeph>in</codeph>, a primitive reads the result of the one before it, and the first one reads the element. The inputs <codeph>SourceGraphic</codeph> and <codeph>SourceAlpha</codeph> are the element and its alpha. The sub-region of a primitive follows the same rules as the region of the filter.</p>
+                    <ul>
+                        <li><codeph>feBlend</codeph> and <codeph>feComposite</codeph> combine two inputs. <codeph>feMerge</codeph> stacks any number of them, the last one on top.</li>
+                        <li><codeph>feColorMatrix</codeph> and <codeph>feComponentTransfer</codeph> change colors.</li>
+                        <li><codeph>feGaussianBlur</codeph>, <codeph>feOffset</codeph>, <codeph>feDropShadow</codeph>, <codeph>feMorphology</codeph>, <codeph>feConvolveMatrix</codeph>, <codeph>feTile</codeph> and <codeph>feDisplacementMap</codeph> change the shape or the position of the input.</li>
+                        <li><codeph>feFlood</codeph> fills the region with <codeph>flood-color</codeph> at <codeph>flood-opacity</codeph>.</li>
+                        <li><codeph>feImage</codeph> draws an image file in the region, or an element of the drawing that its <codeph>href</codeph> points to, the way <codeph>use</codeph> does.</li>
+                        <li><codeph>feTurbulence</codeph> makes noise.</li>
+                        <li><codeph>feDiffuseLighting</codeph> and <codeph>feSpecularLighting</codeph> light the alpha of the input as a surface, with <codeph>feDistantLight</codeph>, <codeph>fePointLight</codeph> or <codeph>feSpotLight</codeph> inside them, in the color of <codeph>lighting-color</codeph>.</li>
+                    </ul>
+                    <p>The <xref href="../references/svg-chapter-reference.dita">SVG reference</xref> lists the attributes of each primitive.</p>
+                    <p>The property <codeph>color-interpolation-filters</codeph> says in which color space the primitives work. The initial value is <codeph>linearRGB</codeph>. With <codeph>sRGB</codeph> the colors are used as they are written, which gives different results for primitives that mix colors, such as a blur or a blend.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-xml">&lt;filter id="glow" color-interpolation-filters="sRGB">
+    &lt;feGaussianBlur in="SourceAlpha" stdDeviation="3" result="halo"/>
+    &lt;feFlood flood-color="#ffd24d" flood-opacity="0.8"/>
+    &lt;feComposite in2="halo" operator="in"/>
+    &lt;feMerge>
+        &lt;feMergeNode/>
+        &lt;feMergeNode in="SourceGraphic"/>
+    &lt;/feMerge>
+&lt;/filter>
+</pre>
+                </stepxmp>
+            </step>
+            <step id="filter-backdrop">
+                <cmd>Filter what is behind an element</cmd>
+                <info>
+                    <p>The <codeph>backdrop-filter</codeph> property takes the same functions and references as <codeph>filter</codeph>, and applies them to what is painted behind the box. The result is clipped to the border box with its rounded corners, and the box is drawn over it. The clip, the mask and the opacity of the box apply to the filtered backdrop too. A <codeph>blur()</codeph> repeats the colors at the edge of the border box as a mirror, so the edge does not fade.</p>
+                    <p>What is behind the box is the painted content of its nearest ancestor that is a backdrop root, up to the box. An element is a backdrop root when it has an <codeph>opacity</codeph> below 1, a <codeph>filter</codeph>, a <codeph>clip-path</codeph>, a <codeph>mask-image</codeph>, a <codeph>mask-border-source</codeph>, a <codeph>backdrop-filter</codeph> or a <codeph>mix-blend-mode</codeph> other than <codeph>normal</codeph>. A <codeph>transform</codeph> or a <codeph>z-index</codeph> does not make one, so the backdrop of a box inside them reaches the content painted behind them. The functions apply in the order you write them, and a box with a <codeph>transform</codeph> gets its filtered backdrop in its transformed border box.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">.glass {
+    background-color: rgba(255, 255, 255, 0.3);
+    backdrop-filter: blur(6px);
+}
+</pre>
+                </stepxmp>
+            </step>
+        </steps>
+    </taskbody>
+</task>

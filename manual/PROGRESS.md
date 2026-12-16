@@ -837,11 +837,15 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 
 ### Filter Effects 1 (filter-effects-1)
 
-- [ ] color-interpolation-filters
-- [ ] filter
-- [ ] flood-color
-- [ ] flood-opacity
-- [ ] lighting-color
+- [x] color-interpolation-filters
+- [x] filter
+- [x] flood-color
+- [x] flood-opacity
+- [x] lighting-color
+
+### Filter Effects 2 (filter-effects-2)
+
+- [x] backdrop-filter
 
 ### Fill and Stroke 3 (fill-stroke-3)
 
