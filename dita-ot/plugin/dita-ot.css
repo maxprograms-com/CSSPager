@@ -5,6 +5,8 @@
    and table of contents) and the topics follow it. The table of contents
    is generated from the headings with -csspager-toc(). */
 
+@import "labels.css";
+
 @namespace opentopic url(http://www.idiominc.com/opentopic);
 @namespace ot-placeholder url(http://suite-sol.com/namespaces/ot-placeholder);
 
@@ -80,6 +82,132 @@
 
 :lang(ja) {
     font-family: "Noto Sans JP", "Noto Sans", sans-serif;
+}
+
+/* The CJK fonts draw the same Han characters with different glyph forms
+   for each region, so each region has its own font. */
+@font-face {
+    font-family: "Noto Sans SC";
+    src: url("./fonts/NotoSansSC-Regular.ttf");
+    font-weight: 400;
+    font-style: normal;
+}
+
+@font-face {
+    font-family: "Noto Sans TC";
+    src: url("./fonts/NotoSansTC-Regular.ttf");
+    font-weight: 400;
+    font-style: normal;
+}
+
+@font-face {
+    font-family: "Noto Sans KR";
+    src: url("./fonts/NotoSansKR-Regular.ttf");
+    font-weight: 400;
+    font-style: normal;
+}
+
+:lang(zh) {
+    font-family: "Noto Sans SC", "Noto Sans", sans-serif;
+}
+
+:lang(zh-Hant),
+:lang(zh-TW),
+:lang(zh-HK),
+:lang(zh-MO) {
+    font-family: "Noto Sans TC", "Noto Sans", sans-serif;
+}
+
+:lang(ko) {
+    font-family: "Noto Sans KR", "Noto Sans", sans-serif;
+}
+
+/* Arabic joins the Noto Sans family by code point, so every rule that
+   names "Noto Sans" (titles, running headers, tables of contents) finds
+   the Arabic letters without further changes. Noto Sans itself covers
+   the Latin, Greek and Cyrillic languages. */
+@font-face {
+    font-family: "Noto Sans";
+    src: url("./fonts/NotoSansArabic-Regular.ttf");
+    font-weight: 400;
+    font-style: normal;
+    unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF;
+}
+
+@font-face {
+    font-family: "Noto Sans";
+    src: url("./fonts/NotoSansArabic-Bold.ttf");
+    font-weight: 700;
+    font-style: normal;
+    unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF;
+}
+
+/* Hebrew, Devanagari and Thai join the Noto Sans family the same way. */
+@font-face {
+    font-family: "Noto Sans";
+    src: url("./fonts/NotoSansHebrew-Regular.ttf");
+    font-weight: 400;
+    font-style: normal;
+    unicode-range: U+0590-05FF, U+FB1D-FB4F;
+}
+
+@font-face {
+    font-family: "Noto Sans";
+    src: url("./fonts/NotoSansHebrew-Bold.ttf");
+    font-weight: 700;
+    font-style: normal;
+    unicode-range: U+0590-05FF, U+FB1D-FB4F;
+}
+
+@font-face {
+    font-family: "Noto Sans";
+    src: url("./fonts/NotoSansDevanagari-Regular.ttf");
+    font-weight: 400;
+    font-style: normal;
+    unicode-range: U+0900-097F, U+1CD0-1CFF, U+A8E0-A8FF;
+}
+
+@font-face {
+    font-family: "Noto Sans";
+    src: url("./fonts/NotoSansDevanagari-Bold.ttf");
+    font-weight: 700;
+    font-style: normal;
+    unicode-range: U+0900-097F, U+1CD0-1CFF, U+A8E0-A8FF;
+}
+
+@font-face {
+    font-family: "Noto Sans";
+    src: url("./fonts/NotoSansThai-Regular.ttf");
+    font-weight: 400;
+    font-style: normal;
+    unicode-range: U+0E00-0E7F;
+}
+
+@font-face {
+    font-family: "Noto Sans";
+    src: url("./fonts/NotoSansThai-Bold.ttf");
+    font-weight: 700;
+    font-style: normal;
+    unicode-range: U+0E00-0E7F;
+}
+
+/* The direction of the text is not derived from the language by the
+   engine: the stylesheet sets it. */
+:lang(ar),
+:lang(he),
+:lang(fa),
+:lang(ur) {
+    direction: rtl;
+}
+
+*[dir="ltr"] {
+    direction: ltr;
+    unicode-bidi: isolate;
+}
+
+*[dir="rtl"] {
+    direction: rtl;
+    unicode-bidi: isolate;
 }
 
 @font-face {
@@ -279,7 +407,7 @@ opentopic|map > *[class~="bookmap/booktitle"] *[class~="bookmap/booktitlealt"] {
 
 *[class~="bookmap/toc"]::before {
     content: -csspager-toc();
-    -csspager-toc-title: "Table of Contents";
+    -csspager-toc-title: var(--label-toc);
     -csspager-toc-depth: 4;
     display: block;
 }
@@ -304,15 +432,15 @@ opentopic|map > *[class~="bookmap/booktitle"] *[class~="bookmap/booktitlealt"] {
 }
 
 @-csspager-toc-entry 2 {
-    margin-left: 1.5em;
+    margin-inline-start: 1.5em;
 }
 
 @-csspager-toc-entry 3 {
-    margin-left: 3em;
+    margin-inline-start: 3em;
 }
 
 @-csspager-toc-entry 4 {
-    margin-left: 4.5em;
+    margin-inline-start: 4.5em;
 }
 
 /* Glossary heading */
@@ -324,7 +452,7 @@ opentopic|map > *[class~="bookmap/booktitle"] *[class~="bookmap/booktitlealt"] {
 }
 
 *[class~="bookmap/glossarylist"]::before {
-    content: "Glossary" leader(dotted) target-counter(var(--dest), page);
+    content: var(--label-glossary) leader(dotted) target-counter(var(--dest), page);
 }
 
 *[class~="bookmap/glossarylist"] > *[class~="map/topicref"] {
@@ -403,14 +531,14 @@ bookmap > *[class~="topic/topic"] > *[class~="topic/topic"] > *[class~="topic/to
 ot-placeholder|glossarylist {
     display: block;
     break-before: page;
-    string-set: chapter-title "Glossary";
+    string-set: chapter-title var(--label-glossary);
     bookmark-level: 1;
     bookmark-state: closed;
-    bookmark-label: "Glossary";
+    bookmark-label: var(--label-glossary);
 }
 
 ot-placeholder|glossarylist::before {
-    content: "Glossary";
+    content: var(--label-glossary);
     display: block;
     font-family: "Noto Sans", sans-serif;
     font-weight: bold;
@@ -451,7 +579,7 @@ ot-placeholder|glossarylist::before {
     font-style: italic;
     color: black;
     font-size: 1em;
-    text-align: left;
+    text-align: start;
     margin-bottom: 0.4em;
 }
 
@@ -490,11 +618,11 @@ ot-placeholder|glossarylist::before {
     margin-bottom: 0.4em;
 }
 
-*[class~="task/context"]::before { content: "About this task"; }
-*[class~="task/prereq"]::before { content: "Prerequisites"; }
-*[class~="task/result"]::before { content: "Results"; }
-*[class~="task/postreq"]::before { content: "Next Steps"; }
-*[class~="reference/refsyn"]::before { content: "Syntax"; }
+*[class~="task/context"]::before { content: var(--label-context); }
+*[class~="task/prereq"]::before { content: var(--label-prereq); }
+*[class~="task/result"]::before { content: var(--label-result); }
+*[class~="task/postreq"]::before { content: var(--label-postreq); }
+*[class~="reference/refsyn"]::before { content: var(--label-syntax); }
 
 *[class~="task/steps"]::before {
     display: block;
@@ -504,7 +632,7 @@ ot-placeholder|glossarylist::before {
     font-size: 1.1em;
     margin-top: 1.1em;
     margin-bottom: 0.4em;
-    content: "Procedure";
+    content: var(--label-procedure);
 }
 
 *[class~="task/cmd"] {
@@ -535,15 +663,16 @@ ot-placeholder|glossarylist::before {
 
 *[class~="topic/note"] {
     display: block;
-    margin: 1em 0 1em 8pt;
+    margin: 1em 0;
+    margin-inline-start: 8pt;
     padding: 8pt 10pt;
     background-color: #F2F2F2;
-    border-left: 3pt solid #004885;
+    border-inline-start: 3pt solid #004885;
     break-inside: avoid;
 }
 
 *[class~="topic/note"]::before {
-    content: "Note";
+    content: var(--label-note);
     display: block;
     font-family: "Noto Sans", sans-serif;
     font-weight: bold;
@@ -553,16 +682,16 @@ ot-placeholder|glossarylist::before {
 
 *[class~="topic/note"][type="important"] {
     background-color: #FBEAEA;
-    border-left-color: #B00020;
+    border-inline-start-color: #B00020;
 }
 
 *[class~="topic/note"][type="important"]::before {
-    content: "Important";
+    content: var(--label-important);
     color: #B00020;
 }
 
 *[class~="topic/note"][type="notice"]::before {
-    content: "Notice";
+    content: var(--label-notice);
     text-transform: uppercase;
 }
 
@@ -592,7 +721,8 @@ ot-placeholder|glossarylist::before {
 
 *[class~="topic/li"] {
     display: list-item;
-    margin: 0.3em 0 0.3em 2em;
+    margin: 0.3em 0;
+    margin-inline-start: 2em;
 }
 
 *[class~="topic/sl"] {
@@ -603,7 +733,8 @@ ot-placeholder|glossarylist::before {
 
 *[class~="topic/sli"] {
     display: list-item;
-    margin: 0.2em 0 0.2em 2em;
+    margin: 0.2em 0;
+    margin-inline-start: 2em;
 }
 
 *[class~="topic/dl"] {
@@ -624,7 +755,7 @@ ot-placeholder|glossarylist::before {
 
 *[class~="topic/dd"] {
     display: block;
-    margin-left: 2em;
+    margin-inline-start: 2em;
 }
 
 *[class~="topic/lq"] {
@@ -978,7 +1109,8 @@ ot-placeholder|toc {
 *[class~="glossentry/glossdef"] {
     display: block;
     font-style: normal;
-    margin: 0 0 0 2em;
+    margin: 0;
+    margin-inline-start: 2em;
 }
 
 /* ------------------------------------------------------------------ */

@@ -1,0 +1,700 @@
+/* The texts that dita-ot.css generates, one set per language. The language
+   of an element selects the set; English is the default.
+
+   Most translations come from the DITA Open Toolkit <https://www.dita-ot.org/>,
+   licensed under the Apache License 2.0: the strings files of org.dita.base
+   (Copyright IBM Corporation) and of org.dita.pdf2 (Copyright Idiom
+   Technologies, Inc.). The texts the toolkit lacks (Persian, Marathi, Nepali
+   and the Notice label of most languages) and the few corrections are written
+   for this plug-in. */
+
+:root {
+    --label-context: "About this task";
+    --label-prereq: "Prerequisites";
+    --label-result: "Results";
+    --label-postreq: "Next Steps";
+    --label-procedure: "Procedure";
+    --label-syntax: "Syntax";
+    --label-note: "Note";
+    --label-important: "Important";
+    --label-notice: "Notice";
+    --label-toc: "Table of Contents";
+    --label-glossary: "Glossary";
+}
+
+:lang(ar) {
+    --label-context: "نبذة عن هذه المهمة";
+    --label-prereq: "متطلبات رئيسية";
+    --label-result: "النتائج";
+    --label-postreq: "ما تريد القيام به بعد الآن";
+    --label-procedure: "اجراء";
+    --label-syntax: "الصيغة";
+    --label-note: "ملاحظة";
+    --label-important: "هام";
+    --label-notice: "إشعار";
+    --label-toc: "المحتويات";
+    --label-glossary: "قاموس المصطلحات";
+}
+
+:lang(be) {
+    --label-context: "Аб гэтай задачы";
+    --label-prereq: "Перадумовы";
+    --label-result: "Рэзультаты";
+    --label-postreq: "Далейшыя дзеянні";
+    --label-procedure: "Парадак выканання";
+    --label-syntax: "Сінтакс";
+    --label-note: "Заўвага";
+    --label-important: "Важна";
+    --label-notice: "Паведамленне";
+    --label-toc: "Змест";
+    --label-glossary: "Гласарый";
+}
+
+:lang(bg) {
+    --label-context: "За тази дейност";
+    --label-prereq: "Необходими условия";
+    --label-result: "Резултати";
+    --label-postreq: "Какво да направим после";
+    --label-procedure: "Процедура";
+    --label-syntax: "Синтаксис";
+    --label-note: "Забележка";
+    --label-important: "Важно";
+    --label-notice: "Известие";
+    --label-toc: "Съдържание";
+    --label-glossary: "Терминологичен речник";
+}
+
+:lang(bs) {
+    --label-context: "O ovom zadatku";
+    --label-prereq: "Preduslovi";
+    --label-result: "Rezultati";
+    --label-postreq: "Šta uraditi sljedeće";
+    --label-procedure: "Postupak";
+    --label-syntax: "Sintaksa";
+    --label-note: "Bilješka";
+    --label-important: "Važno";
+    --label-notice: "Obavijest";
+    --label-toc: "Sadržaj";
+    --label-glossary: "Rječnik";
+}
+
+:lang(ca) {
+    --label-context: "Quant a aquesta tasca";
+    --label-prereq: "Requisits";
+    --label-result: "Resultats";
+    --label-postreq: "Què cal fer posteriorment";
+    --label-procedure: "Procediment";
+    --label-syntax: "Sintaxi";
+    --label-note: "Nota";
+    --label-important: "Important";
+    --label-notice: "Avís";
+    --label-toc: "Contingut";
+    --label-glossary: "Glossari";
+}
+
+:lang(cs) {
+    --label-context: "Informace o této úloze";
+    --label-prereq: "Předpoklady";
+    --label-result: "Výsledky";
+    --label-postreq: "Jak pokračovat dále";
+    --label-procedure: "Procedura";
+    --label-syntax: "Syntaxe";
+    --label-note: "Poznámka";
+    --label-important: "Důležité";
+    --label-notice: "Upozornění";
+    --label-toc: "Obsah";
+    --label-glossary: "Slovníček";
+}
+
+:lang(da) {
+    --label-context: "Om denne opgave";
+    --label-prereq: "Forudsætninger";
+    --label-result: "Resultater";
+    --label-postreq: "Næste trin";
+    --label-procedure: "Fremgangsmåde";
+    --label-syntax: "Syntaks";
+    --label-note: "Bemærk";
+    --label-important: "Vigtigt";
+    --label-notice: "Meddelelse";
+    --label-toc: "Indholdsfortegnelse";
+    --label-glossary: "Ordliste";
+}
+
+:lang(de) {
+    --label-context: "Warum und wann dieser Vorgang ausgeführt wird";
+    --label-prereq: "Voraussetzungen";
+    --label-result: "Ergebnisse";
+    --label-postreq: "Nächste Maßnahme";
+    --label-procedure: "Prozedur";
+    --label-syntax: "Syntax";
+    --label-note: "Anmerkung";
+    --label-important: "Wichtig";
+    --label-notice: "Hinweis";
+    --label-toc: "Inhalt";
+    --label-glossary: "Glossar";
+}
+
+:lang(el) {
+    --label-context: "Σχετικά με αυτή την εργασία";
+    --label-prereq: "Προϋποθέσεις";
+    --label-result: "Αποτελέσματα";
+    --label-postreq: "Επόμενες ενέργειες";
+    --label-procedure: "Διαδικασία";
+    --label-syntax: "Σύνταξη";
+    --label-note: "Σημείωση";
+    --label-important: "Σημαντικό";
+    --label-notice: "Ειδοποίηση";
+    --label-toc: "Περιεχόμενα";
+    --label-glossary: "Γλωσσάρι";
+}
+
+:lang(es) {
+    --label-context: "Por qué y cuándo se efectúa esta tarea";
+    --label-prereq: "Requisitos";
+    --label-result: "Resultados";
+    --label-postreq: "Qué hacer a continuación";
+    --label-procedure: "Procedimiento";
+    --label-syntax: "Sintaxis";
+    --label-note: "Nota";
+    --label-important: "Importante";
+    --label-notice: "Aviso";
+    --label-toc: "Contenido";
+    --label-glossary: "Glosario";
+}
+
+:lang(et) {
+    --label-context: "Teave selle toimingu kohta";
+    --label-prereq: "Eeltingimused";
+    --label-result: "Tulemused";
+    --label-postreq: "Mis saab edasi?";
+    --label-procedure: "Toimimisviis";
+    --label-syntax: "Süntaks";
+    --label-note: "Märkus";
+    --label-important: "Tähtis";
+    --label-notice: "Teade";
+    --label-toc: "Sisukord";
+    --label-glossary: "Sõnastik";
+}
+
+:lang(fa) {
+    --label-context: "درباره این وظیفه";
+    --label-prereq: "پیش\200Cنیازها";
+    --label-result: "نتایج";
+    --label-postreq: "مراحل بعدی";
+    --label-procedure: "روش";
+    --label-syntax: "نحو";
+    --label-note: "یادداشت";
+    --label-important: "مهم";
+    --label-notice: "اطلاعیه";
+    --label-toc: "فهرست مطالب";
+    --label-glossary: "واژه\200Cنامه";
+}
+
+:lang(fi) {
+    --label-context: "Tietoja tästä tehtävästä";
+    --label-prereq: "Esitiedot";
+    --label-result: "Tulokset";
+    --label-postreq: "Seuraavat toimet";
+    --label-procedure: "Toimintosarja";
+    --label-syntax: "Syntaksi";
+    --label-note: "Huomautus";
+    --label-important: "Tärkeää";
+    --label-notice: "Ilmoitus";
+    --label-toc: "Sisällys";
+    --label-glossary: "Sanasto";
+}
+
+:lang(fr) {
+    --label-context: "Pourquoi et quand exécuter cette tâche";
+    --label-prereq: "Préambules";
+    --label-result: "Résultats";
+    --label-postreq: "Que faire ensuite";
+    --label-procedure: "Procédure";
+    --label-syntax: "Syntaxe";
+    --label-note: "Remarque";
+    --label-important: "Important";
+    --label-notice: "Avis";
+    --label-toc: "Table des matières";
+    --label-glossary: "Glossaire";
+}
+
+:lang(he) {
+    --label-context: "אודות משימה זו";
+    --label-prereq: "דרישות מוקדמות";
+    --label-result: "תוצאות";
+    --label-postreq: "איך להמשיך";
+    --label-procedure: "נוהל";
+    --label-syntax: "תחביר";
+    --label-note: "הערה";
+    --label-important: "חשוב";
+    --label-notice: "הודעה";
+    --label-toc: "תוכן העניינים";
+    --label-glossary: "מילון מונחים";
+}
+
+:lang(hi) {
+    --label-context: "इस कार्य के बारे में";
+    --label-prereq: "शर्त";
+    --label-result: "परिणाम";
+    --label-postreq: "आगे क्या करें";
+    --label-procedure: "प्रक्रिया";
+    --label-syntax: "वाक्यविन्यास";
+    --label-note: "नोट";
+    --label-important: "महत्वपूर्ण";
+    --label-notice: "सूचना";
+    --label-toc: "सामग्री";
+    --label-glossary: "शब्दावली";
+}
+
+:lang(hr) {
+    --label-context: "O ovom zadatku";
+    --label-prereq: "Preduvjeti";
+    --label-result: "Rezultati";
+    --label-postreq: "Što napraviti sljedeće";
+    --label-procedure: "Postupak";
+    --label-syntax: "Sintaksa";
+    --label-note: "Bilješka";
+    --label-important: "Važno";
+    --label-notice: "Obavijest";
+    --label-toc: "Sadržaj";
+    --label-glossary: "Rječnik";
+}
+
+:lang(hu) {
+    --label-context: "Erről a feladatról";
+    --label-prereq: "Előfeltételek";
+    --label-result: "Eredmények";
+    --label-postreq: "Mi a következő lépés?";
+    --label-procedure: "Eljárás";
+    --label-syntax: "Szintaxis";
+    --label-note: "Megjegyzés";
+    --label-important: "Fontos";
+    --label-notice: "Közlemény";
+    --label-toc: "Tartalom";
+    --label-glossary: "Fogalomtár";
+}
+
+:lang(id) {
+    --label-context: "Mengenai tugas ini";
+    --label-prereq: "Prasyarat";
+    --label-result: "Hasil";
+    --label-postreq: "Yang harus dilakukan berikutnya";
+    --label-procedure: "Prosedur";
+    --label-syntax: "Sintaks";
+    --label-note: "Catatan";
+    --label-important: "Penting";
+    --label-notice: "Pemberitahuan";
+    --label-toc: "Daftar Isi";
+    --label-glossary: "Glosarium";
+}
+
+:lang(is) {
+    --label-context: "Um þetta verk";
+    --label-prereq: "Forsendur";
+    --label-result: "Niðurstöður";
+    --label-postreq: "Það sem gera þarf næst";
+    --label-procedure: "Aðferð";
+    --label-syntax: "Málskipan";
+    --label-note: "Athugið";
+    --label-important: "Áríðandi";
+    --label-notice: "Tilkynning";
+    --label-toc: "Efnisyfirlit";
+    --label-glossary: "Orðskýringar";
+}
+
+:lang(it) {
+    --label-context: "Informazioni su questa attività";
+    --label-prereq: "Prerequisiti";
+    --label-result: "Risultati";
+    --label-postreq: "Operazioni successive";
+    --label-procedure: "Procedura";
+    --label-syntax: "Sintassi";
+    --label-note: "Nota";
+    --label-important: "Importante";
+    --label-notice: "Avviso";
+    --label-toc: "Sommario";
+    --label-glossary: "Glossario";
+}
+
+:lang(ja) {
+    --label-context: "このタスクについて";
+    --label-prereq: "前提条件";
+    --label-result: "タスクの結果";
+    --label-postreq: "次のタスク";
+    --label-procedure: "手順";
+    --label-syntax: "構文";
+    --label-note: "注";
+    --label-important: "重要";
+    --label-notice: "お知らせ";
+    --label-toc: "目次";
+    --label-glossary: "用語集";
+}
+
+:lang(kk) {
+    --label-context: "Осы тапсырма туралы";
+    --label-prereq: "Бастапқы шарттар";
+    --label-result: "Нәтижелер";
+    --label-postreq: "Келесі әрекет";
+    --label-procedure: "Процедура";
+    --label-syntax: "Синтаксис";
+    --label-note: "Ескерту";
+    --label-important: "Маңызды";
+    --label-notice: "Хабарландыру";
+    --label-toc: "Мазмұны";
+    --label-glossary: "Глоссарий";
+}
+
+:lang(ko) {
+    --label-context: "이 태스크 정보";
+    --label-prereq: "선행 정보";
+    --label-result: "결과";
+    --label-postreq: "다음에 수행할 작업";
+    --label-procedure: "프로시저";
+    --label-syntax: "구문";
+    --label-note: "주";
+    --label-important: "중요사항";
+    --label-notice: "공지";
+    --label-toc: "목차";
+    --label-glossary: "용어";
+}
+
+:lang(lt) {
+    --label-context: "Apie šią užduotį";
+    --label-prereq: "Nuorodos";
+    --label-result: "Rezultatai";
+    --label-postreq: "Ką daryti toliau";
+    --label-procedure: "Procedūra";
+    --label-syntax: "Sintaksė";
+    --label-note: "Pastaba";
+    --label-important: "Svarbi informacija";
+    --label-notice: "Pranešimas";
+    --label-toc: "Turinys";
+    --label-glossary: "Žodynėlis";
+}
+
+:lang(lv) {
+    --label-context: "Par šo uzdevumu";
+    --label-prereq: "Priekšnoteikumi";
+    --label-result: "Rezultāti";
+    --label-postreq: "Kā rīkoties tālāk";
+    --label-procedure: "Procedūra";
+    --label-syntax: "Sintakse";
+    --label-note: "Piezīme";
+    --label-important: "Svarīgi";
+    --label-notice: "Paziņojums";
+    --label-toc: "Saturs";
+    --label-glossary: "Glosārijs";
+}
+
+:lang(mk) {
+    --label-context: "За оваа активност";
+    --label-prereq: "Потребни предзнаења";
+    --label-result: "Резултати";
+    --label-postreq: "Што да направите следно";
+    --label-procedure: "Процедура";
+    --label-syntax: "Синтакса";
+    --label-note: "Забелешка";
+    --label-important: "Важно";
+    --label-notice: "Известување";
+    --label-toc: "Содржина";
+    --label-glossary: "Терминолошки речник";
+}
+
+:lang(mr) {
+    --label-context: "या कार्याबद्दल";
+    --label-prereq: "पूर्वअटी";
+    --label-result: "परिणाम";
+    --label-postreq: "पुढील पायऱ्या";
+    --label-procedure: "कार्यपद्धती";
+    --label-syntax: "वाक्यरचना";
+    --label-note: "टीप";
+    --label-important: "महत्त्वाचे";
+    --label-notice: "सूचना";
+    --label-toc: "अनुक्रमणिका";
+    --label-glossary: "शब्दावली";
+}
+
+:lang(ms) {
+    --label-context: "Mengenai tugas ini";
+    --label-prereq: "Prasyarat";
+    --label-result: "Hasil";
+    --label-postreq: "Apa perlu dilakukan seterusnya";
+    --label-procedure: "Prosedur";
+    --label-syntax: "Sintaks";
+    --label-note: "Nota";
+    --label-important: "Penting";
+    --label-notice: "Notis";
+    --label-toc: "Kandungan";
+    --label-glossary: "Glosari";
+}
+
+:lang(ne) {
+    --label-context: "यस कार्यको बारेमा";
+    --label-prereq: "पूर्वआवश्यकताहरू";
+    --label-result: "नतिजा";
+    --label-postreq: "अर्को चरण";
+    --label-procedure: "प्रक्रिया";
+    --label-syntax: "वाक्यविन्यास";
+    --label-note: "टिप्पणी";
+    --label-important: "महत्त्वपूर्ण";
+    --label-notice: "सूचना";
+    --label-toc: "विषयसूची";
+    --label-glossary: "शब्दावली";
+}
+
+:lang(nl) {
+    --label-context: "Over deze taak";
+    --label-prereq: "Vereisten";
+    --label-result: "Resultaten";
+    --label-postreq: "Volgende stappen";
+    --label-procedure: "Procedure";
+    --label-syntax: "Syntaxis";
+    --label-note: "Opmerking";
+    --label-important: "Belangrijk";
+    --label-notice: "Kennisgeving";
+    --label-toc: "Inhoudsopgave";
+    --label-glossary: "Verklarende woordenlijst";
+}
+
+:lang(no),
+:lang(nb),
+:lang(nn) {
+    --label-context: "Om denne oppgaven";
+    --label-prereq: "Krav";
+    --label-result: "Resultater";
+    --label-postreq: "Neste oppgave";
+    --label-procedure: "Prosedyre";
+    --label-syntax: "Syntaks";
+    --label-note: "Merk";
+    --label-important: "Viktig";
+    --label-notice: "Merknad";
+    --label-toc: "Innhold";
+    --label-glossary: "Ordliste";
+}
+
+:lang(pl) {
+    --label-context: "O tym zadaniu";
+    --label-prereq: "Wymagania wstępne";
+    --label-result: "Wyniki";
+    --label-postreq: "Co dalej";
+    --label-procedure: "Procedura";
+    --label-syntax: "Składnia";
+    --label-note: "Uwaga";
+    --label-important: "Ważne";
+    --label-notice: "Powiadomienie";
+    --label-toc: "Spis treści";
+    --label-glossary: "Glosariusz";
+}
+
+:lang(pt) {
+    --label-context: "Sobre esta tarefa";
+    --label-prereq: "Pré-requisitos";
+    --label-result: "Resultados";
+    --label-postreq: "Como proceder a seguir";
+    --label-procedure: "Procedimento";
+    --label-syntax: "Sintaxe";
+    --label-note: "Nota";
+    --label-important: "Importante";
+    --label-notice: "Aviso";
+    --label-toc: "Índice";
+    --label-glossary: "Glossário";
+}
+
+:lang(ro) {
+    --label-context: "Despre acest task";
+    --label-prereq: "Cerințe";
+    --label-result: "Rezultate";
+    --label-postreq: "Ce se face în continuare";
+    --label-procedure: "Procedură";
+    --label-syntax: "Sintaxă";
+    --label-note: "Notă";
+    --label-important: "Important";
+    --label-notice: "Notificare";
+    --label-toc: "Cuprins";
+    --label-glossary: "Glosar";
+}
+
+:lang(ru) {
+    --label-context: "Об этой задаче";
+    --label-prereq: "Предварительные условия";
+    --label-result: "Результат";
+    --label-postreq: "Дальнейшие действия";
+    --label-procedure: "Процедура";
+    --label-syntax: "Синтаксис";
+    --label-note: "Прим.";
+    --label-important: "Важное замечание";
+    --label-notice: "Уведомление";
+    --label-toc: "Содержание";
+    --label-glossary: "Глоссарий";
+}
+
+:lang(sk) {
+    --label-context: "Informácie o úlohe";
+    --label-prereq: "Požiadavky";
+    --label-result: "Výsledky";
+    --label-postreq: "Ako ďalej";
+    --label-procedure: "Procedúra";
+    --label-syntax: "Syntax";
+    --label-note: "Poznámka";
+    --label-important: "Dôležité";
+    --label-notice: "Oznámenie";
+    --label-toc: "Obsah";
+    --label-glossary: "Glosár";
+}
+
+:lang(sl) {
+    --label-context: "O tej nalogi";
+    --label-prereq: "Predpogoji";
+    --label-result: "Rezultati";
+    --label-postreq: "Kako naprej?";
+    --label-procedure: "Postopek";
+    --label-syntax: "Skladnja";
+    --label-note: "Opomba";
+    --label-important: "Pomembno";
+    --label-notice: "Objava";
+    --label-toc: "Kazalo";
+    --label-glossary: "Besednjak";
+}
+
+:lang(sr) {
+    --label-context: "О овом задатку";
+    --label-prereq: "Предуслови";
+    --label-result: "Резултат";
+    --label-postreq: "Шта урадити следеће";
+    --label-procedure: "Поступак";
+    --label-syntax: "Синтакса";
+    --label-note: "Напомена";
+    --label-important: "Важно";
+    --label-notice: "Обавештење";
+    --label-toc: "Садржај";
+    --label-glossary: "Појмовник";
+}
+
+:lang(sr-Latn) {
+    --label-context: "O ovom zadatku";
+    --label-prereq: "Preduslovi";
+    --label-result: "Rezultat";
+    --label-postreq: "Šta uraditi sledeće";
+    --label-procedure: "Postupak";
+    --label-syntax: "Sintaksa";
+    --label-note: "Napomena";
+    --label-important: "Važno";
+    --label-notice: "Obaveštenje";
+    --label-toc: "Sadržaj";
+    --label-glossary: "Pojmovnik";
+}
+
+:lang(sv) {
+    --label-context: "Den här uppgiften";
+    --label-prereq: "Läs detta först";
+    --label-result: "Resultat";
+    --label-postreq: "Och sedan då?";
+    --label-procedure: "Arbetsordning";
+    --label-syntax: "Syntax";
+    --label-note: "Anm";
+    --label-important: "Viktigt";
+    --label-notice: "Meddelande";
+    --label-toc: "Innehållsförteckning";
+    --label-glossary: "Gloslista";
+}
+
+:lang(th) {
+    --label-context: "เกี่ยวกับภารกิจนี้";
+    --label-prereq: "สิ่งที่ต้องทำก่อน";
+    --label-result: "ผลลัพธ์";
+    --label-postreq: "สิ่งที่ต้องทำต่อไป";
+    --label-procedure: "กระบวนการ";
+    --label-syntax: "ไวยากรณ์";
+    --label-note: "หมายเหตุ";
+    --label-important: "สำคัญ";
+    --label-notice: "ประกาศ";
+    --label-toc: "สารบัญ";
+    --label-glossary: "รายการคำศัพท์";
+}
+
+:lang(tr) {
+    --label-context: "Bu görev hakkında";
+    --label-prereq: "Okunması Gerekenler";
+    --label-result: "Sonuçlar";
+    --label-postreq: "Sonraki adım";
+    --label-procedure: "Yordam";
+    --label-syntax: "Sözdizimi";
+    --label-note: "Not";
+    --label-important: "Önemli";
+    --label-notice: "Bildirim";
+    --label-toc: "İçindekiler";
+    --label-glossary: "Özel sözlük";
+}
+
+:lang(uk) {
+    --label-context: "Інформація про завдання";
+    --label-prereq: "Необхідні вимоги";
+    --label-result: "Результати";
+    --label-postreq: "Подальші дії";
+    --label-procedure: "Процедура";
+    --label-syntax: "Синтаксис";
+    --label-note: "Примітка";
+    --label-important: "Важливо";
+    --label-notice: "Повідомлення";
+    --label-toc: "Зміст";
+    --label-glossary: "Глосарій";
+}
+
+:lang(ur) {
+    --label-context: "اس کام کے متعلق";
+    --label-prereq: "اولین شرطیں";
+    --label-result: "نتائج";
+    --label-postreq: "آگے کیا کرنا ہے";
+    --label-procedure: "طریق عمل";
+    --label-syntax: "سنٹیکس";
+    --label-note: "نوٹ";
+    --label-important: "اہم";
+    --label-notice: "اطلاع";
+    --label-toc: "مشمولات";
+    --label-glossary: "فرہنگ";
+}
+
+:lang(vi) {
+    --label-context: "Thông tin về tác vụ này";
+    --label-prereq: "Các điều kiện tiên quyết";
+    --label-result: "Kết quả";
+    --label-postreq: "Điều cần làm tiếp theo";
+    --label-procedure: "Quy trình";
+    --label-syntax: "Cú pháp";
+    --label-note: "Ghi chú";
+    --label-important: "Quan trọng";
+    --label-notice: "Thông báo";
+    --label-toc: "Nội dung";
+    --label-glossary: "Thuật ngữ";
+}
+
+:lang(zh) {
+    --label-context: "关于此任务";
+    --label-prereq: "先决条件";
+    --label-result: "结果";
+    --label-postreq: "下一步做什么";
+    --label-procedure: "过程";
+    --label-syntax: "语法";
+    --label-note: "注";
+    --label-important: "重要";
+    --label-notice: "声明";
+    --label-toc: "目录";
+    --label-glossary: "术语表";
+}
+
+:lang(zh-Hant),
+:lang(zh-TW),
+:lang(zh-HK),
+:lang(zh-MO) {
+    --label-context: "執行這項作業的原因和時機";
+    --label-prereq: "必讀";
+    --label-result: "結果";
+    --label-postreq: "下一步";
+    --label-procedure: "程序";
+    --label-syntax: "語法";
+    --label-note: "註";
+    --label-important: "重要";
+    --label-notice: "注意事項";
+    --label-toc: "目錄";
+    --label-glossary: "名詞解釋";
+}

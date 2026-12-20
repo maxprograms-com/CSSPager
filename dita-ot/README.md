@@ -80,16 +80,8 @@ rewritten `<mapname>_MERGED.csspager.xml` can be found.
 
 ## Installation
 
-From this folder, pack the plug-in:
-
-```sh
-./pack.sh
-```
-
-This creates `com.maxprograms.csspager.zip` in this folder. The installer
-reads `plugin.xml` from the root of the ZIP, which is what `pack.sh` arranges.
-
-Install it:
+Install the plug-in from the `com.maxprograms.csspager.zip` file in this
+folder:
 
 ```sh
 dita install com.maxprograms.csspager.zip
@@ -107,16 +99,106 @@ To stop using it:
 dita uninstall com.maxprograms.csspager
 ```
 
+## Building the ZIP
+
+You only need this to change the plug-in. From this folder, run:
+
+```sh
+./pack.sh
+```
+
+This creates a new `com.maxprograms.csspager.zip` in this folder. The
+installer reads `plugin.xml` from the root of the ZIP, which is what
+`pack.sh` arranges.
+
 ## The default stylesheet and fonts
 
 The plug-in bundles:
 
 - `dita-ot.css` - an `samples/dita-ot.css` copy, adapted to the DITA-OT merged
-  structure (the map comes first, then the topics), with an English and a
-  Japanese font and page setup (A4, running headers and footers)
-- `fonts/` - Noto Sans (Regular/Bold/Italic/BoldItalic), Noto Serif Display
-  (Regular/Bold/Italic/BoldItalic), Noto Sans Mono and Noto Sans CJK JP, plus
-  the OFL.txt license for the fonts
+  structure (the map comes first, then the topics), with the fonts for the
+  languages listed below and page setup (A4, running headers and footers)
+- `fonts/` - Noto Sans (Regular/Bold/Italic/BoldItalic), Noto Sans Arabic,
+  Noto Sans Hebrew, Noto Sans Devanagari and Noto Sans Thai (each
+  Regular/Bold), Noto Serif Display (Regular/Bold/Italic/BoldItalic), Noto
+  Sans Mono, Noto Sans Math and Noto Sans CJK JP, Noto Sans SC, Noto Sans TC and
+  Noto Sans KR, plus the OFL.txt license for the fonts
+
+## Supported languages
+
+The default stylesheet sets the font for the text of these languages. The
+language of a topic is read from its `xml:lang` attribute.
+
+| Language | Language code | Script | Font |
+| --- | --- | --- | --- |
+| Arabic | `ar` | Arabic | Noto Sans Arabic |
+| Belarusian | `be` | Cyrillic | Noto Sans |
+| Bosnian | `bs` | Latin | Noto Sans |
+| Bulgarian | `bg` | Cyrillic | Noto Sans |
+| Catalan | `ca` | Latin | Noto Sans |
+| Chinese, Simplified | `zh`, `zh-Hans`, `zh-CN`, `zh-SG` | Han | Noto Sans SC |
+| Chinese, Traditional | `zh-Hant`, `zh-TW`, `zh-HK`, `zh-MO` | Han | Noto Sans TC |
+| Croatian | `hr` | Latin | Noto Sans |
+| Czech | `cs` | Latin | Noto Sans |
+| Danish | `da` | Latin | Noto Sans |
+| Dutch | `nl` | Latin | Noto Sans |
+| English | `en` | Latin | Noto Sans |
+| Estonian | `et` | Latin | Noto Sans |
+| Finnish | `fi` | Latin | Noto Sans |
+| French | `fr` | Latin | Noto Sans |
+| German | `de` | Latin | Noto Sans |
+| Greek | `el` | Greek | Noto Sans |
+| Hebrew | `he` | Hebrew | Noto Sans Hebrew |
+| Hindi | `hi` | Devanagari | Noto Sans Devanagari |
+| Hungarian | `hu` | Latin | Noto Sans |
+| Icelandic | `is` | Latin | Noto Sans |
+| Indonesian | `id` | Latin | Noto Sans |
+| Italian | `it` | Latin | Noto Sans |
+| Japanese | `ja` | Han, Hiragana, Katakana | Noto Sans CJK JP |
+| Kazakh | `kk` | Cyrillic | Noto Sans |
+| Korean | `ko` | Hangul, Han | Noto Sans KR |
+| Latvian | `lv` | Latin | Noto Sans |
+| Lithuanian | `lt` | Latin | Noto Sans |
+| Macedonian | `mk` | Cyrillic | Noto Sans |
+| Malay | `ms` | Latin | Noto Sans |
+| Marathi | `mr` | Devanagari | Noto Sans Devanagari |
+| Nepali | `ne` | Devanagari | Noto Sans Devanagari |
+| Norwegian | `no`, `nb`, `nn` | Latin | Noto Sans |
+| Persian | `fa` | Arabic | Noto Sans Arabic |
+| Polish | `pl` | Latin | Noto Sans |
+| Portuguese | `pt` | Latin | Noto Sans |
+| Romanian | `ro` | Latin | Noto Sans |
+| Russian | `ru` | Cyrillic | Noto Sans |
+| Serbian | `sr` | Cyrillic, Latin | Noto Sans |
+| Slovak | `sk` | Latin | Noto Sans |
+| Slovenian | `sl` | Latin | Noto Sans |
+| Spanish | `es` | Latin | Noto Sans |
+| Swedish | `sv` | Latin | Noto Sans |
+| Thai | `th` | Thai | Noto Sans Thai |
+| Turkish | `tr` | Latin | Noto Sans |
+| Ukrainian | `uk` | Cyrillic | Noto Sans |
+| Urdu | `ur` | Arabic | Noto Sans Arabic |
+| Vietnamese | `vi` | Latin | Noto Sans |
+
+Arabic, Hebrew, Persian and Urdu text is set right to left: the stylesheet
+gives `direction: rtl` to every element in an `ar`, `he`, `fa` or `ur`
+language, and to every element with `dir="rtl"`.
+Margins, borders and indents of the lists, notes and the table of contents
+use logical properties, so they flip with the text direction.
+
+The labels that the stylesheet generates ("Note", "Important", "Notice",
+"Procedure", "Table of Contents", "Glossary" and the task section headings)
+are translated into every language of the table. They are defined per language
+in `labels.css`, which `dita-ot.css` imports. A language that has no entry
+there gets the English labels.
+
+Most of the translations come from the [DITA Open
+Toolkit](https://www.dita-ot.org/), which is licensed under the Apache License
+2.0: the strings files of its `org.dita.base` plug-in (Copyright IBM
+Corporation) and of its `org.dita.pdf2` plug-in (Copyright Idiom
+Technologies, Inc.). The texts that the toolkit does not have (Persian,
+Marathi, Nepali and the "Notice" label of most languages) and a few
+corrections were written for this plug-in.
 
 To use your own stylesheet instead of the bundled one, pass an override:
 
@@ -128,8 +210,10 @@ Any stylesheet that works with the merged file can be used this way. The
 @font-face rules in the stylesheet are resolved relative to the stylesheet, so
 ship your own fonts next to your own stylesheet if you want them.
 
-To replace the bundled fonts, edit the `fonts/` folder inside the plug-in
-directory and re-pack.
+The fonts are not stored in `plugin/`. `pack.sh` copies them from
+`../manual/fonts` into the `fonts/` folder of the ZIP, so the manual and the
+plug-in share one set. To replace the bundled fonts, change the files in
+`manual/fonts` and re-pack.
 
 ## Linearization
 
@@ -147,13 +231,12 @@ The plug-in then calls `csspager` with `-l`.
 
 ```text
 dita-ot/
-  pack.sh            # packs plugin/ into com.maxprograms.csspager.zip
+  pack.sh            # packs plugin/ and ../manual/fonts into com.maxprograms.csspager.zip
   plugin/            # the plug-in itself
     plugin.xml       # plug-in descriptor (id com.maxprograms.csspager)
     build.xml        # the dita2csspager target (merge + CSSPager)
     rewrite-images.js # rewrites the merged file's hashed image references
     dita-ot.css
-    fonts/           # fonts + OFL.txt
   README.md          # this file
 ```
 

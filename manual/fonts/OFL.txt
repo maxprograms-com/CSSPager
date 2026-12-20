@@ -3,8 +3,6 @@ Open Font License, Version 1.1, copied below. The copyright notice recorded in
 the font files is:
 
 Copyright 2015 Google Inc. All Rights Reserved.
-    NotoSans-Regular.ttf, NotoSans-Bold.ttf, NotoSans-Italic.ttf,
-    NotoSans-BoldItalic.ttf
 
 -----------------------------------------------------------
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007

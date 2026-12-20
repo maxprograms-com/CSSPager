@@ -68,6 +68,132 @@
     font-family: "Noto Sans JP", "Noto Sans", sans-serif;
 }
 
+/* The CJK fonts draw the same Han characters with different glyph forms
+   for each region, so each region has its own font. */
+@font-face {
+    font-family: "Noto Sans SC";
+    src: url("../fonts/NotoSansSC-Regular.ttf");
+    font-weight: 400;
+    font-style: normal;
+}
+
+@font-face {
+    font-family: "Noto Sans TC";
+    src: url("../fonts/NotoSansTC-Regular.ttf");
+    font-weight: 400;
+    font-style: normal;
+}
+
+@font-face {
+    font-family: "Noto Sans KR";
+    src: url("../fonts/NotoSansKR-Regular.ttf");
+    font-weight: 400;
+    font-style: normal;
+}
+
+:lang(zh) {
+    font-family: "Noto Sans SC", "Noto Sans", sans-serif;
+}
+
+:lang(zh-Hant),
+:lang(zh-TW),
+:lang(zh-HK),
+:lang(zh-MO) {
+    font-family: "Noto Sans TC", "Noto Sans", sans-serif;
+}
+
+:lang(ko) {
+    font-family: "Noto Sans KR", "Noto Sans", sans-serif;
+}
+
+/* Arabic joins the Noto Sans family by code point, so every rule that
+   names "Noto Sans" (titles, running headers, tables of contents) finds
+   the Arabic letters without further changes. Noto Sans itself covers
+   the Latin, Greek and Cyrillic languages. */
+@font-face {
+    font-family: "Noto Sans";
+    src: url("../fonts/NotoSansArabic-Regular.ttf");
+    font-weight: 400;
+    font-style: normal;
+    unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF;
+}
+
+@font-face {
+    font-family: "Noto Sans";
+    src: url("../fonts/NotoSansArabic-Bold.ttf");
+    font-weight: 700;
+    font-style: normal;
+    unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF;
+}
+
+/* Hebrew, Devanagari and Thai join the Noto Sans family the same way. */
+@font-face {
+    font-family: "Noto Sans";
+    src: url("../fonts/NotoSansHebrew-Regular.ttf");
+    font-weight: 400;
+    font-style: normal;
+    unicode-range: U+0590-05FF, U+FB1D-FB4F;
+}
+
+@font-face {
+    font-family: "Noto Sans";
+    src: url("../fonts/NotoSansHebrew-Bold.ttf");
+    font-weight: 700;
+    font-style: normal;
+    unicode-range: U+0590-05FF, U+FB1D-FB4F;
+}
+
+@font-face {
+    font-family: "Noto Sans";
+    src: url("../fonts/NotoSansDevanagari-Regular.ttf");
+    font-weight: 400;
+    font-style: normal;
+    unicode-range: U+0900-097F, U+1CD0-1CFF, U+A8E0-A8FF;
+}
+
+@font-face {
+    font-family: "Noto Sans";
+    src: url("../fonts/NotoSansDevanagari-Bold.ttf");
+    font-weight: 700;
+    font-style: normal;
+    unicode-range: U+0900-097F, U+1CD0-1CFF, U+A8E0-A8FF;
+}
+
+@font-face {
+    font-family: "Noto Sans";
+    src: url("../fonts/NotoSansThai-Regular.ttf");
+    font-weight: 400;
+    font-style: normal;
+    unicode-range: U+0E00-0E7F;
+}
+
+@font-face {
+    font-family: "Noto Sans";
+    src: url("../fonts/NotoSansThai-Bold.ttf");
+    font-weight: 700;
+    font-style: normal;
+    unicode-range: U+0E00-0E7F;
+}
+
+/* The direction of the text is not derived from the language by the
+   engine: the stylesheet sets it. */
+:lang(ar),
+:lang(he),
+:lang(fa),
+:lang(ur) {
+    direction: rtl;
+}
+
+*[dir="ltr"] {
+    direction: ltr;
+    unicode-bidi: isolate;
+}
+
+*[dir="rtl"] {
+    direction: rtl;
+    unicode-bidi: isolate;
+}
+
 @font-face {
     font-family: "Noto Sans Math";
     src: url("../fonts/NotoSansMath-Regular.ttf");
@@ -389,7 +515,7 @@ ditac|tocEntry {
 }
 
 ditac|tocEntry > ditac|tocEntry {
-    margin-left: 1.5em;
+    margin-inline-start: 1.5em;
 }
 
 ditac|tocEntry::before {
@@ -494,7 +620,8 @@ ditac|figure,
 ditac|table {
     display: block;
     break-inside: avoid;
-    margin: 0.2em 0 0.2em 4em;
+    margin: 0.2em 0;
+    margin-inline-start: 4em;
     --dest: attr(targetLink);
     -csspager-link: var(--dest);
 }
@@ -709,7 +836,7 @@ ditac|indexAnchor::before {
     font-style: italic;
     color: black;
     font-size: 1em;
-    text-align: left;
+    text-align: start;
     margin-bottom: 0.4em;
 }
 
@@ -810,10 +937,11 @@ ditac|indexAnchor::before {
 
 *[class~="topic/note"] {
     display: block;
-    margin: 1em 0 1em 8pt;
+    margin: 1em 0;
+    margin-inline-start: 8pt;
     padding: 8pt 10pt;
     background-color: #F2F2F2;
-    border-left: 3pt solid #004885;
+    border-inline-start: 3pt solid #004885;
 }
 
 *[class~="topic/note"]::before {
@@ -828,7 +956,7 @@ ditac|indexAnchor::before {
 
 *[class~="topic/note"][type="important"] {
     background-color: #FBEAEA;
-    border-left-color: #B00020;
+    border-inline-start-color: #B00020;
 }
 
 *[class~="topic/note"][type="important"]::before {
@@ -867,7 +995,8 @@ ditac|indexAnchor::before {
 
 *[class~="topic/li"] {
     display: list-item;
-    margin: 0.3em 0 0.3em 2em;
+    margin: 0.3em 0;
+    margin-inline-start: 2em;
 }
 
 *[class~="topic/sl"] {
@@ -878,7 +1007,8 @@ ditac|indexAnchor::before {
 
 *[class~="topic/sli"] {
     display: list-item;
-    margin: 0.2em 0 0.2em 2em;
+    margin: 0.2em 0;
+    margin-inline-start: 2em;
 }
 
 *[class~="topic/dl"] {
@@ -899,7 +1029,7 @@ ditac|indexAnchor::before {
 
 *[class~="topic/dd"] {
     display: block;
-    margin-left: 2em;
+    margin-inline-start: 2em;
 }
 
 *[class~="topic/lq"] {
@@ -1250,7 +1380,8 @@ ditac|titlePage *[class~="topic/image"] {
 *[class~="glossentry/glossdef"] {
     display: block;
     font-style: normal;
-    margin: 0 0 0 2em;
+    margin: 0;
+    margin-inline-start: 2em;
 }
 
 /* ------------------------------------------------------------------ */
