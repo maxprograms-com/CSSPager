@@ -1,21 +1,13 @@
 /*******************************************************************************
- * Copyright (c) 2026 Maxprograms. All rights reserved.
+ * Copyright (c) 2026 Maxprograms.
  *
- * Licensed under the Business Source License 1.1 (the "License");
- * you may not use this file except in compliance with the License.
+ * This program and the accompanying materials
+ * are made available under the terms of the Eclipse Public License 1.0
+ * which accompanies this distribution, and is available at
+ * https://www.eclipse.org/org/documents/epl-v10.html
  *
- * Change Date: 2030-11-01
- * Change License: Mozilla Public License, v. 2.0
- *
- * Additional Use Grant:
- * You may make production use of the Licensed Work for personal use,
- * educational use, and academic research. "Personal use" means use by an
- * individual for their own purposes, and not on behalf of an employer, client
- * or other organization. You may also make production use of the Licensed Work
- * for trial purposes for a period of up to 30 days.
- *
- * You may obtain a copy of the License at https://spdx.org/licenses/BUSL-1.1.html
- * or in the LICENSE file provided in the root of this repository.
+ * Contributors:
+ *     Maxprograms - initial API and implementation
  *******************************************************************************/
 
 export const PATTERNS: string = ".a3ic .a4n3is .a2z .cre1 .de2aj .de2z1 .g4 .i2a .i2e .i3\u021B .i4u3 .i3v .\u00EE4m .n2 .ni2 .p4 .pre3\u0219 .s4 .\u02194 .u4i .u5ni .z2 a1 2ac\u0103 achi5 a3e afo3 a3i2a a3i2e a3il ai3s2 a3iu alie6 2alt a2m a2n 2an. a5n2e ani2e ani3\u02194 an4s 2anu an2z ao2g ati4a 2atr a5t4u 2a\u021Ba 2a\u021B\u0103 2au a3ua a3ud a3ug a3ul a3un a3ur a3us a3ute a3u2\u021B a3uz 2\u01031 \u01033i \u0103i2e \u01032m2 \u0103nu3 \u0103rgi5 \u01033\u0219 \u01034\u02193t \u01032ti. \u0103ti4e \u01033u \u01033v \u01032zi 1b 2b. ba2\u021B b\u0103nu5 2bc 2bd bi2a. bi2at bi2e 3bii b2l 3b4lim b4lu bo1 bo3ric 2bs 2bt 2b\u021B b\u021Bi4ne. bu3 1c 4c. ca3ut c\u01032c c\u0103tu5 2cc ce2a ce2\u021B 2chi. 2ci. ci3ale ci2o cis2 ci3sp ciza2 c4l 2cm 2c5n copia2t\u0103 co2\u021B 2cs 2ct 2c\u021B cu3im 3cul cu2\u021B 2cv 1d 4d. da4m da2\u021B 2dc de4sc dez3in di2an dia2t\u0103 2dj 2dm 2d1n do4il 3du e1ac e1aj e1al e1a\u0219 e1at ea2\u021B e1av ebu5i 2ec eci2a ecla2re edi4ulu e3e ee2a 1efa e1h e3i2a e3i2e e3ii e3il e3im e3in e3i2o e3i3s2 e3it e3i4u e1\u00EE 2el e2m emon5 2en e5ne e1o1 e3on e1r 2era 2er\u0103 2erc 2e2s es3co es5ti 2e\u0219 e3\u0219i etan4\u021B 2e\u021B e3u eu5\u0219 1evit e2x 2ez ez\u01035 ezi3a e2z1o 1f4 2f. 3fa 3f\u0103\u0219 2fi. fi3e 3fo 2ft f5tu 1g2 2g. g\u01033\u021B 2ghi. 2gi. g4l 2g3m 2g3n go5n 3gu3 2g3v 2h. 2hi. hi2a hi3c hi4u 2h1n 2i1 4i. 3i2ac ia3g4 i2ai i2a\u0219 ia2\u021B i3c\u0103 i2ed i3ia i3ie i3ii i3il i3in i3ir i3it iitu2r\u0103 i2\u00EE 4ila i3le i3lo imateri6 i2n i4n1ed in2g\u0103 in\u021Bi4i 3inv i3od i3oni io2\u021B ip\u01035 i2s is3f 4isp i\u02193t i5ti i\u021Bi2a i3\u021Bi2o i3ua i3ul i3um i3und i3unu i3us i3ut iz3v \u00EE2 \u00EE3d \u00EE3e \u00EE3lo \u00EEna3 \u00EEn5\u0219 \u00EE3ri \u00EE3r\u00EE \u00EEr5\u0219 \u00EE\u02193t \u00EE3t \u00EE4ti \u00EE3\u021B \u00EE4\u021Bi \u00EE5\u021Bii \u00EE3z 1j 2j. 2jd 2ji. ji2\u021B 2jl j4u ju3t 1k 1l 4l. lara\u021Bi2 l\u01032ti l\u0103tu5 2lb 2lc 2ld le2a 2lf 2lg 4li. li3a li3e li3o 2lm 2l5n 2lp 2ls 2l3\u0219 2lt 2l\u021B 3lu 2lv 1m 2m. 3ma 3m\u0103 2mb mbl\u00EEn3 3me me2z 2mf 3mi 4mi. mi2\u021B 3m\u00EE 2m1n 3mo mon4 2mp 2m3s2 2mt 2m\u021B 3mu mu2\u021B 2mv 4n. 3na 4n1ad na3in 3n\u0103 2nc n2cis n2ciz 2nd 3ne ne1ab ne1an ne1ap 4nef 4n1eg ne3s2 4nevi 4n1ex 2ng ng3\u0103t 3ni 4ni. ni3ez 3n\u00EE n3j n1n 3no no4\u0219 n1r 2n3s2 ns3f n4s\u00EE ns3po n3\u02192 n4\u0219i 2nt n5ti n5t4u 2n\u021B 5nu nu3a nu3\u0103 nu5m nu3s2 2nz o1ag o2al o2bi. 2oca ocu5i 2od odi2a o3e o3i2 oiecti2 oi3s2p omedi2e. om4n 2on o1o opi3e opla2 oplagi2 o1ra o1r\u0103 or2c o1re o1ri o2ric o1r\u00EE o1ro or2te. o1ru os5ti o3\u0219i ota\u021Bi4 o5ti ot3od o3u 1p2 2p. 3pa p\u0103r3\u021B 2p3c pec\u021Bi2 pe2\u021B 2pi. pi2e pi3e. pi3ez pi3o pi2\u021B pi2z p4l po4\u0219 po2\u021B 2p3s 2p3\u0219 2p3t 2p3\u021B p4\u021Bi. pu3b4 puri2e pu4\u0219 4r. 2rb 2rc 2rd r2e re2bi recizi2 re3s2cr re4\u0219i 2rf 2rg 2r1h 4ri. ri3a ri4ali ri3e\u021B ri3ez ri5mi 2ri3un ri3v 2rk 2rl 2rm 2r1n rna2\u021B rografi6 2rp 2r1r 2rs2 r3sp r3st 2r3\u0219 2rt rtua2le 2r\u021B ru3il ru3sp 2rv 2rz 1s 4s. 5sa 5s\u0103 s\u01034m s\u01034\u0219 2sc 4sc. 3s2co 3se se2a se4e. ses2 se3sp se4\u0219 4s2f 5sf\u00EE 3si si3p 3s\u00EE 3s4l 4sm s1n 3so so3ric 2sp 2st sto3 5su su2\u021B 2\u0219 4\u0219. 3\u0219a \u0219a2\u021B 3\u0219\u01032 3\u0219e 1\u0219i 4\u0219i. 5\u0219ii 5\u0219il 3\u0219in 3\u0219\u00EE 4\u02195n \u0219nu5 3\u0219o \u02192p \u02192ti 4\u0219ti. 4\u02193tr 3\u0219u 1t2 4t. ta3ut 2t3c 2t3d te2a te5ni teri6al\u0103 te3s2p 2t3f 4ti. ti3a ti3e 3tii. 3til 3tin ti2\u021B 2t\u00EE. t4l 2t3m 3tol 3tor to2to 3tru. 3trul 3truo 4t3s2 2t3t tu3a tu3im 4t3un tu4\u0219 4t3z 1\u021B 2\u021B. 3\u021Ba 3\u021B\u0103 \u021Be2\u021B 2\u021Bi. 3\u021Bia \u021Bi3a. 3\u021Bie 3\u021Bii 3\u021Bil \u021Bi2\u021B 3\u021Biu \u021Bu3 \u021Bu5i 2u1 6u. u2a. u2ad u3au u\u01033 u\u0103s2 u2bia u2b3l u2b1o ub3s2 u3e 4ugu u3i2a u3i2e u3in u3ir u3is u3it u3i2\u021B u3iz u2l u3la u3l\u0103 u3le u3lii u3l\u00EE u3lo umi5r ur2z u2s us2pr u4st u3\u0219 u4\u0219t u2to 3utor u3ui u3um 1v 2v. ve5ni ve2\u021B ve2z 2vi. vi2\u021B 2v1n vorbito2 3vr 1x 2x. 3xa 3x\u0103 3xe xe2z 3xi 3xo 3xu 1z 2z. za2\u021B 2zb 2z2g 2zi. zi2an zi2ar 3zii 3zil z4m 2z1n 3z2ol 3zon zu2\u021B 2z2v z3v\u0103";

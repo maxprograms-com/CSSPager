@@ -1,21 +1,13 @@
 /*******************************************************************************
- * Copyright (c) 2026 Maxprograms. All rights reserved.
+ * Copyright (c) 2026 Maxprograms.
  *
- * Licensed under the Business Source License 1.1 (the "License");
- * you may not use this file except in compliance with the License.
+ * This program and the accompanying materials
+ * are made available under the terms of the Eclipse Public License 1.0
+ * which accompanies this distribution, and is available at
+ * https://www.eclipse.org/org/documents/epl-v10.html
  *
- * Change Date: 2030-11-01
- * Change License: Mozilla Public License, v. 2.0
- *
- * Additional Use Grant:
- * You may make production use of the Licensed Work for personal use,
- * educational use, and academic research. "Personal use" means use by an
- * individual for their own purposes, and not on behalf of an employer, client
- * or other organization. You may also make production use of the Licensed Work
- * for trial purposes for a period of up to 30 days.
- *
- * You may obtain a copy of the License at https://spdx.org/licenses/BUSL-1.1.html
- * or in the LICENSE file provided in the root of this repository.
+ * Contributors:
+ *     Maxprograms - initial API and implementation
  *******************************************************************************/
 
 export const PATTERNS: string = "2a1 2\u00E21 2e1 2\u01311 2i1 2\u00EE1 2o1 2\u00F61 2u1 2\u00FC1 2\u00FB1 1b1 1c1 1\u00E71 1d1 1f1 1g1 1\u011F1 1h1 1j1 1k1 1l1 1m1 1n1 1p1 1r1 1s1 1\u015F1 1t1 1v1 1y1 1z1 2e2cek. 2bb 2bc 2b\u00E7 2bd 2bf 2bg 2b\u011F 2bh 2bj 2bk 2bl 2bm 2bn 2bp 2br 2bs 2b\u015F 2bt 2bv 2by 2bz 2cb 2cc 2c\u00E7 2cd 2cf 2cg 2c\u011F 2ch 2cj 2ck 2cl 2cm 2cn 2cp 2cr 2cs 2c\u015F 2ct 2cv 2cy 2cz 2\u00E7b 2\u00E7c 2\u00E7\u00E7 2\u00E7d 2\u00E7f 2\u00E7g 2\u00E7\u011F 2\u00E7h 2\u00E7j 2\u00E7k 2\u00E7l 2\u00E7m 2\u00E7n 2\u00E7p 2\u00E7r 2\u00E7s 2\u00E7\u015F 2\u00E7t 2\u00E7v 2\u00E7y 2\u00E7z 2db 2dc 2d\u00E7 2dd 2df 2dg 2d\u011F 2dh 2dj 2dk 2dl 2dm 2dn 2dp 2dr 2ds 2d\u015F 2dt 2dv 2dy 2dz 2fb 2fc 2f\u00E7 2fd 2ff 2fg 2f\u011F 2fh 2fj 2fk 2fl 2fm 2fn 2fp 2fr 2fs 2f\u015F 2ft 2fv 2fy 2fz 2gb 2gc 2g\u00E7 2gd 2gf 2gg 2g\u011F 2gh 2gj 2gk 2gl 2gm 2gn 2gp 2gr 2gs 2g\u015F 2gt 2gv 2gy 2gz 2\u011Fb 2\u011Fc 2\u011F\u00E7 2\u011Fd 2\u011Ff 2\u011Fg 2\u011F\u011F 2\u011Fh 2\u011Fj 2\u011Fk 2\u011Fl 2\u011Fm 2\u011Fn 2\u011Fp 2\u011Fr 2\u011Fs 2\u011F\u015F 2\u011Ft 2\u011Fv 2\u011Fy 2\u011Fz 2hb 2hc 2h\u00E7 2hd 2hf 2hg 2h\u011F 2hh 2hj 2hk 2hl 2hm 2hn 2hp 2hr 2hs 2h\u015F 2ht 2hv 2hy 2hz 2jb 2jc 2j\u00E7 2jd 2jf 2jg 2j\u011F 2jh 2jj 2jk 2jl 2jm 2jn 2jp 2jr 2js 2j\u015F 2jt 2jv 2jy 2jz 2kb 2kc 2k\u00E7 2kd 2kf 2kg 2k\u011F 2kh 2kj 2kk 2kl 2km 2kn 2kp 2kr 2ks 2k\u015F 2kt 2kv 2ky 2kz 2lb 2lc 2l\u00E7 2ld 2lf 2lg 2l\u011F 2lh 2lj 2lk 2ll 2lm 2ln 2lp 2lr 2ls 2l\u015F 2lt 2lv 2ly 2lz 2mb 2mc 2m\u00E7 2md 2mf 2mg 2m\u011F 2mh 2mj 2mk 2ml 2mm 2mn 2mp 2mr 2ms 2m\u015F 2mt 2mv 2my 2mz 2nb 2nc 2n\u00E7 2nd 2nf 2ng 2n\u011F 2nh 2nj 2nk 2nl 2nm 2nn 2np 2nr 2ns 2n\u015F 2nt 2nv 2ny 2nz 2pb 2pc 2p\u00E7 2pd 2pf 2pg 2p\u011F 2ph 2pj 2pk 2pl 2pm 2pn 2pp 2pr 2ps 2p\u015F 2pt 2pv 2py 2pz 2rb 2rc 2r\u00E7 2rd 2rf 2rg 2r\u011F 2rh 2rj 2rk 2rl 2rm 2rn 2rp 2rr 2rs 2r\u015F 2rt 2rv 2ry 2rz 2sb 2sc 2s\u00E7 2sd 2sf 2sg 2s\u011F 2sh 2sj 2sk 2sl 2sm 2sn 2sp 2sr 2ss 2s\u015F 2st 2sv 2sy 2sz 2\u015Fb 2\u015Fc 2\u015F\u00E7 2\u015Fd 2\u015Ff 2\u015Fg 2\u015F\u011F 2\u015Fh 2\u015Fj 2\u015Fk 2\u015Fl 2\u015Fm 2\u015Fn 2\u015Fp 2\u015Fr 2\u015Fs 2\u015F\u015F 2\u015Ft 2\u015Fv 2\u015Fy 2\u015Fz 2tb 2tc 2t\u00E7 2td 2tf 2tg 2t\u011F 2th 2tj 2tk 2tl 2tm 2tn 2tp 2tr 2ts 2t\u015F 2tt 2tv 2ty 2tz 2vb 2vc 2v\u00E7 2vd 2vf 2vg 2v\u011F 2vh 2vj 2vk 2vl 2vm 2vn 2vp 2vr 2vs 2v\u015F 2vt 2vv 2vy 2vz 2yb 2yc 2y\u00E7 2yd 2yf 2yg 2y\u011F 2yh 2yj 2yk 2yl 2ym 2yn 2yp 2yr 2ys 2y\u015F 2yt 2yv 2yy 2yz 2zb 2zc 2z\u00E7 2zd 2zf 2zg 2z\u011F 2zh 2zj 2zk 2zl 2zm 2zn 2zp 2zr 2zs 2z\u015F 2zt 2zv 2zy 2zz a3a2 a3\u00E22 a3e2 a3\u01312 a3i2 a3\u00EE2 a3o2 a3\u00F62 a3u2 a3\u00FC2 a3\u00FB2 \u00E23a2 \u00E23\u00E22 \u00E23e2 \u00E23\u01312 \u00E23i2 \u00E23\u00EE2 \u00E23o2 \u00E23\u00F62 \u00E23u2 \u00E23\u00FC2 \u00E23\u00FB2 e3a2 e3\u00E22 e3e2 e3\u01312 e3i2 e3\u00EE2 e3o2 e3\u00F62 e3u2 e3\u00FC2 e3\u00FB2 \u01313a2 \u01313\u00E22 \u01313e2 \u01313\u01312 \u01313i2 \u01313\u00EE2 \u01313o2 \u01313\u00F62 \u01313u2 \u01313\u00FC2 \u01313\u00FB2 i3a2 i3\u00E22 i3e2 i3\u01312 i3i2 i3\u00EE2 i3o2 i3\u00F62 i3u2 i3\u00FC2 i3\u00FB2 \u00EE3a2 \u00EE3\u00E22 \u00EE3e2 \u00EE3\u01312 \u00EE3i2 \u00EE3\u00EE2 \u00EE3o2 \u00EE3\u00F62 \u00EE3u2 \u00EE3\u00FC2 \u00EE3\u00FB2 o3a2 o3\u00E22 o3e2 o3\u01312 o3i2 o3\u00EE2 o3o2 o3\u00F62 o3u2 o3\u00FC2 o3\u00FB2 \u00F63a2 \u00F63\u00E22 \u00F63e2 \u00F63\u01312 \u00F63i2 \u00F63\u00EE2 \u00F63o2 \u00F63\u00F62 \u00F63u2 \u00F63\u00FC2 \u00F63\u00FB2 u3a2 u3\u00E22 u3e2 u3\u01312 u3i2 u3\u00EE2 u3o2 u3\u00F62 u3u2 u3\u00FC2 u3\u00FB2 \u00FC3a2 \u00FC3\u00E22 \u00FC3e2 \u00FC3\u01312 \u00FC3i2 \u00FC3\u00EE2 \u00FC3o2 \u00FC3\u00F62 \u00FC3u2 \u00FC3\u00FC2 \u00FC3\u00FB2 \u00FB3a2 \u00FB3\u00E22 \u00FB3e2 \u00FB3\u01312 \u00FB3i2 \u00FB3\u00EE2 \u00FB3o2 \u00FB3\u00F62 \u00FB3u2 \u00FB3\u00FC2 \u00FB3\u00FB2 tu4r4k m1t4rak";

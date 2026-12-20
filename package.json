@@ -1,7 +1,7 @@
 {
   "name": "csspager",
   "productName": "CSSPager",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Generate PDF from XML + CSS in TypeScript",
   "keywords": [
     "CSS",
@@ -22,7 +22,7 @@
     "url": "https://maxprograms.com",
     "email": "rmraya@maxprograms.com"
   },
-  "license": "BUSL-1.1",
+  "license": "EPL-1.0",
   "type": "module",
   "bin": {
     "csspager": "dist/csspager.js"

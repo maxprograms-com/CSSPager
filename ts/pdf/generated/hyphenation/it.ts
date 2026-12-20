@@ -1,21 +1,13 @@
 /*******************************************************************************
- * Copyright (c) 2026 Maxprograms. All rights reserved.
+ * Copyright (c) 2026 Maxprograms.
  *
- * Licensed under the Business Source License 1.1 (the "License");
- * you may not use this file except in compliance with the License.
+ * This program and the accompanying materials
+ * are made available under the terms of the Eclipse Public License 1.0
+ * which accompanies this distribution, and is available at
+ * https://www.eclipse.org/org/documents/epl-v10.html
  *
- * Change Date: 2030-11-01
- * Change License: Mozilla Public License, v. 2.0
- *
- * Additional Use Grant:
- * You may make production use of the Licensed Work for personal use,
- * educational use, and academic research. "Personal use" means use by an
- * individual for their own purposes, and not on behalf of an employer, client
- * or other organization. You may also make production use of the Licensed Work
- * for trial purposes for a period of up to 30 days.
- *
- * You may obtain a copy of the License at https://spdx.org/licenses/BUSL-1.1.html
- * or in the LICENSE file provided in the root of this repository.
+ * Contributors:
+ *     Maxprograms - initial API and implementation
  *******************************************************************************/
 
 export const PATTERNS: string = ".a3p2n .anti1 .anti3m2n .bio1 .ca4p3s .circu2m1 .contro1 .di2s3cine .e2x1eu .fran2k3 .free3 .li3p2sa .narco1 .opto1 .orto3p2 .para1 .ph2l .ph2r .poli3p2 .pre1 .p2s .re1i2scr .sha2re3 .tran2s3c .tran2s3d .tran2s3l .tran2s3n .tran2s3p .tran2s3r .tran2s3t .su2b3lu .su2b3r .wa2g3n .wel2t1 2'2 2\u20192 a1ia a1ie a1io a1iu a1uo a1ya 2at. e1iu e2w o1ia o1ie o1io o1iu 1b 2bb 2bc 2bd 2bf 2bm 2bn 2bp 2bs 2bt 2bv b2l b2r 2b. 2b' 2b\u2019 1c 2cb 2cc 2cd 2cf 2ck 2cm 2cn 2cq 2cs 2ct 2cz 2chh c2h 2ch. 2ch'. 2ch\u2019. 2ch''. 2ch\u2019\u2019. 2chb ch2r 2chn c2l c2r 2c. 2c' 2c\u2019 .c2 1d 2db 2dd 2dg 2dl 2dm 2dn 2dp d2r 2ds 2dt 2dv 2dw 2d. 2d' 2d\u2019 .d2 1f 2fb 2fg 2ff 2fn f2l f2r 2fs 2ft 2f. 2f' 2f\u2019 1g 2gb 2gd 2gf 2gg g2h g2l 2gm g2n 2gp g2r 2gs 2gt 2gv 2gw 2gz 2gh2t 2g. 2g' 2g\u2019 .h2 1h 2hb 2hd 2hh hi3p2n h2l 2hm 2hn 2hr 2hv 2h. 2h' 2h\u2019 .j2 1j 2j. 2j' 2j\u2019 .k2 1k 2kg 2kf k2h 2kk k2l 2km k2r 2ks 2kt 2k. 2k' 2k\u2019 1l 2lb 2lc 2ld 2l3f2 2lg l2h l2j 2lk 2ll 2lm 2ln 2lp 2lq 2lr 2ls 2lt 2lv 2lw 2lz 2l. 2l'. 2l\u2019. 2l'' 2l\u2019\u2019 1m 2mb 2mc 2mf 2ml 2mm 2mn 2mp 2mq 2mr 2ms 2mt 2mv 2mw 2m. 2m' 2m\u2019 1n 2nb 2nc 2nd 2nf 2ng 2nk 2nl 2nm 2nn 2np 2nq 2nr 2ns n2s3fer 2nt 2nv 2nz n2g3n 2nheit 2n. 2n' 2n\u2019 1p 2pd p2h p2l 2pn 3p2ne 2pp p2r 2ps 3p2sic 2pt 2pz 2p. 2p' 2p\u2019 1q 2qq 2q. 2q' 2q\u2019 1r 2rb 2rc 2rd 2rf r2h 2rg 2rk 2rl 2rm 2rn 2rp 2rq 2rr 2rs 2rt r2t2s3 2rv 2rx 2rw 2rz 2r. 2r' 2r\u2019 1s2 2shm 2sh. 2sh' 2sh\u2019 2s3s s4s3m 2s3p2n 2stb 2stc 2std 2stf 2stg 2stm 2stn 2stp 2sts 2stt 2stv 2sz 4s. 4s'. 4s\u2019. 4s'' 4s\u2019\u2019 .t2 1t 2tb 2tc 2td 2tf 2tg t2h 2th. t2l 2tm 2tn 2tp t2r t2s 3t2sch 2tt t2t3s 2tv 2tw t2z 2tzk tz2s 2t. 2t'. 2t\u2019. 2t'' 2t\u2019\u2019 1v 2vc v2l v2r 2vv 2v. 2v'. 2v\u2019. 2v'' 2v\u2019\u2019 1w w2h wa2r 2w1y 2w. 2w' 2w\u2019 1x 2xb 2xc 2xf 2xh 2xm 2xp 2xt 2xw 2x. 2x' 2x\u2019 y1ou y1i 1z 2zb 2zd 2zl 2zn 2zp 2zt 2zs 2zv 2zz 2z. 2z'. 2z\u2019. 2z'' 2z\u2019\u2019 .z2";

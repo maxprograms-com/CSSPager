@@ -1,21 +1,13 @@
 /*******************************************************************************
- * Copyright (c) 2026 Maxprograms. All rights reserved.
+ * Copyright (c) 2026 Maxprograms.
  *
- * Licensed under the Business Source License 1.1 (the "License");
- * you may not use this file except in compliance with the License.
+ * This program and the accompanying materials
+ * are made available under the terms of the Eclipse Public License 1.0
+ * which accompanies this distribution, and is available at
+ * https://www.eclipse.org/org/documents/epl-v10.html
  *
- * Change Date: 2030-11-01
- * Change License: Mozilla Public License, v. 2.0
- *
- * Additional Use Grant:
- * You may make production use of the Licensed Work for personal use,
- * educational use, and academic research. "Personal use" means use by an
- * individual for their own purposes, and not on behalf of an employer, client
- * or other organization. You may also make production use of the Licensed Work
- * for trial purposes for a period of up to 30 days.
- *
- * You may obtain a copy of the License at https://spdx.org/licenses/BUSL-1.1.html
- * or in the LICENSE file provided in the root of this repository.
+ * Contributors:
+ *     Maxprograms - initial API and implementation
  *******************************************************************************/
 
 import type { CssNode, StyleSheet, Value } from "css-tree";
@@ -106,23 +98,15 @@ class CounterStylesGenerator {
     private render(styles: ReadonlyArray<CounterStyleSource>): string {
         const header: string =
             "/*******************************************************************************\n" +
-            " * Copyright (c) 2026 Maxprograms. All rights reserved.\n" +
+            " * Copyright (c) 2026 Maxprograms.\n" +
             " *\n" +
-            " * Licensed under the Business Source License 1.1 (the \"License\");\n" +
-            " * you may not use this file except in compliance with the License.\n" +
+            " * This program and the accompanying materials\n" +
+            " * are made available under the terms of the Eclipse Public License 1.0\n" +
+            " * which accompanies this distribution, and is available at\n" +
+            " * https://www.eclipse.org/org/documents/epl-v10.html\n" +
             " *\n" +
-            " * Change Date: 2030-11-01\n" +
-            " * Change License: Mozilla Public License, v. 2.0\n" +
-            " *\n" +
-            " * Additional Use Grant:\n" +
-            " * You may make production use of the Licensed Work for personal use,\n" +
-            " * educational use, and academic research. \"Personal use\" means use by an\n" +
-            " * individual for their own purposes, and not on behalf of an employer, client\n" +
-            " * or other organization. You may also make production use of the Licensed Work\n" +
-            " * for trial purposes for a period of up to 30 days.\n" +
-            " *\n" +
-            " * You may obtain a copy of the License at https://spdx.org/licenses/BUSL-1.1.html\n" +
-            " * or in the LICENSE file provided in the root of this repository.\n" +
+            " * Contributors:\n" +
+            " *     Maxprograms - initial API and implementation\n" +
             " *******************************************************************************/\n\n";
         const rows: Array<string> = styles.map((style: CounterStyleSource) => "    [" + this.literal(style.name) + ", " + this.literal(style.descriptors) + "]");
         return header + "import type { CssValue } from \"../../css/values/CssValue.js\";\n\n"
