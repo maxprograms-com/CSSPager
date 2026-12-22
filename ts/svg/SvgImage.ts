@@ -405,17 +405,7 @@ export class SvgImage implements ImageFormat {
         if (found === undefined) {
             return undefined;
         }
-        const count: number = found.width * found.height;
-        const pixels: Buffer = Buffer.alloc(count * 3);
-        const alpha: Buffer = Buffer.alloc(count);
-        for (let index: number = 0; index < count; index++) {
-            const covered: number = Math.min(1, Math.max(0, found.alpha[index]));
-            alpha[index] = Math.round(covered * 255);
-            for (let channel: number = 0; channel < 3 && covered > 0; channel++) {
-                pixels[index * 3 + channel] = Math.round(Math.min(1, Math.max(0, found.color[index * 3 + channel] / covered)) * 255);
-            }
-        }
-        return [{ width: found.width, height: found.height, channels: 3, bits: 8, pixels, alpha }, PdfColorSpaces.RGB];
+        return [AlphaRenderer.samplesOf(found), PdfColorSpaces.RGB];
     }
 
     alpha(href: string): ImageAlpha | undefined {
@@ -424,11 +414,7 @@ export class SvgImage implements ImageFormat {
         if (found === undefined) {
             return undefined;
         }
-        const alpha: Buffer = Buffer.alloc(found.width * found.height);
-        for (let index: number = 0; index < alpha.length; index++) {
-            alpha[index] = Math.round(255 * Math.min(1, Math.max(0, found.alpha[index])));
-        }
-        return { width: found.width, height: found.height, bits: 8, alpha };
+        return AlphaRenderer.alphaOf(found);
     }
 
     private rendered(href: string, render: (renderer: AlphaRenderer, width: number, height: number, draw: (page: PdfPage) => void) => Coverage): Coverage | undefined {

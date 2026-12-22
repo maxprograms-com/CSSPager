@@ -133,7 +133,7 @@ export interface TexHalfKern {
 }
 
 export type TexNucleus = TexCharacter | TexSublist | TexFraction | TexRadical | TexAccent | TexStack | TexFenced | TexDelimiter | TexTable | TexText
-    | TexEnclosure | TexPadded | TexOverlay | TexGraphic | TexImageReference | TexError | TexMultiscripts | TexStyled | TexStrut | TexDepthOf;
+    | TexEnclosure | TexPadded | TexOverlay | TexGraphic | TexImageReference | TexError | TexMultiscripts | TexStyled | TexStrut | TexDepthOf | TexDeeper;
 
 export interface TexCharacter {
     kind: "char";
@@ -224,7 +224,7 @@ export interface TexRow {
     gap: number;
     tag?: TexHList;
     intertext?: TexHList;
-    tight?: boolean;
+    skip?: number;
     glue?: TexGlue;
 }
 
@@ -325,6 +325,14 @@ export interface TexStrut {
     kind: "strut";
     up: number;
     down: number;
+}
+
+export interface TexDeeper {
+    kind: "deeper";
+    first: TexList;
+    second: TexList;
+    deeper: TexList;
+    otherwise: TexList;
 }
 
 export interface TexDepthOf {

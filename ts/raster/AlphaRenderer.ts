@@ -14,7 +14,7 @@ import { GlyphOutlines } from "../fonts/GlyphOutlines.js";
 import type { FontInstance, StandardFontData } from "../fonts/Typeface.js";
 import type { Matrix, PathData, Point, StrokeStyle } from "../geometry/PathGeometry.js";
 import { PathGeometry } from "../geometry/PathGeometry.js";
-import type { ImageAlpha } from "../images/ImageFormats.js";
+import type { ImageAlpha, ImageSamples } from "../images/ImageFormats.js";
 import type { ColorSpaceResource } from "../writer/PdfColorSpaces.js";
 import type { PdfDocument } from "../writer/PdfDocument.js";
 import type { PdfFont } from "../writer/PdfFont.js";
@@ -104,13 +104,29 @@ export class AlphaRenderer {
     }
 
     alpha(width: number, height: number, draw: (page: PdfPage) => void): ImageAlpha {
-        // A pixel to a CSS pixel, as for the gradients of shape-outside.
-        const found: Coverage = this.coverage(width, height, 1, false, draw);
+        return AlphaRenderer.alphaOf(this.coverage(width, height, 1, false, draw));
+    }
+
+    static alphaOf(found: Coverage): ImageAlpha {
         const samples: Buffer = Buffer.alloc(found.width * found.height);
         for (let index: number = 0; index < samples.length; index++) {
             samples[index] = Math.round(255 * Math.min(1, Math.max(0, found.alpha[index])));
         }
         return { width: found.width, height: found.height, bits: 8, alpha: samples };
+    }
+
+    static samplesOf(found: Coverage): ImageSamples {
+        const count: number = found.width * found.height;
+        const pixels: Buffer = Buffer.alloc(count * 3);
+        const alpha: Buffer = Buffer.alloc(count);
+        for (let index: number = 0; index < count; index++) {
+            const covered: number = Math.min(1, Math.max(0, found.alpha[index]));
+            alpha[index] = Math.round(covered * 255);
+            for (let channel: number = 0; channel < 3 && covered > 0; channel++) {
+                pixels[index * 3 + channel] = Math.round(Math.min(1, Math.max(0, found.color[index * 3 + channel] / covered)) * 255);
+            }
+        }
+        return { width: found.width, height: found.height, channels: 3, bits: 8, pixels, alpha };
     }
 
     coverage(width: number, height: number, density: number, luminous: boolean, draw: (page: PdfPage) => void): Coverage {
@@ -119,7 +135,6 @@ export class AlphaRenderer {
     }
 
     colored(width: number, height: number, density: number, draw: (page: PdfPage) => void): Coverage | undefined {
-        // A first run finds the color spaces that are painted with, which decide the space of the second one.
         const page: PdfPage = this.drawn(width, height, draw);
         this.colors.survey();
         this.rendered(page, width, height, density, 1);
@@ -142,14 +157,12 @@ export class AlphaRenderer {
     }
 
     private drawn(width: number, height: number, draw: (page: PdfPage) => void): PdfPage {
-        // The page is drawn on and never written.
         const page: PdfPage = new PdfPage(0, width, height, false);
         draw(page);
         return page;
     }
 
     rgbOfPage(page: PdfPage, placed: Matrix, width: number, height: number, density: number): Coverage {
-        // A page already painted, as sRGB samples, with placed taking its coordinates to the area that is read.
         this.colors.standardRgb();
         this.colors.unreadable = false;
         const found: Coverage = this.rendered(page, width, height, density, 3, placed);
@@ -291,7 +304,6 @@ export class AlphaRenderer {
                             if (glyph === undefined) {
                                 continue;
                             }
-                            // The advance in the direction of writing, and the origin of vertical writing from the horizontal one.
                             const [advance, across, up]: readonly [number, number, number] = font.metrics(glyph);
                             const x: number = shift - across * state.size / 1000;
                             const y: number = lowered - up * state.size / 1000;

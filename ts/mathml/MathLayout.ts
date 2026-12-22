@@ -185,8 +185,10 @@ export class MathLayout {
     static readonly AXIS: string = "csspager-tex-axis";
     static readonly STRUT: string = "csspager-tex-xstrut";
     static readonly DEPTH: string = "csspager-tex-depth";
+    static readonly DEEPER: string = "csspager-tex-deeper";
     static readonly VBOX: string = "csspager-tex-vbox";
     static readonly VGLUE: string = "csspager-tex-vglue";
+    static readonly VSKIP: string = "csspager-tex-vskip";
     static readonly MEASURED: string = "csspager-tex-measured";
 
     private readonly host: BlockLayout;
@@ -683,13 +685,16 @@ export class MathLayout {
         for (let column: number = 0; column < columnCount; column++) {
             starts[column + 1] = starts[column] + columns[column];
         }
+        const skips: Float64Array = this.rowSkips(box, rowCount);
         const tops: Float64Array = new Float64Array(rowCount + 1);
+        tops[0] = skips[0];
         for (let row: number = 0; row < rowCount; row++) {
-            tops[row + 1] = tops[row] + rows[row].height;
+            tops[row + 1] = tops[row] + rows[row].height + skips[row + 1];
         }
         // Not mirrored for rtl: the frame of the direction already reverses the inline axis when the formula is painted.
         const children: Array<BoxFragment | LineFragment> = cells.map((cell: TableCell): BoxFragment =>
-            this.cellFragment(cell, starts[cell.column], tops[cell.row], starts[cell.column + cell.columns] - starts[cell.column], tops[cell.row + cell.rows] - tops[cell.row], rows[cell.row]));
+            this.cellFragment(cell, starts[cell.column], tops[cell.row], starts[cell.column + cell.columns] - starts[cell.column],
+                tops[cell.row + cell.rows] - tops[cell.row] - skips[cell.row + cell.rows], rows[cell.row]));
         const blockStart: number = this.sizes.edges(sizes, BoxSizes.BLOCK_START);
         const height: number = blockStart + tops[rowCount] + (stacked?.[0] ?? 0) + this.sizes.edges(sizes, BoxSizes.BLOCK_END);
         const fragment: BoxFragment = { kind: "box", box, inline: 0, block: 0, inlineSize: starts[columnCount] + inlineEdges, blockSize: height, children };
@@ -708,6 +713,18 @@ export class MathLayout {
             box, fragment, start, top, width: start + fragment.inlineSize + (this.sizes.margin(sizes, BoxSizes.INLINE_END) ?? 0), ascent, descent: whole - ascent,
             inkAscent: ascent, inkDescent: whole - ascent
         };
+    }
+
+    private rowSkips(box: ElementBox, count: number): Float64Array {
+        // tex.web §1130: \noalign{\vskip x} between two rows of an alignment is glue of the vertical list; a row's block-start margin
+        // is that glue, which may be negative, and the row is set that far from the one above.
+        const skips: Float64Array = new Float64Array(count + 1);
+        this.inFlow(box).filter((child: ElementBox) => this.data(child)?.name === "mtr").forEach((line: ElementBox, index: number) => {
+            if (index < count && line.element?.getAttributeValue(MathLayout.VSKIP) !== undefined) {
+                skips[index] = this.sizes.margin(this.sizes.of(line.style, this.target, undefined, this.target), BoxSizes.BLOCK_START) ?? 0;
+            }
+        });
+        return skips;
     }
 
     private stackLines(box: ElementBox, value: string, rows: Array<TableRow>): readonly [number, number] {
@@ -1063,6 +1080,9 @@ export class MathLayout {
         if (strut !== undefined) {
             return this.strut(box, children, strut);
         }
+        if (this.isDeeper(box, children)) {
+            return this.rowOf(box, [this.chosen(children)]);
+        }
         if (this.isMath(box) && box.element?.getAttributeValue(MathLayout.DEPTH) !== undefined && children.length === 2) {
             // mathtools.dtx, \MH_nrotarrow:NN: \dp0=\dimen0 gives the first box the depth of the second, which is not set.
             const content: MathContent = this.rowOf(box, [children[0]]);
@@ -1106,6 +1126,15 @@ export class MathLayout {
             default:
                 return this.rowOf(box, children, stretch);
         }
+    }
+
+    private isDeeper(box: ElementBox, children: ReadonlyArray<ElementBox>): boolean {
+        return this.isMath(box) && box.element?.getAttributeValue(MathLayout.DEEPER) !== undefined && children.length === 4;
+    }
+
+    private chosen(children: ReadonlyArray<ElementBox>): ElementBox {
+        // mathtools.dtx, \adjustlimits: \MH_if_dim:w \@tempdima>\z@ with \@tempdima the depth of the first box less that of the second.
+        return this.laid(children[0]).descent - this.laid(children[1]).descent > 0 ? children[2] : children[3];
     }
 
     private isLeaders(box: ElementBox): boolean {
@@ -2801,6 +2830,9 @@ export class MathLayout {
         }
         if (box.element?.getAttributeValue(MathLayout.STRUT) !== undefined) {
             return [0, 0];
+        }
+        if (this.isDeeper(box, children)) {
+            return this.childSizes(this.chosen(children));
         }
         if (box.element?.getAttributeValue(MathLayout.DEPTH) !== undefined && children.length === 2) {
             return this.childSizes(children[0]);

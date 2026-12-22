@@ -73,7 +73,7 @@ const SPACING_ACCENTS: ReadonlyMap<number, number> = new Map<number, number>([[0
 const BOTTOM_ACCENTS: ReadonlySet<string> = new Set<string>(["c", "d", "b", "k"]);
 const MATH_COMMANDS: ReadonlyArray<string> = ["boldsymbol", "bm", "bm@inversion", "pmb", "sqrtsign", "@root", "overset", "underset", "not", "dots", "cdots", "dotso", "dotsc",
     "sideset", "MT@prescript", "boldmath", "unboldmath", "mathversion", "tag", "notag", "nonumber", "label",
-    "ref", "MT@newlabel", "MT@noeqref", "MT@smashop", "MT@overlay", "MT@halfwidth", "MT@cramped", "MT@xmathstrut", "MT@depthof", "mathmakebox", "overbracket", "underbracket", "downbracefill", "upbracefill",
+    "ref", "MT@newlabel", "MT@noeqref", "MT@smashop", "MT@overlay", "MT@halfwidth", "MT@cramped", "MT@xmathstrut", "MT@depthof", "MT@deeper", "mathmakebox", "overbracket", "underbracket", "downbracefill", "upbracefill",
     "um@sscript", "um@prime"];
 const SMASH_POSITIONS: ReadonlySet<string> = new Set<string>(["l", "r", "lr", "rl"]);
 const ACCENT_CLASSES: ReadonlySet<number> = new Set<number>([9, 10, 11, 12, 15]);
@@ -98,6 +98,9 @@ const RANGE_CLASSES: ReadonlyMap<string, string> = new Map<string, string>([["ma
 const NO_MAIN_FONT: string = "No main maths font has been set up yet.\nIf you simply want \u{2018}the default\u{2019}, use:\n    \\setmathfont{latinmodern-math.otf}";
 const RANGE_NOT_BF_SF: string = "Range alphabets cannot include alphabets referring to `bf`, `sf`, or `bfsf` since they relate to input commands not output glyphs. "
     + "Use `bfit` or `bfup` (etc.) to specify which.";
+const MATHTOOLS_OVERBRACKET: string = "Using \\overbracket  and \\underbracket  from `mathtools' package.\n\nUse \\Uoverbracket  and \\Uunderbracket  for original `unicode-math' definition.";
+const MATHTOOLS_COLON: string = "I'm going to overwrite the following commands from the `mathtools' package:\n\n    \\dblcolon , \\coloneqq , \\Coloneqq , \\eqqcolon .\n\n"
+    + "Note that since I won't overwrite the other colon-like commands, using them will lead to inconsistencies.";
 const LAST_SLOT: number = 0x10FFFF;
 const BINARY_CHARACTERS: string = "+=<>-*:";
 const LIMITS_OPTIONS: ReadonlyMap<string, string> = new Map<string, string>([["int", "ilimits@"], ["sum", "slimits@"], ["name", "nmlimits@"]]);
@@ -120,6 +123,8 @@ export class TexCommands {
     private cancelSizes: readonly [number, number, number, number] = [1, 2, 3, 3];
     private classOptions: ReadonlyArray<string> = [];
     private unicodeMath: boolean = false;
+    private mathtools: boolean = false;
+    private colonWarned: boolean = false;
     private literalColon: boolean = false;
     private slashCodepoint: number = 0x2F;
 
@@ -233,6 +238,11 @@ export class TexCommands {
         return (meaning === undefined || this.isRelax(meaning)) && command.text !== "relax" && !command.text.startsWith("end");
     }
 
+    private notDefinable(command: TexToken): string {
+        // lterror.dtx, \@notdefinable; \MessageBreak is the line break of the problem text.
+        return "Command " + this.parser.macros.tokenText(command) + " already defined.\nOr name \\end... illegal, see p.192 of the manual";
+    }
+
     private isUndefined(command: TexToken): boolean {
         const meaning: TexMeaning | undefined = this.parser.macros.meaning(command);
         return meaning === undefined || this.isRelax(meaning);
@@ -271,7 +281,7 @@ export class TexCommands {
                 } else if (this.definable(command)) {
                     macros.backList(code);
                 } else {
-                    parser.problem("Command " + macros.tokenText(command) + " already defined");
+                    parser.problem(this.notDefinable(command));
                 }
                 return;
             }
@@ -327,6 +337,10 @@ export class TexCommands {
                 }
                 if (this.unicodeMath) {
                     parser.execute([parser.control("um@primechars")]);
+                }
+                if (this.unicodeMath && this.mathtools) {
+                    // um-code-compat.dtx: \AtBeginDocument of the patch for mathtools' brackets.
+                    parser.problem(MATHTOOLS_OVERBRACKET);
                 }
                 return;
             case "setmathfontface": {
@@ -408,12 +422,12 @@ export class TexCommands {
             return;
         }
         if (name === "newcommand" && !this.definable(command)) {
-            parser.problem("Command " + macros.tokenText(command) + " already defined");
+            parser.problem(this.notDefinable(command));
             return;
         }
         const missing: boolean = this.isUndefined(command);
         if (name === "renewcommand" && missing) {
-            parser.problem(macros.tokenText(command) + " undefined");
+            parser.problem("Command " + macros.tokenText(command) + " undefined");
         }
         if (name === "providecommand" && !missing) {
             return;
@@ -439,7 +453,7 @@ export class TexCommands {
         const command: TexToken = parser.control(environment);
         const missing: boolean = this.isUndefined(command);
         if (name === "newenvironment" && !missing) {
-            parser.problem("Environment " + environment + " already defined");
+            parser.problem(this.notDefinable(command));
             return;
         }
         if (name === "renewenvironment" && missing) {
@@ -504,7 +518,7 @@ export class TexCommands {
         const name: string = this.argumentText("documentclass");
         macros.readOptional("documentclass");
         if (!CLASSES.has(name)) {
-            parser.problem("File `" + name + ".cls' not found");
+            parser.problem("File `" + name + ".cls' not found.");
         }
         parser.classLoaded = true;
         this.classOptions = options;
@@ -548,7 +562,7 @@ export class TexCommands {
         }
         for (const name of packages) {
             if (!SUPPORTED_PACKAGES.has(name)) {
-                parser.problem("File `" + name + ".sty' not found");
+                parser.problem("File `" + name + ".sty' not found.");
                 continue;
             }
             if (name === "cancel") {
@@ -566,10 +580,15 @@ export class TexCommands {
             }
             if (name === "unicode-math") {
                 this.unicodeMathOptions(options);
+                this.compatibility();
                 continue;
             }
             if (name !== "amsmath" && name !== "mathtools") {
                 continue;
+            }
+            if (name === "mathtools") {
+                this.mathtools = true;
+                this.compatibility();
             }
             const settings: Array<TexToken> = [];
             for (const option of options) {
@@ -589,6 +608,14 @@ export class TexCommands {
                 }
             }
             macros.backList(settings);
+        }
+    }
+
+    private compatibility(): void {
+        // um-code-compat.dtx: \@@_after_package:nNn { mathtools } warns once, whichever of the two packages comes first.
+        if (this.unicodeMath && this.mathtools && !this.colonWarned) {
+            this.colonWarned = true;
+            this.parser.problem(MATHTOOLS_COLON);
         }
     }
 
@@ -965,8 +992,9 @@ export class TexCommands {
     }
 
     private big(name: string, token: TexToken, target: TexTarget): void {
-        // amsmath.dtx, \bBigg@: a delimiter for a box of 1, 1.5, 2 or 2.5 times \big@size, 1.2 times the height of \strutbox,
-        // in an \hbox, so that it also works in text; with l, r or m it is an opening, closing or relation atom.
+        // amsmath.dtx, \bBigg@: a delimiter for a box of 1, 1.5, 2 or 2.5 times \big@size, which is 1.2 times height plus depth of
+        // the "(" of the math font (0.75em and 0.25em in the Computer Modern fonts), in an \hbox, so that it also works in text;
+        // with l, r or m it is an opening, closing or relation atom.
         const parser: TexParser = this.parser;
         const [factor, texClass]: readonly [number, TexClass] = BIG.get(name) as readonly [number, TexClass];
         if (target.math === undefined && texClass !== "ord") {
@@ -977,8 +1005,7 @@ export class TexCommands {
             return;
         }
         const delimiter: string | undefined = parser.scanDelimiter();
-        const points: number = parser.size();
-        const box: number = factor * 1.2 * 0.7 * parser.state.glue("baselineskip").width / UNITY / points;
+        const box: number = factor * 1.2 * (0.75 + 0.25);
         const nucleus: TexNucleus = { kind: "delimiter", size: box, inline: false };
         if (delimiter !== undefined) {
             nucleus.text = delimiter;
@@ -1697,6 +1724,15 @@ export class TexCommands {
                 list.push({ kind: "atom", texClass: "ord", nucleus: { kind: "depthof", body, reference } });
                 return;
             }
+            case "MT@deeper": {
+                // mathtools.dtx, \adjustlimits: \MH_if_dim:w \dp0>\dp2 chooses between two typesettings once the depths of the operators are known.
+                const first: TexList = parser.mathArgument(macros.readArgument(name));
+                const second: TexList = parser.mathArgument(macros.readArgument(name));
+                const deeper: TexList = parser.mathArgument(macros.readArgument(name));
+                const otherwise: TexList = parser.mathArgument(macros.readArgument(name));
+                list.push({ kind: "atom", texClass: "ord", nucleus: { kind: "deeper", first, second, deeper, otherwise } });
+                return;
+            }
             case "MT@xmathstrut":
                 // mathtools.dtx, \xmathstrut@do: #2\xmathstrut@dim, a factor of a dimension, so a number that is not one is TeX's error.
                 list.push({ kind: "atom", texClass: "ord", nucleus: { kind: "strut", up: this.factor(name), down: this.factor(name) } });
@@ -1891,7 +1927,8 @@ export class TexCommands {
         const kern: number = 0.2 * SYMBOL_X_HEIGHT * em;
         // The bracket row is the ends and the leaders between them across the column: a cell as long as the ends, ruled on three sides.
         const bracket: TexCell = this.bracketCell([{ kind: "rule", width: 0, height: over ? 0 : reach, depth: over ? reach : 0, visible: false }]);
-        const border: string = parser.cssLength(rule) + " solid";
+        // um-code-compat.dtx: beside unicode-math there is no \braceld, and \l_MT_bracketheight_fdim is the .27ex that mathtools suggests.
+        const border: string = (thickness === undefined && this.unicodeMath && this.mathtools ? "0.27ex" : parser.cssLength(rule)) + " solid";
         bracket.borderStart = border;
         bracket.borderEnd = border;
         if (over) {
@@ -2021,7 +2058,7 @@ export class TexCommands {
         const command: TexToken = parser.control("not" + negated);
         const isNew: boolean = name === "NewNegationCommand";
         if (isNew && (!this.isUndefined(command) || parser.symbols.negation(negated) !== undefined)) {
-            parser.problem("Control sequence " + macros.tokenText(command) + " already defined.");
+            parser.problem("Control sequence " + macros.listText([command]) + " already defined.");
         }
         macros.defineToken(command, { type: "macro", delimiters: [[]], brace: false, body, long: true, outer: false, protected: true }, isNew || global);
     }

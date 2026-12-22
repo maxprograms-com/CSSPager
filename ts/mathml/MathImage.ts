@@ -42,7 +42,10 @@ import { StyleComputer } from "../pdf/StyleComputer.js";
 import { UserAgentRules } from "../pdf/UserAgentRules.js";
 import { ValueSubstitution } from "../pdf/ValueSubstitution.js";
 import { WhiteSpaceProcessor } from "../pdf/WhiteSpaceProcessor.js";
+import { AlphaRenderer } from "../raster/AlphaRenderer.js";
+import type { Coverage } from "../raster/AlphaRenderer.js";
 import type { ColorSpaceResource } from "../writer/PdfColorSpaces.js";
+import { PdfColorSpaces } from "../writer/PdfColorSpaces.js";
 import type { PdfDocument } from "../writer/PdfDocument.js";
 import type { ImageResource, PageRectangle, PdfPage } from "../writer/PdfPage.js";
 import { InFlow } from "./InFlow.js";
@@ -196,7 +199,6 @@ export class MathImage implements ImageFormat {
     }
 
     size(read: ImageReader, href: string, available?: number): ImageSize | undefined {
-        // The image is the content of the formula laid out in the inline size available, with its baseline.
         const formula: Formula | undefined = this.formula(href, available, read);
         if (formula === undefined) {
             return undefined;
@@ -235,6 +237,44 @@ export class MathImage implements ImageFormat {
             return undefined;
         }
         const fragment: BoxFragment = formula.fragment;
+        // A file is drawn at its natural size, and the form's matrix scales everything in it, glyphs included; so is a formula that
+        // overflow="scale" shrinks, and a clipped one is as wide as the width that clips it.
+        const natural: boolean = formula.factor < 1 || (inFile && !formula.clipped);
+        const width: number = natural ? fragment.inlineSize : (inFile ? formula.boxWidth : request.width);
+        const height: number = natural || inFile ? fragment.blockSize : request.height;
+        const placed: readonly [PagePainter, BoxContent, Transform, Area] | undefined = this.placed(formula, width, height);
+        if (placed === undefined) {
+            return undefined;
+        }
+        const [painter, content, transform, area]: readonly [PagePainter, BoxContent, Transform, Area] = placed;
+        const across: number = width > 0 ? width : 1;
+        const down: number = height > 0 ? height : 1;
+        const given: readonly [number, number, number, number] | undefined = request.page;
+        const page: Rectangle | undefined = inFile ? { x: 0, y: 0, width, height } : (given === undefined ? undefined
+            : { x: given[0] * across, y: height - (1 - given[1]) * down, width: given[2] * across, height: given[3] * down });
+        const form: PdfPage = this.document.startForm(width, height, true);
+        let marks: ImageMarks = { links: [], destinations: [] };
+        if (request.shapes === true) {
+            painter.formulaShapes(fragment, transform, form, content, area);
+        } else {
+            marks = painter.formula(fragment, transform, form, content, area, page);
+        }
+        const resource: ImageResource = this.document.finishForm(form, [area[0], height - area[1] - area[3], area[2], area[3]], [1 / across, 0, 0, 1 / down, 0, 0]);
+        resource.width = width;
+        resource.height = height;
+        if (marks.links.length > 0) {
+            resource.links = marks.links.map(([area, name, internal]: readonly [PageRectangle, string, boolean]): readonly [PageRectangle, string, boolean] =>
+                [{ x: area.x / across, y: 1 - (height - area.y) / down, width: area.width / across, height: area.height / down }, name, internal]);
+        }
+        if (marks.destinations.length > 0) {
+            resource.destinations = marks.destinations.map(([name, x, y]: readonly [string, number, number]): readonly [string, number, number] =>
+                [name, x / across, 1 - (height - y) / down]);
+        }
+        return resource;
+    }
+
+    private placed(formula: Formula, width: number, height: number): readonly [PagePainter, BoxContent, Transform, Area] | undefined {
+        const fragment: BoxFragment = formula.fragment;
         const setup: PageSetup = this.setup();
         // MathML Core §2.2.2: the boxes of the formula are painted as all boxes are, with the formula's fonts, and math layout gives what it
         // draws for each of them.
@@ -253,11 +293,6 @@ export class MathImage implements ImageFormat {
         const transform: Transform = this.sizes.between(frame, PHYSICAL, fragment.inlineSize, fragment.blockSize);
         // The form's box is what is painted and not the size of the formula, and it is in the form's own space, where y goes up.
         const painted: Area | undefined = painter.extent(fragment, transform, content);
-        // A file is drawn at its natural size, and the form's matrix scales everything in it, glyphs included; so is a formula that
-        // overflow="scale" shrinks, and a clipped one is as wide as the width that clips it.
-        const natural: boolean = formula.factor < 1 || (inFile && !formula.clipped);
-        const width: number = natural ? fragment.inlineSize : (inFile ? formula.boxWidth : request.width);
-        const height: number = natural || inFile ? fragment.blockSize : request.height;
         if (painted === undefined && (width <= 0 || height <= 0)) {
             return undefined;
         }
@@ -267,42 +302,39 @@ export class MathImage implements ImageFormat {
         const top: number = Math.floor(Math.min(0, ink[1])) - MathPainter.EDGE;
         const right: number = Math.ceil(formula.clipped ? width : Math.max(width, ink[0] + ink[2])) + MathPainter.EDGE;
         const bottom: number = Math.ceil(Math.max(height, ink[1] + ink[3])) + MathPainter.EDGE;
-        const across: number = width > 0 ? width : 1;
-        const down: number = height > 0 ? height : 1;
-        // The unit square of the image has v going down as on the form, where t = (height - y) / down; a formula file is a document whose
-        // viewport is its image.
-        const given: readonly [number, number, number, number] | undefined = request.page;
-        const page: Rectangle | undefined = inFile ? { x: 0, y: 0, width, height } : (given === undefined ? undefined
-            : { x: given[0] * across, y: height - (1 - given[1]) * down, width: given[2] * across, height: given[3] * down });
-        const form: PdfPage = this.document.startForm(width, height, true);
-        let marks: ImageMarks = { links: [], destinations: [] };
-        if (request.shapes === true) {
-            painter.formulaShapes(fragment, transform, form, content, [left, top, right - left, bottom - top]);
-        } else {
-            marks = painter.formula(fragment, transform, form, content, [left, top, right - left, bottom - top], page);
-        }
-        const resource: ImageResource = this.document.finishForm(form, [left, height - bottom, right - left, bottom - top], [1 / across, 0, 0, 1 / down, 0, 0]);
-        resource.width = width;
-        resource.height = height;
-        if (marks.links.length > 0) {
-            resource.links = marks.links.map(([area, name, internal]: readonly [PageRectangle, string, boolean]): readonly [PageRectangle, string, boolean] =>
-                [{ x: area.x / across, y: 1 - (height - area.y) / down, width: area.width / across, height: area.height / down }, name, internal]);
-        }
-        if (marks.destinations.length > 0) {
-            resource.destinations = marks.destinations.map(([name, x, y]: readonly [string, number, number]): readonly [string, number, number] =>
-                [name, x / across, 1 - (height - y) / down]);
-        }
-        return resource;
+        return [painter, content, transform, [left, top, right - left, bottom - top]];
     }
 
-    samples(href: string): readonly [ImageSamples, ColorSpaceResource] | undefined {
-        this.images.unsupported(href, "the rendering of a formula into samples");
-        return this.images.placeholderSamples(href);
+    private rendered(href: string, data: Buffer, render: (renderer: AlphaRenderer, width: number, height: number, density: number, draw: (page: PdfPage) => void) => Coverage): Coverage | undefined {
+        const inFile: boolean = this.images.source(href) === undefined;
+        const formula: Formula | undefined = this.formula(href, undefined, (position: number, length: number) => data.subarray(position, position + length));
+        if (formula === undefined) {
+            return undefined;
+        }
+        const fragment: BoxFragment = formula.fragment;
+        const width: number = formula.factor < 1 || !formula.clipped ? fragment.inlineSize : formula.boxWidth;
+        const height: number = fragment.blockSize;
+        const placed: readonly [PagePainter, BoxContent, Transform, Area] | undefined = this.placed(formula, width, height);
+        if (placed === undefined) {
+            return undefined;
+        }
+        const page: Rectangle | undefined = inFile ? { x: 0, y: 0, width, height } : undefined;
+        return render(new AlphaRenderer(this.document), width, height, formula.factor, (target: PdfPage): void => {
+            target.content.transform(1, 0, 0, -1, 0, height);
+            placed[0].formula(fragment, placed[2], target, placed[1], placed[3], page);
+        });
     }
 
-    alpha(href: string): ImageAlpha | undefined {
-        this.images.unsupported(href, "the rendering of a formula into an alpha channel");
-        return this.images.placeholderAlpha(href);
+    samples(href: string, data: Buffer): readonly [ImageSamples, ColorSpaceResource] | undefined {
+        const found: Coverage | undefined = this.rendered(href, data, (target: AlphaRenderer, width: number, height: number, density: number, draw: (page: PdfPage) => void): Coverage =>
+            target.rgb(width, height, density, draw));
+        return found === undefined ? undefined : [AlphaRenderer.samplesOf(found), PdfColorSpaces.RGB];
+    }
+
+    alpha(href: string, data: Buffer): ImageAlpha | undefined {
+        const found: Coverage | undefined = this.rendered(href, data, (target: AlphaRenderer, width: number, height: number, density: number, draw: (page: PdfPage) => void): Coverage =>
+            target.coverage(width, height, density, false, draw));
+        return found === undefined ? undefined : AlphaRenderer.alphaOf(found);
     }
 
     private fileContent(root: SourceElement, style: ComputedStyle, language: Language, setup: PageSetup): ReadonlyMap<SourceElement, GeneratedBoxes> | undefined {
@@ -316,8 +348,6 @@ export class MathImage implements ImageFormat {
     }
 
     private formula(href: string, available: number | undefined, read: ImageReader): Formula | undefined {
-        // The boxes of the formula take their styles from its cascade, their text is prepared as all text is, and math layout
-        // places them; only the last layout is kept, the one that its drawing usually follows.
         const setup: PageSetup = this.setup();
         // The viewport is part of the key because a formula sized while the boxes were built had the page area that media queries assume.
         const key: string = href + "@" + (available ?? "") + "@" + setup.viewport.width + "x" + setup.viewport.height;

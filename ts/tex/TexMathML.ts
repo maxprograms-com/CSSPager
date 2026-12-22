@@ -930,6 +930,16 @@ export class TexMathML {
                 this.operator("(", this.symbolFont("(", style));
                 this.end("mrow");
                 return;
+            case "deeper":
+                // The math layout lays out the third child when the first is deeper than the second and the fourth otherwise, and
+                // draws neither of the first two.
+                this.start("mrow", [[MathLayout.DEEPER, ""]]);
+                this.list(nucleus.first, style, true);
+                this.list(nucleus.second, style, true);
+                this.list(nucleus.deeper, style, true);
+                this.list(nucleus.otherwise, style, true);
+                this.end("mrow");
+                return;
             case "depthof":
                 // The math layout gives this row the first child with the depth of the second, which it does not draw.
                 this.start("mrow", [[MathLayout.DEPTH, ""]]);
@@ -1338,8 +1348,13 @@ export class TexMathML {
         for (let index: number = 0; index < table.rows.length; index++) {
             const row: TexRow = table.rows[index];
             const glue: TexRow["glue"] = vbox === undefined ? undefined : row.glue;
-            this.start("mtr", glue === undefined ? [] : [[MathLayout.VGLUE, em(glue.width) + " " + em(glue.stretch) + " " + glue.stretchOrder + " " + em(glue.shrink) + " "
-                + glue.shrinkOrder]]);
+            const rowAttributes: Attributes = glue === undefined ? [] : [[MathLayout.VGLUE, em(glue.width) + " " + em(glue.stretch) + " " + glue.stretchOrder + " " + em(glue.shrink) + " "
+                + glue.shrinkOrder]];
+            if (row.skip !== undefined) {
+                // A \noalign{\vskip} is glue between two rows of the vertical list; the row has the margin that the table layout adds above it.
+                rowAttributes.push([MathLayout.VSKIP, ""], ["style", "margin-block-start: " + this.length(row.skip, "rem")]);
+            }
+            this.start("mtr", rowAttributes);
             if (row.intertext !== undefined) {
                 this.start("mtd", [["columnspan", String(Math.max(1, total))], ["style", "padding: 0; text-align: left"]]);
                 this.hlist(row.intertext);
@@ -1348,30 +1363,20 @@ export class TexMathML {
                 continue;
             }
             const below: number = row.depth + (index < lastRow ? row.gap : 0);
-            // mathtools.dtx, \MTFlushSpaceAbove and \MTFlushSpaceBelow: no row gap between a tight row and its neighbours.
-            const next: TexRow | undefined = table.rows[index + 1];
-            const tightNext: boolean = next !== undefined && next.tight === true;
-            const flush: Array<string> = [];
-            if (row.tight === true) {
-                flush.push("padding-block-start: 0");
-            }
-            if (tightNext) {
-                flush.push("padding-block-end: 0");
-            }
             let end: string | undefined;
             if (below > 0) {
                 // The space below the row adds to the 0.5ex padding that MathML Core's user agent stylesheet gives mtd.
-                end = strut || tightNext ? this.length(below, "rem") : "calc(0.5ex + " + this.length(below, "rem") + ")";
+                end = strut ? this.length(below, "rem") : "calc(0.5ex + " + this.length(below, "rem") + ")";
             }
             if (tagged && leqno) {
                 this.tagCell(row.tag, false, true, below);
             }
             let columns: number = 0;
             for (let cell: number = 0; cell < row.cells.length; cell++) {
-                this.cell(row.cells[cell], end, strut, flush);
+                this.cell(row.cells[cell], end, strut);
                 columns += row.cells[cell].span;
             }
-            const filler: Array<string> = strut ? ["padding-block: 0", ...flush] : [...flush];
+            const filler: Array<string> = strut ? ["padding-block: 0"] : [];
             if (end !== undefined) {
                 filler.push("padding-block-end: " + end);
             }
@@ -1386,7 +1391,7 @@ export class TexMathML {
         this.end("mtable");
     }
 
-    private cell(cell: TexCell, end: string | undefined, strut: boolean, flush: ReadonlyArray<string>): void {
+    private cell(cell: TexCell, end: string | undefined, strut: boolean): void {
         const attributes: Attributes = [];
         if (cell.span > 1) {
             attributes.push(["columnspan", String(cell.span)]);
@@ -1399,7 +1404,6 @@ export class TexMathML {
         if (strut) {
             styles.push("padding-block: 0");
         }
-        styles.push(...flush);
         if (end !== undefined) {
             styles.push("padding-block-end: " + end);
         }

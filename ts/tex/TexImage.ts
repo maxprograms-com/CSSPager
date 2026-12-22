@@ -142,7 +142,6 @@ export class TexImage extends MathImage {
             this.images.report(href, "has the TeX error: " + problem);
         }
         const parsed: ParsedFormula = this.withFont({ root: conversion.root, prefixes: conversion.prefixes, instructions: [] }, fonts[0]);
-        // A formula is laid out again for each width it is given; the file is converted once.
         this.formulas.set(href, { parsed, owner: href });
         return parsed;
     }

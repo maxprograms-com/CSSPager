@@ -82,7 +82,8 @@ const ENVIRONMENTS: ReadonlyArray<string> = ["array", "tabular", "tabular*", "su
     "MT@gathered", "MT@multlined", "crampedsubarray", "MT@cases"];
 const POSITIONS: ReadonlySet<string> = new Set<string>(["t", "c", "b"]);
 const COMMANDS: ReadonlyArray<string> = ["hline", "cline", "multicolumn", "hdotsfor", "intertext", "shortintertext", "shoveleft", "shoveright", "newcolumntype", "@cd",
-    "@cdput", "MT@tight", "MT@untag", "oalign", "ooalign", "bordermatrix", "displaylines", "eqalign", "eqalignno", "leqalignno"];
+    "@cdput", "MT@vskip", "MT@untag", "oalign", "ooalign", "bordermatrix", "displaylines", "eqalign", "eqalignno", "leqalignno"];
+const PLAIN_SPACING: ReadonlySet<string> = new Set<string>(["eqnarray", "displaylines", "eqalign", "eqalignno", "leqalignno"]);
 const DISPLAYS: ReadonlySet<string> = new Set<string>(["align", "align*", "flalign", "flalign*", "alignat", "alignat*", "gather", "gather*", "multline",
     "multline*", "eqnarray", "eqnarray*"]);
 const OVERFLOW: string = "Extra alignment tab has been changed to \\cr";
@@ -161,8 +162,8 @@ export class TexAlignment {
             case "newcolumntype":
                 this.newColumnType();
                 return undefined;
-            case "MT@tight":
-                // mathtools.dtx, \MTFlushSpaceAbove and \MTFlushSpaceBelow: the space is taken away by \noalign, only allowed between rows.
+            case "MT@vskip":
+                // mathtools.dtx, \MTFlushSpaceAbove and \MTFlushSpaceBelow: \noalign{\vskip...}, only allowed between rows.
                 parser.problem("Misplaced \\noalign");
                 return undefined;
             case "MT@untag":
@@ -302,7 +303,8 @@ export class TexAlignment {
                     context.generator = align === "l" ? "left" : (align === "r" ? "right" : "center");
                 }
                 context.limit = Number.POSITIVE_INFINITY;
-                context.pairGap = parser.mu(parser.state.glue("thickmuskip").width) * 0.7 * parser.size() / 10;
+                // The \thickspace of the template is outside the $...$, so \tmspace is \kern.2777em of the text font, not of the script style.
+                context.pairGap = 0.2777 * parser.size() / 10;
                 context.layout = "smallmatrix";
                 // amsmath: \null\, before the \vcenter of the matrix and \, after it; mathtools puts smallmatrix-inner-space there.
                 const space: TexToken = parser.control(name === "MT@smallmatrix" ? "MT@smallspace" : ",");
@@ -871,14 +873,14 @@ export class TexAlignment {
                     clines.push(this.clineRange());
                     continue;
                 }
-                if (name === "MT@tight") {
-                    // mathtools.dtx: the \\ before the \noalign ended a row that the \relax of the command had opened, and the skip takes
-                    // away that empty row with the space around the row that follows.
+                if (name === "MT@vskip") {
+                    // mathtools.dtx: the \\ before the \noalign ended an empty row, one \baselineskip from the row above, and the skip
+                    // of the command is written without the \baselineskip that takes that row away.
                     const previous: TexRow | undefined = table.rows[table.rows.length - 1];
                     if (previous !== undefined && previous.intertext === undefined && previous.cells.every((cell: TexCell) => this.isEmptyCell(cell))) {
                         table.rows.pop();
                     }
-                    row.tight = true;
+                    row.skip = (row.skip ?? 0) + parser.rem(parser.dimension(parser.macros.readArgument(name)));
                     continue;
                 }
                 if (name === "noalign") {
@@ -967,13 +969,12 @@ export class TexAlignment {
             parser.popTerminator();
         }
         parser.leaveGroup();
-        if (context.jot) {
-            // amsmath.dtx, \spread@equation, and plain's \openup\jot set the lines \jot further apart; ltmath.dtx, \@xeqncr: in
-            // eqnarray each \\ adds \vskip\jot. mathtools.dtx, \MTFlushSpaceAbove: a tight row takes the space away.
+        if (context.jot && !PLAIN_SPACING.has(context.layout)) {
+            this.stackRows(table, context, jot);
+        } else if (context.jot) {
+            // plain's \openup\jot sets the lines \jot further apart; ltmath.dtx, \@xeqncr: in eqnarray each \\ adds \vskip\jot.
             for (let index: number = 0; index < table.rows.length - 1; index++) {
-                if (table.rows[index + 1].tight !== true) {
-                    table.rows[index].gap = jot;
-                }
+                table.rows[index].gap = jot;
             }
         }
         for (const row of table.rows) {
@@ -985,6 +986,39 @@ export class TexAlignment {
         }
         table.pairs = Math.ceil(table.columns / 2);
         return table;
+    }
+
+    private stackRows(table: TexTable, context: TexContext, jot: number): void {
+        // amsmath.dtx, \spread@equation: \openup\jot adds \jot to \baselineskip, \lineskip and \lineskiplimit, and every template starts with
+        // \strut@, 0.7 and 0.3 of the \baselineskip as it was before; \\[length] is \noalign{\vskip length}, and \intertext is
+        // \noalign{\vskip\belowdisplayskip \vbox{...} \vskip\abovedisplayskip}, so the math layout stacks the rows as TeX does.
+        const parser: TexParser = this.parser;
+        const skip: number = parser.rem(parser.state.glue("baselineskip").width);
+        table.vbox = { items: [], size: parser.size(), baselineskip: skip + jot, lineskip: parser.rem(parser.state.glue("lineskip").width) + jot,
+            lineskiplimit: parser.rem(parser.state.integer("lineskiplimit")) + jot };
+        table.strut = true;
+        const strut: TexRule = { kind: "rule", width: 0, height: 0.7 * skip, depth: 0.3 * skip, visible: false };
+        const glue: (width: number) => TexRow = (width: number): TexRow =>
+            ({ cells: [], depth: 0, gap: 0, glue: { width, stretch: 0, stretchOrder: 0, shrink: 0, shrinkOrder: 0 } });
+        const rows: Array<TexRow> = [];
+        for (const row of table.rows) {
+            if (row.intertext !== undefined) {
+                rows.push(glue(parser.rem(parser.state.glue("belowdisplayskip").width)), row, glue(parser.rem(parser.state.glue("abovedisplayskip").width)));
+                continue;
+            }
+            if (row.cells.length === 0) {
+                row.cells.push({ span: 1, align: "center", paddingStart: 0, paddingEnd: 0, style: context.style, list: [] });
+            }
+            this.addStrut(row.cells[0], strut, false);
+            const space: number = row.depth;
+            row.depth = 0;
+            row.gap = 0;
+            rows.push(row);
+            if (space !== 0) {
+                rows.push(glue(space));
+            }
+        }
+        table.rows = rows;
     }
 
     private trimEdges(table: TexTable): void {
@@ -1767,9 +1801,8 @@ export class TexAlignment {
     }
 
     private bigUnit(): number {
-        // amsmath: \big is a delimiter for a box 1.2 times the height of \strutbox, 0.7\baselineskip, in em of the text font.
-        const parser: TexParser = this.parser;
-        return 1.2 * 0.7 * parser.rem(parser.state.glue("baselineskip").width) * 10 / parser.size();
+        // amsmath.dtx, \big@size: 1.2 times height plus depth of the "(" of the math font, 0.75em and 0.25em in Computer Modern.
+        return 1.2 * (0.75 + 0.25);
     }
 
     private cdLabel(list: TexList, shift: number): TexAtom {

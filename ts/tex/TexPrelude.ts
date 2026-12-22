@@ -287,8 +287,9 @@ const MATH: ReadonlyArray<string> = [
         + "{\\setcounter{equation}{\\value{parentequation}}\\ignorespacesafterend}",
     "\\def\\:{\\tmspace+\\medmuskip{.2222em}}",
     "\\newcommand*\\smashoperator[2][lr]{\\MT@smashop{#1}{#2}}",
-    "\\newcommand*\\adjustlimits[6]{\\mathop{#1\\vphantom{\\displaystyle#4}}\\limits#2{\\vphantom{#6}#3}"
-        + "\\mathop{#4\\vphantom{\\displaystyle#1}}\\limits#5{\\vphantom{#3}#6}}",
+    "\\newcommand*\\adjustlimits[6]{\\MT@deeper{\\displaystyle#1}{\\displaystyle#4}"
+        + "{\\mathop{#1}\\limits#2{#3}\\mathop{#4\\vphantom{\\displaystyle#1}}\\limits#5{\\vphantom{\\MT@cramped\\scriptstyle{#3}}\\smash[t]{\\MT@cramped\\scriptstyle{#6}}}}"
+        + "{\\mathop{#1\\vphantom{\\displaystyle#4}}\\limits#2{\\smash[t]{\\MT@cramped\\scriptstyle{#3}}\\vphantom{\\MT@cramped\\scriptstyle{#6}}}\\mathop{#4}\\limits#5{#6}}}",
     "\\newcommand\\vdotswithin[1]{{\\mathmakebox[\\widthof{\\ensuremath{{}#1{}}}][c]{{\\vdots}}}}",
     "\\newcommand*\\splitfrac[2]{\\genfrac{}{}{0pt}{1}{\\textstyle#1\\quad\\hfill}{\\textstyle\\hfill\\quad\\mathstrut#2}}",
     "\\newcommand*\\splitdfrac[2]{\\genfrac{}{}{0pt}{0}{#1\\quad\\hfill}{\\hfill\\quad\\mathstrut #2}}",
@@ -370,13 +371,13 @@ const MATH: ReadonlyArray<string> = [
     "\\newlength\\origjot \\setlength\\origjot{\\jot}\\newdimen\\MT@svwiabove \\newdimen\\MT@svwibelow",
     "\\define@key{mathtools}{shortvdotsadjustabove}{\\setlength\\MT@svwiabove{#1}}\\define@key{mathtools}{shortvdotsadjustbelow}{\\setlength\\MT@svwibelow{#1}}",
     "\\setkeys{mathtools}{shortvdotsadjustabove=2.15\\origjot,shortvdotsadjustbelow=\\origjot}",
-    "\\newcommand\\MTFlushSpaceAbove{\\MT@untag\\\\\\MT@tight\\MT@untag}",
-    "\\newcommand\\MTFlushSpaceBelow{\\\\\\MT@tight}",
+    "\\newcommand\\MTFlushSpaceAbove{\\MT@untag\\\\\\MT@vskip{\\dimexpr-\\lineskip-\\MT@svwiabove-\\origjot\\relax}\\MT@untag}",
+    "\\newcommand\\MTFlushSpaceBelow{\\\\\\MT@vskip{\\dimexpr-\\lineskip-\\MT@svwibelow-\\origjot\\relax}}",
     "\\def\\shortvdotswithin{\\relax\\@ifstar{\\MT@svwi{00}}{\\MT@svwi{01}}}",
     "\\def\\MT@svwi#1#2{\\MTFlushSpaceAbove\\if#1\\vdotswithin{#2}&\\else&\\vdotswithin{#2}\\fi\\MTFlushSpaceBelow}",
     "\\def\\ArrowBetweenLines{\\relax\\@ifstar{\\MT@abl{00}}{\\MT@abl{01}}}",
     "\\def\\MT@abl#1{\\@ifnextchar[{\\MT@abl@{#1}}{\\MT@abl@{#1}[\\Updownarrow]}}",
-    "\\def\\MT@abl@#1[#2]{\\MTFlushSpaceAbove\\if#1&&\\quad#2\\else#2\\quad\\fi\\MTFlushSpaceBelow}",
+    "\\def\\MT@abl@#1[#2]{\\MT@untag\\\\\\MT@vskip{\\dimexpr-\\lineskip-\\jot\\relax}\\MT@untag\\if#1&&\\quad#2\\else#2\\quad\\fi\\\\\\MT@vskip{\\dimexpr-\\lineskip-\\jot\\relax}}",
     "\\def\\MT@cstostr{\\expandafter\\@gobble\\string}",
     "\\def\\MT@ifblank#1{\\expandafter\\ifx\\expandafter\\relax\\detokenize\\expandafter{\\@gobble#1?}\\relax\\expandafter\\@firstoftwo\\else"
         + "\\expandafter\\@secondoftwo\\fi}",

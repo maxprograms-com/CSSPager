@@ -202,7 +202,7 @@ export class ImagePainter {
     }
 
     alpha(value: CssValue, style: ComputedStyle, width: number, height: number): ImageAlpha | undefined {
-        // CSS Shapes 1 §3.4: the shape of an <image> is where its alpha is above the threshold; a file gives its channel, a gradient the
+        // CSS Shapes 1 §4: the shape of an <image> is where its alpha is above the threshold; a file gives its channel, a gradient the
         // alpha of its colors over a grid, a cross-fade the weighted average of its images, and image() the alpha of its color.
         const chosen: readonly [CssValue, number | undefined] | undefined = this.chosen(value, style);
         if (chosen === undefined) {
