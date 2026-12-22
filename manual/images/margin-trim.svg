@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="200" viewBox="0 0 480 200">
+    <g font-family="Helvetica, Arial, sans-serif" font-size="11" text-anchor="middle" fill="#222222">
+        <rect x="40" y="30" width="170" height="110" fill="#ffffff" stroke="#888888"/>
+        <rect x="41" y="31" width="168" height="20" fill="#ffd9a0"/>
+        <rect x="41" y="75" width="168" height="20" fill="#ffd9a0"/>
+        <rect x="41" y="119" width="168" height="20" fill="#ffd9a0"/>
+        <rect x="55" y="51" width="140" height="24" fill="#9999ff" stroke="#1d1d7a"/>
+        <text x="125" y="67">first child</text>
+        <rect x="55" y="95" width="140" height="24" fill="#9999ff" stroke="#1d1d7a"/>
+        <text x="125" y="111">last child</text>
+        <text x="125" y="160">margin-trim: none</text>
+        <rect x="270" y="30" width="170" height="70" fill="#ffffff" stroke="#888888"/>
+        <rect x="271" y="55" width="168" height="20" fill="#ffd9a0"/>
+        <rect x="285" y="31" width="140" height="24" fill="#9999ff" stroke="#1d1d7a"/>
+        <text x="355" y="47">first child</text>
+        <rect x="285" y="75" width="140" height="24" fill="#9999ff" stroke="#1d1d7a"/>
+        <text x="355" y="91">last child</text>
+        <text x="355" y="120">margin-trim: block</text>
+        <text x="240" y="185">The margin at the start of the first child and at the end of the last child is discarded.</text>
+    </g>
+</svg>

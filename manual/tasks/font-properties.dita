@@ -162,6 +162,26 @@ caption { line-height: 16pt; }
                 <info>
                     <p>The padding and the border of an inline element do not make its line taller, so they can cover the lines around it. With <codeph>line-fit-edge: text</codeph>, the line grows to hold them:</p>
                 </info>
+                <info>
+                    <p>The <codeph>line-height-step</codeph> property makes the lines of a block take whole steps of a length. The height of each line box is rounded up to a multiple of the step, and the extra space is split equally above and below the line. The initial value is 0, which does nothing, and the value is inherited:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">poem {
+    display: block;
+    line-height: 10px;
+    line-height-step: 16px;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>Each line of this block is 16px high. With <codeph>line-height: 20px</codeph> the lines would be 32px high, the next multiple of 16px.</p>
+                    <fig id="line-height-step-figure">
+                        <title>Line boxes with a step</title>
+                        <image href="../images/line-height-step.svg" placement="break" scale="75">
+                            <alt>Two blocks of three lines. Without a step, each line box is 10px high. With line-height-step of 16px, each line box is 16px high and the line is centred in it.</alt>
+                        </image>
+                    </fig>
+                </info>
                 <stepxmp>
                     <pre outputclass="language-css21">roomy {
     padding: 8pt 3pt;

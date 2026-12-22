@@ -1594,7 +1594,7 @@ export class InlineLayout {
             }
         }
         this.ancestorEdges(state);
-        const extent: readonly [number, number] = this.alignBlocks(state);
+        const extent: readonly [number, number] = this.stepped(this.alignBlocks(state), values);
         for (const unit of order) {
             if (unit.piece !== undefined && unit.piece.kind === "text") {
                 unit.piece.baseline = extent[0] + unit.group.baseline + unit.block;
@@ -2354,6 +2354,18 @@ export class InlineLayout {
             under += below ? height : 0;
         }
         return [over, under];
+    }
+
+    private stepped(extent: readonly [number, number], values: Readonly<Record<string, CssValue>>): readonly [number, number] {
+        // CSS Rhythm 1 §3: with a step unit the line box height is rounded up to a multiple of it, and the added space goes equally over
+        // and under the line box, so the original line box stands at the center of the multiple.
+        const step: CssValue | undefined = values["line-height-step"];
+        if (step === undefined || step.kind !== "length" || !(step.px > 0)) {
+            return extent;
+        }
+        const height: number = extent[0] + extent[1];
+        const extra: number = Math.max(0, Math.ceil(height / step.px - TOLERANCE) * step.px - height) / 2;
+        return [extent[0] + extra, extent[1] + extra];
     }
 
     private leading(record: LineBox, run: TextRun, block: number, over: number, under: number): void {

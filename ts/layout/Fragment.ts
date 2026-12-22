@@ -15,6 +15,10 @@ import type { UsedSizes } from "./BoxSizes.js";
 
 export type Sides = readonly [number, number, number, number];
 
+// Center and start along the gap, extent, gap index, gap count, columns with content, then the kind (0 cap at an edge, 1 cap at a junction,
+// 2 junction) and the crossing gap width of the start endpoint and of the end endpoint.
+export type GapRule = readonly [number, number, number, number, number, number, number, number, number, number];
+
 export type Margins = readonly [number, number];
 
 export type ObjectArea = readonly [number, number, number, number];
@@ -49,6 +53,7 @@ export interface BreakToken {
     lines?: number;
     discards?: ElementBox;
     spanner?: boolean;
+    continues?: boolean;
 }
 
 export interface PositionedCarry {
@@ -109,7 +114,8 @@ export interface BoxFragment {
     glued?: readonly [number, number];
     children?: Array<BoxFragment | LineFragment>;
     reading?: ReadonlyArray<number>;
-    rules?: Array<readonly [number, number, number, number, number, number]>;
+    rules?: Array<GapRule>;
+    rowRules?: Array<GapRule>;
     cells?: Array<ObjectArea>;
     unrendered?: boolean;
     textClip?: LineFragment;

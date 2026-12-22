@@ -34,11 +34,12 @@ import { FlexLayout } from "./FlexLayout.js";
 import type { FlexResult } from "./FlexLayout.js";
 import type { FloatArea, StackedFloat } from "./FloatStack.js";
 import { FloatStack } from "./FloatStack.js";
-import type { AnchorLink, BoxFragment, BreakToken, LineFragment, Margins, ObjectArea, PlainLine, PositionedCarry, Sides, TextPiece } from "./Fragment.js";
+import type { AnchorLink, BoxFragment, BreakToken, GapRule, LineFragment, Margins, ObjectArea, PlainLine, PositionedCarry, Sides, TextPiece } from "./Fragment.js";
 import type { TextEdges } from "./InlineLayout.js";
 import { InlineLayout } from "./InlineLayout.js";
 import { GridLayout } from "./GridLayout.js";
 import { LetterGeometry } from "./LetterGeometry.js";
+import { MarginTrim } from "./MarginTrim.js";
 import { ReadingFlow } from "./ReadingFlow.js";
 import { ShapeInside } from "./ShapeInside.js";
 import { TableLayout } from "./TableLayout.js";
@@ -129,7 +130,7 @@ interface ColumnResult {
     natural: number;
     columns: number;
     subject: number;
-    rules: Array<readonly [number, number, number, number, number, number]>;
+    rules: Array<GapRule>;
     token?: BreakToken;
     firstBaseline: number | undefined;
     baseline: number | undefined;
@@ -744,15 +745,34 @@ export class BlockLayout {
             const least: number = this.resolved(box, this.sizes.of(box.style, 0, blockBasis), 0, blockBasis).inlineSize as number;
             return [Math.min(least, most) + edges, most + edges];
         }
+        const compress: boolean = this.compressesMinimum(box, sizes, frame);
+        const empty: number = this.clamped(0, sizes.minInlineSize, sizes.maxInlineSize) + edges;
         if (sizes.inlineSize !== undefined) {
             const size: number = this.clamped(sizes.inlineSize, sizes.minInlineSize, sizes.maxInlineSize);
-            return [size + edges, size + edges];
+            return [compress ? empty : size + edges, size + edges];
         }
         const content: readonly [number, number] = this.contentSizes(box, sizes.blockSize);
         return [
-            this.clamped(content[0], sizes.minInlineSize, sizes.maxInlineSize) + edges,
+            compress ? empty : this.clamped(content[0], sizes.minInlineSize, sizes.maxInlineSize) + edges,
             this.clamped(content[1], sizes.minInlineSize, sizes.maxInlineSize) + edges
         ];
+    }
+
+    private compressesMinimum(box: ElementBox, sizes: UsedSizes, frame: number): boolean {
+        // CSS Sizing 4 §5.5: the min-content contribution of a non-replaced box is calculated "by pretending the box were empty" when it is a scroll
+        // container in that axis (zero-if-scroll) or has an extrinsic preferred or maximum size (zero-if-extrinsic), "except when factoring in
+        // sizing constraints imposed by explicit min-content, max-content, and fit-content values".
+        const value: CssValue | undefined = box.style.values["min-intrinsic-sizing"];
+        if (value === undefined || box.replaced) {
+            return false;
+        }
+        const keywords: Array<string> | undefined = sizes.keywords;
+        if (keywords !== undefined && [BoxSizes.PREFERRED_INLINE, BoxSizes.MINIMUM_INLINE, BoxSizes.MAXIMUM_INLINE].some((slot: number): boolean => CONTENT_SIZES.has(keywords[slot]))) {
+            return false;
+        }
+        const words: Array<string> = (value.kind === "list" ? value.items : [value]).filter((item: CssValue): boolean => item.kind === "ident").map((item: CssValue): string => this.keyword(item));
+        const scrolls: boolean = SCROLLING_OVERFLOW.has(this.keyword(box.style.values[(frame & BoxSizes.VERTICAL) !== 0 ? "overflow-y" : "overflow-x"]));
+        return (words.includes("zero-if-scroll") && scrolls) || (words.includes("zero-if-extrinsic") && (sizes.inlineSize !== undefined || sizes.maxInlineSize !== undefined));
     }
 
     contentSizes(box: ElementBox, blockBasis?: number): readonly [number, number] {
@@ -1349,6 +1369,11 @@ export class BlockLayout {
         }
         if (required >= 0 && available - placed[1] < required - TOLERANCE) {
             return false;
+        }
+        if (fragmenting !== undefined && incoming === undefined && block >= this.end - TOLERANCE) {
+            // The earlier floats pushed this one below the end of the fragmentainer, so it starts after the end and goes whole to the next one.
+            this.pushFloat(box, inlineStart, inlineSize);
+            return true;
         }
         if (fragmenting !== undefined && incoming === undefined && block + height > this.end + TOLERANCE) {
             // A float that does not fit breaks in its own flow, and a monolithic one goes to the next fragmentainer unless
@@ -2373,12 +2398,14 @@ export class BlockLayout {
             // of the fragmentainer", which holds the positioned boxes that go on there.
             return { kind: "box", box, inline: inlineOffset, block: 0, inlineSize: 0, blockSize: 0, resumed: true };
         }
+        MarginTrim.register(box, this.sizes.frame(box.style));
         // Atomic, positioned and orthogonal boxes do not pass through block(), and none may lay a flex or grid container out as a block.
         if (!box.replaced && this.displays.isItemContainer(box.display)) {
             this.supported(box.display);
         }
         const handed: ReadonlyArray<Clamp> = this.clamps;
         const discards: boolean = this.discards(box);
+        const fragmentBox: boolean = discards && this.fragmentBox(box);
         if (discards && this.ownRegion !== box) {
             const own: BoxFragment | undefined = this.regionRun(box, given, inlineSize, inlineOffset, independent, originInline, originBlock, trim, space, incoming);
             if (own !== undefined) {
@@ -2416,7 +2443,8 @@ export class BlockLayout {
         }
         // CSS Fragmentation 4 §5.4: with box-decoration-break: slice "no border and no padding are inserted at a break",
         // and with clone each fragment has them; §5.2: "Cloned margins are always truncated to zero".
-        const clone: boolean = this.keyword(box.style.values["box-decoration-break"]) === "clone";
+        // CSS Overflow 4 §5.2: a next fragment box is "created just like it's the next sibling of the first", so each has its own edges and margins.
+        const clone: boolean = fragmentBox || this.keyword(box.style.values["box-decoration-break"]) === "clone";
         // A token of another box only resumes the children, as in the footnote area of a new page, which starts there itself.
         const resumed: boolean = incoming !== undefined && incoming.box === box;
         // CSS Overflow 4 §5.2: with max-lines "a region break is forced after its Nth descendant in-flow line box", and "Only lines boxes in
@@ -2455,7 +2483,7 @@ export class BlockLayout {
         // CSS Sizing 3 §4.2: a child that stretches in the block axis leaves out the margins that would collapse with these.
         const through: number = independent ? 0 : (startEdge === 0 ? 1 : 0) + (endEdge === 0 ? 2 : 0);
         const children: Array<BoxFragment | LineFragment> = [];
-        let before: Margins = resumed ? NO_MARGIN : this.margin(this.sizes.margin(sizes, BoxSizes.BLOCK_START) ?? 0);
+        let before: Margins = resumed && !fragmentBox ? NO_MARGIN : this.margin(this.sizes.margin(sizes, BoxSizes.BLOCK_START) ?? 0);
         let after: Margins = this.margin(this.sizes.margin(sizes, BoxSizes.BLOCK_END) ?? 0);
         let pending: Margins = NO_MARGIN;
         let keepsMargin: boolean = false;
@@ -2501,11 +2529,12 @@ export class BlockLayout {
             this.tables.forget();
         }
         // CSS Regions 1 §3.3: the content of a region is the part of its named flow that the regions before it did not take, laid out below.
-        const nodes: ReadonlyArray<BoxNode> | undefined = box.replaced || box.region !== undefined || this.flexes.isFlex(box) || this.grids.isGrid(box) ? undefined : box.children;
+        const nodes: ReadonlyArray<BoxNode> | undefined = box.replaced || box.region !== undefined || this.flexes.isFlex(box) || this.grids.isGrid(box) || this.skipsContents(box) ? undefined : box.children;
         // CSS Multicol 1: the content of a multi-column container is laid out in columns, which are fragmentainers of their own.
         const forced: ForcedColumns | undefined = this.forcedColumns !== undefined && this.forcedColumns.box === box ? this.forcedColumns : undefined;
         const columns: Columns | undefined = nodes === undefined ? undefined : (forced?.columns ?? this.columnsOf(box, inlineSize, given));
-        let rules: Array<readonly [number, number, number, number, number, number]> | undefined;
+        let rules: Array<GapRule> | undefined;
+        let rowRules: Array<GapRule> | undefined;
         let subject: number | undefined;
         if (resumed) {
             startTrim = undefined;
@@ -2588,7 +2617,7 @@ export class BlockLayout {
             offset += regional.blockSize;
             empty = false;
         }
-        const flexed: FlexResult | undefined = !this.flexes.isFlex(box) ? undefined
+        const flexed: FlexResult | undefined = !this.flexes.isFlex(box) || this.skipsContents(box) ? undefined
             : this.flexes.layout(box, sizes, inlineSize, fragmenting === undefined ? undefined : room, resumed ? incoming?.child ?? 0 : 0);
         if (flexed !== undefined) {
             children.push(...flexed.children);
@@ -2598,10 +2627,12 @@ export class BlockLayout {
             }
             firstBaseline = flexed.firstBaseline;
             baseline = flexed.baseline;
+            rules = flexed.rules;
+            rowRules = flexed.rowRules;
             empty = false;
         }
         // CSS Grid 1 §13.1: a grid container breaks between its rows, and goes on in the next fragmentainer from the row of the token.
-        const gridded: FlexResult | undefined = !this.grids.isGrid(box) ? undefined
+        const gridded: FlexResult | undefined = !this.grids.isGrid(box) || this.skipsContents(box) ? undefined
             : this.grids.layout(box, sizes, inlineSize, fragmenting === undefined ? undefined : room, resumed ? incoming?.child ?? 0 : 0);
         if (gridded !== undefined) {
             children.push(...gridded.children);
@@ -2611,8 +2642,12 @@ export class BlockLayout {
             }
             firstBaseline = gridded.firstBaseline;
             baseline = gridded.baseline;
+            rules = gridded.rules;
+            rowRules = gridded.rowRules;
             empty = false;
         }
+        let continuation: BreakToken | undefined;
+        let progress: string = "";
         for (let index: number = incoming?.child ?? 0; columns === undefined && nodes !== undefined && index < nodes.length;) {
             if (fragmenting !== undefined && fragmenting.restart) {
                 break;
@@ -2660,7 +2695,8 @@ export class BlockLayout {
                 continue;
             }
             if (this.isBlockLevel(node)) {
-                const resuming: BreakToken | undefined = incoming !== undefined && incoming.child === index ? incoming.inner : undefined;
+                const resuming: BreakToken | undefined = continuation ?? (incoming !== undefined && incoming.child === index ? incoming.inner : undefined);
+                continuation = undefined;
                 let filled: boolean = fragmenting !== undefined && fragmenting.filled;
                 let local: Candidate | undefined;
                 if (fragmenting !== undefined) {
@@ -2752,9 +2788,22 @@ export class BlockLayout {
                 startTrim = undefined;
                 tail = child;
                 if (child.token !== undefined) {
+                    // CSS Overflow 4 §5.2: the content that overflows a fragment box makes "another fragment box created as a next sibling of the previous
+                    // one", unless that box cut nothing from what is left.
+                    let where: string = "";
+                    for (let level: BreakToken | undefined = child.token; level !== undefined; level = level.inner) {
+                        where += level.child + ":" + level.sequence + ":" + (level.line ?? -1) + ";";
+                    }
+                    if (child.token.continues === true && where !== progress) {
+                        progress = where;
+                        continuation = child.token;
+                        index--;
+                        continue;
+                    }
                     token = this.token(box, index - 1, sequence, undefined, child.token, undefined);
                     break;
                 }
+                progress = "";
                 continue;
             }
             const outside: BoxNode = nodes[index];
@@ -2903,9 +2952,13 @@ export class BlockLayout {
         }
         if (this.ownsBreak(box, token, discards)) {
             // §5.3: "Content after the first region break is not rendered", so the box ends with what comes before its own region break;
-            // §4.2: the block overflow ellipsis goes into the last line box before it.
-            this.overflowEllipsis(children);
-            token = undefined;
+            // §4.2: the block overflow ellipsis goes into the last line box before it. A fragment box goes on in a next sibling instead.
+            if (fragmentBox && token !== undefined) {
+                token.continues = true;
+            } else {
+                this.overflowEllipsis(children);
+                token = undefined;
+            }
         }
         let markerSize: number = 0;
         for (let index: number = 0; !resumed && nodes !== undefined && index < nodes.length; index++) {
@@ -2977,8 +3030,12 @@ export class BlockLayout {
             token.parallel = this.floatTokens;
             if (this.ownsBreak(box, token, discards)) {
                 // The floats that go on past the end of the box's own fragmentation context are after its region break.
-                this.overflowEllipsis(children);
-                token = undefined;
+                if (fragmentBox) {
+                    token.continues = true;
+                } else {
+                    this.overflowEllipsis(children);
+                    token = undefined;
+                }
             }
         }
         // §5.3: "its content box extends to fill any remaining fragmentainer extent"; a region container whose block size is not definite is
@@ -2995,7 +3052,7 @@ export class BlockLayout {
             }
             offset = fills ? room : offset;
             pending = NO_MARGIN;
-            after = NO_MARGIN;
+            after = fragmentBox ? after : NO_MARGIN;
             endEdge = clone ? endEdge : 0;
         }
         let marginAbove: Margins | undefined;
@@ -3063,8 +3120,8 @@ export class BlockLayout {
             for (const child of children) {
                 child.block += shift;
             }
-            rules = rules?.map((rule: readonly [number, number, number, number, number, number]): readonly [number, number, number, number, number, number] =>
-                [rule[0], rule[1] + shift, rule[2], rule[3], rule[4], rule[5]]);
+            rules = rules?.map((rule: GapRule): GapRule => [rule[0], rule[1] + shift, rule[2], rule[3], rule[4], rule[5], rule[6], rule[7], rule[8], rule[9]]);
+            rowRules = rowRules?.map((rule: GapRule): GapRule => [rule[0] + shift, rule[1], rule[2], rule[3], rule[4], rule[5], rule[6], rule[7], rule[8], rule[9]]);
             firstBaseline = firstBaseline === undefined ? undefined : firstBaseline + shift;
             baseline = baseline === undefined ? undefined : baseline + shift;
         }
@@ -3166,6 +3223,9 @@ export class BlockLayout {
         if (rules !== undefined) {
             fragment.rules = rules;
         }
+        if (rowRules !== undefined) {
+            fragment.rowRules = rowRules;
+        }
         if (outerWrapping === undefined) {
             delete this.wrapping;
         } else {
@@ -3216,7 +3276,8 @@ export class BlockLayout {
         const extent: number = sizes.blockSize !== undefined ? this.clamped(sizes.blockSize, sizes.minBlockSize, sizes.maxBlockSize)
             : (sizes.maxBlockSize === undefined ? Number.POSITIVE_INFINITY : Math.max(sizes.maxBlockSize, sizes.minBlockSize ?? 0));
         const resumed: boolean = incoming !== undefined && incoming.box === box;
-        const clone: boolean = this.keyword(box.style.values["box-decoration-break"]) === "clone";
+        // CSS Overflow 4 §5.2: every fragment box has its own edges, so the block-end edge is inside the extent of the fragmentainer as a clone's is.
+        const clone: boolean = this.fragmentBox(box) || this.keyword(box.style.values["box-decoration-break"]) === "clone";
         const edges: number = (resumed && !clone ? 0 : this.sizes.edges(sizes, BoxSizes.BLOCK_START)) + (clone ? this.sizes.edges(sizes, BoxSizes.BLOCK_END) : 0);
         if (outer !== undefined && space !== undefined && extent + edges > space + TOLERANCE) {
             return undefined;
@@ -3247,7 +3308,8 @@ export class BlockLayout {
                 this.pageState = state;
             }
         }
-        if (outer === undefined || laid.token === undefined || this.regionBreak(laid.token)) {
+        // A fragment box that its own region break cut goes on in a next sibling, which the parent creates from the token.
+        if (outer === undefined || laid.token === undefined || laid.token.continues === true || this.regionBreak(laid.token)) {
             return laid;
         }
         // A forced page or column break inside goes to the fragmentainer around, so the box is laid out in it, as a box without its own context is.
@@ -3265,7 +3327,13 @@ export class BlockLayout {
     private discards(box: ElementBox): boolean {
         // CSS Overflow 4 §5.3: continue applies to "block containers and multicol containers"; -webkit-discard "only takes effect if the computed
         // value of the display property on the parent is -webkit-box or -webkit-inline-box", and the display grammar has neither.
-        return !box.replaced && this.displays.isBlockContainer(box.display) && this.keyword(box.style.values["continue"]) === "discard";
+        return !box.replaced && this.displays.isBlockContainer(box.display) && (this.keyword(box.style.values["continue"]) === "discard" || this.fragmentBox(box));
+    }
+
+    private fragmentBox(box: ElementBox): boolean {
+        // CSS Overflow 4 §5.2: with layout containment the specified value fragments computes to overflow, so only a box without it is a fragment box.
+        return !box.replaced && this.displays.isBlockContainer(box.display) && this.keyword(box.style.values["continue"]) === "fragments"
+            && (this.containment(box) & DisplayTypes.LAYOUT_CONTAINMENT) === 0;
     }
 
     private maxLines(box: ElementBox): number | undefined {
@@ -3609,7 +3677,7 @@ export class BlockLayout {
                     for (let gap: number = 0; gap < used - 1; gap++) {
                         const adjacent: number = (gap < set.fragments.length ? 1 : 0) + (gap + 1 < set.fragments.length ? 1 : 0);
                         result.rules.push([columns.lead + (gap + 1) * (columns.width + columns.gap + columns.spread) - (columns.gap + columns.spread) / 2, offset,
-                            set.height, gap, used - 1, adjacent]);
+                            set.height, gap, used - 1, adjacent, 0, 0, 0, 0]);
                     }
                     // CSS Align 3 §9.1: the first baseline set is that of the column with the highest baseline, nearest the block start, and the
                     // last one that of the column with the lowest baseline, nearest the block end.
@@ -7389,6 +7457,12 @@ export class BlockLayout {
         return this.displays.containment(box.style.values, box.display, box.replaced);
     }
 
+    private skipsContents(box: ElementBox): boolean {
+        // CSS Containment 2 §4: content-visibility: hidden applies where layout containment can apply, and the element then skips its contents.
+        const value: CssValue | undefined = box.style.values["content-visibility"];
+        return value !== undefined && value.kind === "ident" && value.lower === "hidden" && (this.containment(box) & DisplayTypes.LAYOUT_CONTAINMENT) !== 0;
+    }
+
     private explicitSize(box: ElementBox, block: boolean): number | undefined {
         // CSS Sizing 4 §5.2: auto? [ none | <length> ], where auto uses a last remembered size only for an element that is
         // skipping its contents, which a printed element never is.
@@ -7407,9 +7481,11 @@ export class BlockLayout {
     }
 
     private supported(display: DisplayType): void {
-        // A formatting context whose layout is not written stops the run, instead of laying its boxes out as blocks.
+        // CSS Display 3 §2.1 and CSS Ruby 1 §2.1: the inner display types are flow, flow-root, table, flex, grid, ruby and math; a ruby or math box
+        // that is block-level holds inline content, and a table is laid out by its own class.
         const kind: string = display.internal ?? display.inner;
-        if (kind !== "flow" && kind !== "flow-root" && kind !== "table-caption" && kind !== "flex" && kind !== "grid" && kind !== "grid-lanes") {
+        if (kind !== "flow" && kind !== "flow-root" && kind !== "table-caption" && kind !== "flex" && kind !== "grid" && kind !== "grid-lanes"
+            && kind !== "table" && kind !== "ruby" && kind !== "math") {
             throw new Error("The layout of display: " + kind + " is not implemented");
         }
     }

@@ -94,6 +94,13 @@
                             <entry><codeph>auto</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-break-4/#propdef-margin-break" scope="external" format="html">CSS Fragmentation 4 §5.2</xref></entry>
                         </row>
+                        <row id="row-margin-trim">
+                            <entry><codeph>margin-trim</codeph></entry>
+                            <entry>Discards the margins of the content of a block, multi-column, flex or grid container that touch the edges of the container. In a block container these are the margin at the start of the first child and the one at the end of the last child, with the margins that collapse with them.</entry>
+                            <entry><codeph>none</codeph>, <codeph>block</codeph> and <codeph>inline</codeph>, or any of <codeph>block-start</codeph>, <codeph>block-end</codeph>, <codeph>inline-start</codeph> and <codeph>inline-end</codeph></entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-box-4/#propdef-margin-trim" scope="external" format="html">CSS Box 4 §3.3</xref></entry>
+                        </row>
                     </tbody>
                 </tgroup>
             </table>

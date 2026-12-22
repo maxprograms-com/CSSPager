@@ -13,6 +13,7 @@
 import type { CssValue } from "../css/values/CssValue.js";
 import type { ElementBox } from "../pdf/BoxTree.js";
 import type { BoxFragment, LineFragment } from "./Fragment.js";
+import { ItemFlow } from "./ItemFlow.js";
 
 interface ReadingItem {
     index: number;
@@ -71,7 +72,7 @@ export class ReadingFlow {
         }
         let tie: (a: ReadingItem, b: ReadingItem) => number = (a: ReadingItem, b: ReadingItem): number => a.document - b.document;
         if (keyword === "flex-visual" && flex) {
-            this.visual(items, this.axis(values["flex-direction"]) === "column");
+            this.visual(items, (ItemFlow.direction(values) ?? this.axis(values["flex-direction"])).startsWith("column"));
             tie = (a: ReadingItem, b: ReadingItem): number => a.line - b.line || a.main - b.main || a.modified - b.modified;
         } else if ((keyword === "flex-flow" && flex) || (keyword === "grid-order" && grid)) {
             tie = (a: ReadingItem, b: ReadingItem): number => a.modified - b.modified;

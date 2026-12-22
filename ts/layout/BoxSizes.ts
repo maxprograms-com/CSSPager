@@ -15,6 +15,7 @@ import type { ComputedStyle } from "../pdf/ComputedStyle.js";
 import type { RelativeUnits } from "../pdf/LengthResolver.js";
 import { LengthResolver } from "../pdf/LengthResolver.js";
 import type { BoxFragment, Sides } from "./Fragment.js";
+import { MarginTrim } from "./MarginTrim.js";
 
 export type Transform = readonly [number, number, number, number, number, number];
 
@@ -231,6 +232,22 @@ export class BoxSizes {
         return [Math.min(first[0], second[0]), Math.min(first[1], second[1]), Math.abs(second[0] - first[0]), Math.abs(second[1] - first[1])];
     }
 
+    private trimmedSides(style: ComputedStyle): number {
+        // CSS Box 4 §3.3: the margins that the container trims are zero; the sides were named in the container's frame.
+        const trim: readonly [number, number] | undefined = MarginTrim.of(style);
+        if (trim === undefined) {
+            return 0;
+        }
+        const own: number = this.frame(style);
+        let mask: number = 0;
+        for (let side: number = 0; side < SIDE_NAMES.length; side++) {
+            if ((trim[0] & (1 << side)) !== 0) {
+                mask |= 1 << this.side(trim[1], own, side);
+            }
+        }
+        return mask;
+    }
+
     private sideOf(side: number, sides?: Sides): number {
         return sides === undefined ? 0 : sides[side];
     }
@@ -242,11 +259,12 @@ export class BoxSizes {
         const basis: number = Math.max(0, edgeBasis ?? inlineBasis ?? 0);
         const sizeBasis: number | undefined = inlineBasis === undefined ? undefined : basis;
         const sizes: UsedSizes = {};
+        const trimmed: number = this.trimmedSides(style);
         for (let side: number = 0; side < SIDE_NAMES.length; side++) {
             const name: string = SIDE_NAMES[side];
             const marginValue: CssValue | undefined = this.unanchored(values["margin-" + name], side % 2 === 0);
             let margin: number = 0;
-            if (marginValue !== undefined) {
+            if (marginValue !== undefined && (trimmed & (1 << side)) === 0) {
                 margin = marginValue.kind === "ident" ? Number.NaN : this.pixels(marginValue, basis);
             }
             if (margin !== 0) {

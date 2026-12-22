@@ -517,7 +517,7 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] contain-intrinsic-width
 - [ ] frame-sizing
 - [x] max-size
-- [ ] min-intrinsic-sizing
+- [x] min-intrinsic-sizing
 - [x] min-size
 - [x] size
 
@@ -528,7 +528,7 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] margin-left
 - [x] margin-right
 - [x] margin-top
-- [ ] margin-trim
+- [x] margin-trim
 - [x] padding
 - [x] padding-bottom
 - [x] padding-left
@@ -729,7 +729,7 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] block-step-insert
 - [x] block-step-round
 - [x] block-step-size
-- [ ] line-height-step
+- [x] line-height-step
 
 ### CSS Line Grid 1 (css-line-grid-1)
 
@@ -777,7 +777,7 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 ### CSS Containment 2 (css-contain-2)
 
 - [x] contain
-- [ ] content-visibility
+- [x] content-visibility
 
 ### CSS Conditional Rules 5 (css-conditional-5)
 
@@ -1008,7 +1008,7 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] rule-inset-end
 - [x] rule-inset-junction
 - [x] rule-inset-start
-- [ ] rule-overlap
+- [x] rule-overlap
 - [x] rule-style
 - [x] rule-visibility-items
 - [x] rule-width
@@ -1044,12 +1044,12 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 ### CSS Grid 3 (css-grid-3)
 
 - [x] flow-tolerance
-- [ ] item-cross
-- [ ] item-direction
-- [ ] item-flow
-- [ ] item-pack
-- [ ] item-track
-- [ ] item-wrap
+- [x] item-cross
+- [x] item-direction
+- [x] item-flow
+- [x] item-pack
+- [x] item-track
+- [x] item-wrap
 
 ### CSS Template Layout 3 (css-template-3)
 

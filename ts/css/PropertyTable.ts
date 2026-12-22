@@ -61,6 +61,7 @@ const SIZING_TYPES: Readonly<Record<string, string>> = {
 };
 
 const MAXIMUM_SIZES: ReadonlySet<string> = new Set<string>(["max-width", "max-height", "max-inline-size", "max-block-size"]);
+const TEXT_ALIGNMENTS: ReadonlySet<string> = new Set<string>(["text-align", "text-align-all"]);
 
 const OPENTYPE_TAG: RegExp = /^[ -~]{4}$/;
 const RADIAL_GRADIENTS: ReadonlySet<string> = new Set<string>(["radial-gradient", "repeating-radial-gradient"]);
@@ -388,7 +389,9 @@ export class PropertyTable {
             if (usable(property.value, defaultLexer.getProperty(property.name) !== null)) {
                 // CSS Values 5 §10: the basis takes the "intrinsic size keywords allowed in the context", and auto is not
                 // a value of the maximum sizes; CSS Sizing 4 §3.2: none "is not usable within calc-size()".
-                properties[property.name] = MAXIMUM_SIZES.has(property.name) ? property.value.replace("<box-size>", "<maximum-box-size>") : property.value;
+                // CSS Text 4 §7.2: "A keyword value may be specified in conjunction with the <string> value", which the grammar line omits.
+                const value: string = TEXT_ALIGNMENTS.has(property.name) ? property.value.replace("<string>", "[ <string> && [ start | end | left | right | center ]? ]") : property.value;
+                properties[property.name] = MAXIMUM_SIZES.has(property.name) ? value.replace("<box-size>", "<maximum-box-size>") : value;
             }
         }
         const atrules: Record<string, { prelude?: string | null; descriptors?: Record<string, string> | null }> = {};

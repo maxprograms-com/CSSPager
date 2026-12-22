@@ -16,7 +16,10 @@ import type { BlockLayout } from "./BlockLayout.js";
 import type { FlexResult } from "./FlexLayout.js";
 import type { UsedSizes } from "./BoxSizes.js";
 import { BoxSizes } from "./BoxSizes.js";
-import type { BoxFragment } from "./Fragment.js";
+import type { BoxFragment, GapRule } from "./Fragment.js";
+import { GapSegments } from "./GapSegments.js";
+import { ItemFlow } from "./ItemFlow.js";
+import { MarginTrim } from "./MarginTrim.js";
 
 interface TrackSize {
     minKind: string;
@@ -165,10 +168,10 @@ export class GridLayout {
         const columns: Lines = this.expand(this.template(values["grid-template-columns"]), inlineSize, columnGap, inherited?.columns);
         const rows: Lines = this.expand(this.template(values["grid-template-rows"]), blockSize, rowGap, inherited?.rows);
         this.fillAreas(columns, rows, areaValue, areas);
-        const flow: ReadonlyArray<string> = this.words(values["grid-auto-flow"]);
-        const grid: readonly [number, number, number, number] = this.place(items, columns, rows, flow.includes("column"), flow.includes("dense"));
+        const grid: readonly [number, number, number, number] = this.placed(items, columns, rows, values);
         const columnTracks: Array<Track> = this.build(columns, this.autoTracks(values["grid-auto-columns"]), grid[0], grid[1], items, false);
         const rowTracks: Array<Track> = this.build(rows, this.autoTracks(values["grid-auto-rows"]), grid[2], grid[3], items, true);
+        this.trim(box, frame, items, columnTracks, rowTracks);
         const columnContent: string = this.keyword(values["justify-content"], "normal");
         const rowContent: string = this.keyword(values["align-content"], "normal");
         this.sizeColumns(columnTracks, this.flattened(items, false), inlineSize, columnGap, columnContent, blockSize, inherited?.columns !== undefined);
@@ -193,11 +196,160 @@ export class GridLayout {
             this.anchored(outside, box, sizes, [columns, rows], [columnOffsets, rowOffsets], [columnGap, rowGap], [-Math.min(grid[0], 0), -Math.min(grid[2], 0)], inlineSize, used);
         }
         const result: FlexResult = { children, extent: used, areas: this.areasOf(items) };
+        const across: Array<GapRule> = this.gapRules(items, columnTracks, rowTracks, columnOffsets, rowOffsets, columnGap, true,
+            this.keyword(values["column-rule-break"], "normal"), used);
+        const down: Array<GapRule> = this.gapRules(items, rowTracks, columnTracks, rowOffsets, columnOffsets, rowGap, false,
+            this.keyword(values["row-rule-break"], "normal"), inlineSize);
+        if (across.length > 0) {
+            result.rules = across;
+        }
+        if (down.length > 0) {
+            result.rowRules = down;
+        }
         if (room !== undefined || from > 0) {
             this.cut(items, rowOffsets, rowTracks.length, rowGap, used, room, from, result);
         }
         this.baselines(items.filter((item: GridItem): boolean => result.areas?.some((area: readonly [BoxFragment, number, number]): boolean => area[0] === item.fragment) === true), result);
         return result;
+    }
+
+    private gapRules(items: ReadonlyArray<GridItem>, along: ReadonlyArray<Track>, cross: ReadonlyArray<Track>, alongOffsets: ReadonlyArray<number>, crossOffsets: ReadonlyArray<number>,
+        alongGap: number, byColumn: boolean, kind: string, crossTotal: number): Array<GapRule> {
+        const result: Array<GapRule> = [];
+        if (alongGap <= 0 || along.length < 2) {
+            return result;
+        }
+        const alongRange: (item: GridItem) => [number, number] = (item: GridItem): [number, number] => byColumn ? item.columns : item.rows;
+        const crossRange: (item: GridItem) => [number, number] = (item: GridItem): [number, number] => byColumn ? item.rows : item.columns;
+        const covers: (item: GridItem, gap: number, band: number, to: number) => boolean = (item: GridItem, gap: number, band: number, to: number): boolean => {
+            const a: [number, number] = alongRange(item);
+            const c: [number, number] = crossRange(item);
+            return a[0] <= gap && a[1] > gap && c[0] <= band && c[1] > to;
+        };
+        // CSS Gaps 1 §3.1.2: a break is kept at a "T" and, for intersection, also at a "cross" unless spanning items flank both sides.
+        for (let gap: number = 0; gap < along.length - 1; gap++) {
+            if (along[gap].collapsed || along[gap + 1].collapsed) {
+                continue;
+            }
+            const centre: number = alongOffsets[gap + 1] - alongGap / 2;
+            const bands: Array<number> = [];
+            for (let band: number = 0; band < cross.length; band++) {
+                if (!cross[band].collapsed) {
+                    bands.push(band);
+                }
+            }
+            const spanned: (band: number) => boolean = (band: number): boolean => items.some((item: GridItem): boolean => {
+                const a: [number, number] = alongRange(item);
+                const c: [number, number] = crossRange(item);
+                return a[0] <= gap && a[1] > gap + 1 && c[0] <= band && c[1] > band;
+            });
+            const startOf: (band: number) => number = (band: number): number => band === bands[0] ? 0 : crossOffsets[band];
+            const endOf: (band: number) => number = (band: number): number => band === bands[bands.length - 1] ? crossTotal : crossOffsets[band] + cross[band].base;
+            const emit: (first: number, last: number) => void = (first: number, last: number): void => {
+                let sides: number = 0;
+                for (const side of [gap, gap + 1]) {
+                    if (items.some((item: GridItem): boolean => {
+                        const a: [number, number] = alongRange(item);
+                        const c: [number, number] = crossRange(item);
+                        return a[0] <= side && a[1] > side && c[0] <= last && c[1] > first;
+                    })) {
+                        sides++;
+                    }
+                }
+                const start: number = startOf(first);
+                const near: readonly [number, number] = this.junction(items, cross, crossOffsets, bands, first, last, gap, covers, true);
+                const far: readonly [number, number] = this.junction(items, cross, crossOffsets, bands, first, last, gap, covers, false);
+                result.push([centre, start, endOf(last) - start, gap, along.length - 1, sides, near[0], near[1], far[0], far[1]]);
+            };
+            if (kind === "none") {
+                if (bands.length > 0) {
+                    emit(bands[0], bands[bands.length - 1]);
+                }
+                continue;
+            }
+            let open: number = -1;
+            let previous: number = -1;
+            for (const band of bands) {
+                if (spanned(band)) {
+                    if (open >= 0) {
+                        emit(open, previous);
+                        open = -1;
+                    }
+                    previous = band;
+                    continue;
+                }
+                if (open >= 0) {
+                    const leftSeen: boolean = !items.some((item: GridItem): boolean => covers(item, gap, previous, band));
+                    const rightSeen: boolean = !items.some((item: GridItem): boolean => covers(item, gap + 1, previous, band));
+                    const joined: boolean = leftSeen === rightSeen ? (!leftSeen || kind === "normal") : false;
+                    if (!joined) {
+                        emit(open, previous);
+                        open = band;
+                    }
+                } else {
+                    open = band;
+                }
+                previous = band;
+            }
+            if (open >= 0) {
+                emit(open, previous);
+            }
+        }
+        return result;
+    }
+
+    private junction(items: ReadonlyArray<GridItem>, cross: ReadonlyArray<Track>, crossOffsets: ReadonlyArray<number>, bands: ReadonlyArray<number>, first: number, last: number,
+        gap: number, covers: (item: GridItem, gap: number, band: number, to: number) => boolean, atStart: boolean): readonly [number, number] {
+        // CSS Gaps 1 §3.3: an endpoint at the content edge is a cap; at a junction it is a junction endpoint when a segment of the crossing gap
+        // is present there, and a cap otherwise; the crossing gap width is the room between the two tracks.
+        const position: number = bands.indexOf(atStart ? first : last);
+        const other: number | undefined = bands[atStart ? position - 1 : position + 1];
+        if (other === undefined) {
+            return [0, 0];
+        }
+        const earlier: number = atStart ? other : last;
+        const later: number = atStart ? first : other;
+        const width: number = Math.max(0, crossOffsets[later] - (crossOffsets[earlier] + cross[earlier].base));
+        const present: boolean = !items.some((item: GridItem): boolean => covers(item, gap, earlier, later)) || !items.some((item: GridItem): boolean => covers(item, gap + 1, earlier, later));
+        return [present ? 2 : 1, width];
+    }
+
+    private trim(box: ElementBox, frame: number, items: ReadonlyArray<GridItem>, columns: ReadonlyArray<Track>, rows: ReadonlyArray<Track>): void {
+        // CSS Box 4 §3.3.3: the margin of each item in the track next to the trimmed edge is discarded, ignoring collapsed tracks.
+        for (const item of items) {
+            MarginTrim.clear(item.box.style);
+        }
+        const wanted: number = MarginTrim.sides(box.style);
+        if (wanted === 0) {
+            return;
+        }
+        const edges: (tracks: ReadonlyArray<Track>) => readonly [number, number] = (tracks: ReadonlyArray<Track>): readonly [number, number] => {
+            let first: number = -1;
+            let last: number = -1;
+            for (let index: number = 0; index < tracks.length; index++) {
+                if (!tracks[index].collapsed) {
+                    first = first < 0 ? index : first;
+                    last = index;
+                }
+            }
+            return [first, last];
+        };
+        const across: readonly [number, number] = edges(columns);
+        const down: readonly [number, number] = edges(rows);
+        const sides: ReadonlyArray<readonly [number, boolean, number]> = [[BoxSizes.BLOCK_START, true, down[0]], [BoxSizes.BLOCK_END, true, down[1]],
+            [BoxSizes.INLINE_START, false, across[0]], [BoxSizes.INLINE_END, false, across[1]]];
+        for (const item of items) {
+            for (const side of sides) {
+                const range: readonly [number, number] = side[1] ? item.rows : item.columns;
+                if ((wanted & (1 << side[0])) === 0 || side[2] < 0 || range[0] > side[2] || range[1] <= side[2]) {
+                    continue;
+                }
+                MarginTrim.mark(item.box.style, side[0], frame);
+                if (item.sizes.margin !== undefined) {
+                    item.sizes.margin[side[0]] = 0;
+                }
+            }
+        }
     }
 
     private cut(items: ReadonlyArray<GridItem>, offsets: ReadonlyArray<number>, count: number, gap: number, used: number, room: number | undefined, from: number,
@@ -236,6 +388,7 @@ export class GridLayout {
         result.children = result.children.filter((child: BoxFragment): boolean => kept.has(child) || !items.some((item: GridItem): boolean => item.fragment === child));
         result.areas = areas;
         result.extent = (chosen === undefined ? used : offsets[chosen] - gap) - start;
+        GapSegments.clip(result, start, start + result.extent);
         if (chosen !== undefined) {
             result.broken = chosen;
             if (forced !== undefined) {
@@ -324,8 +477,7 @@ export class GridLayout {
             subColumns ? new Array<number>(columnCount).fill(0) : undefined);
         const lines: Lines = this.expand(this.template(values["grid-template-rows"]), undefined, 0, subRows ? new Array<number>(rowCount).fill(0) : undefined);
         this.fillAreas(columns, lines, areaValue, this.areas(areaValue));
-        const flow: ReadonlyArray<string> = this.words(values["grid-auto-flow"]);
-        const grid: readonly [number, number, number, number] = this.place(inner, columns, lines, flow.includes("column"), flow.includes("dense"));
+        const grid: readonly [number, number, number, number] = this.placed(inner, columns, lines, values);
         if (rows && !subColumns) {
             const tracks: Array<Track> = this.build(columns, this.autoTracks(values["grid-auto-columns"]), grid[0], grid[1], inner, false);
             this.sizeColumns(tracks, this.flattened(inner, false), own, columnGap, this.keyword(values["justify-content"], "normal"), undefined, false);
@@ -440,8 +592,7 @@ export class GridLayout {
         const columns: Lines = this.expand(this.template(values["grid-template-columns"]), undefined, columnGap, undefined);
         const rows: Lines = this.expand(this.template(values["grid-template-rows"]), undefined, 0, undefined);
         this.fillAreas(columns, rows, areaValue, this.areas(areaValue));
-        const flow: ReadonlyArray<string> = this.words(values["grid-auto-flow"]);
-        const grid: readonly [number, number, number, number] = this.place(items, columns, rows, flow.includes("column"), flow.includes("dense"));
+        const grid: readonly [number, number, number, number] = this.placed(items, columns, rows, values);
         const tracks: Array<Track> = this.build(columns, this.autoTracks(values["grid-auto-columns"]), grid[0], grid[1], items, false);
         const result: Array<number> = [0, 0];
         for (const mode of [MIN_CONTENT, MAX_CONTENT]) {
@@ -822,7 +973,39 @@ export class GridLayout {
         return { start, end, span };
     }
 
-    private place(items: Array<GridItem>, columns: Lines, rows: Lines, byColumn: boolean, dense: boolean): readonly [number, number, number, number] {
+    private placed(items: Array<GridItem>, columns: Lines, rows: Lines, values: Readonly<Record<string, CssValue>>): readonly [number, number, number, number] {
+        // CSS Grid 3 §2.2 and §2.3: item-direction and item-wrap give the axis of the placement, whether it wraps, and whether the tracks
+        // and the items in them are placed from the end; the items that the auto-placement put are mirrored in the axes that run reversed.
+        const flow: ReadonlyArray<string> = ItemFlow.gridFlow(values, this.words(values["grid-auto-flow"]));
+        const wrap: readonly [string | undefined, boolean] = ItemFlow.wrap(values);
+        const automatic: Set<GridItem> = new Set<GridItem>(items.filter((item: GridItem): boolean => item.columnEdges[0].auto && item.columnEdges[1].auto
+            && item.rowEdges[0].auto && item.rowEdges[1].auto));
+        const grid: readonly [number, number, number, number] = this.place(items, columns, rows, flow.includes("column"), flow.includes("dense"), wrap[0] !== "nowrap");
+        const direction: string | undefined = ItemFlow.direction(values);
+        const byColumn: boolean = flow.includes("column");
+        const along: boolean = direction !== undefined && direction.endsWith("reverse");
+        for (const item of automatic) {
+            const flip: (range: [number, number], low: number, high: number) => [number, number] = (range: [number, number], low: number, high: number): [number, number] =>
+                [low + high - range[1], low + high - range[0]];
+            if (along) {
+                if (byColumn) {
+                    item.rows = flip(item.rows, grid[2], grid[3]);
+                } else {
+                    item.columns = flip(item.columns, grid[0], grid[1]);
+                }
+            }
+            if (wrap[1]) {
+                if (byColumn) {
+                    item.columns = flip(item.columns, grid[0], grid[1]);
+                } else {
+                    item.rows = flip(item.rows, grid[2], grid[3]);
+                }
+            }
+        }
+        return grid;
+    }
+
+    private place(items: Array<GridItem>, columns: Lines, rows: Lines, byColumn: boolean, dense: boolean, wrap: boolean = true): readonly [number, number, number, number] {
         // CSS Grid 1 §8.5: items with a definite place in both axes first, then those definite in the major axis, then the others by the auto-placement cursor.
         const occupied: Set<string> = new Set<string>();
         let minRow: number = 0;
@@ -895,6 +1078,8 @@ export class GridLayout {
             const pair: readonly [Extent, Extent] = extents.get(item) as readonly [Extent, Extent];
             minorLimit = Math.max(minorLimit, (majorRows ? pair[1] : pair[0]).span);
         }
+        // CSS Grid 3 §2.3: nowrap places the items along the primary axis "forever", in implicit tracks, so the cursor never wraps.
+        minorLimit = wrap ? minorLimit : Number.POSITIVE_INFINITY;
         const cursor: [number, number] = [majorRows ? minColumn : minRow, majorRows ? minRow : minColumn];
         for (const item of items) {
             if (item.placed) {
@@ -950,6 +1135,11 @@ export class GridLayout {
     private byRows(values: Readonly<Record<string, CssValue>>): boolean {
         // CSS Grid 3 §2.3: with grid-auto-flow normal, the block axis is the grid axis when grid-template-columns is none and grid-template-rows is not.
         const none: (value: CssValue | undefined) => boolean = (value: CssValue | undefined): boolean => value === undefined || (value.kind === "ident" && value.lower === "none");
+        // CSS Grid 3 §2.2: an item-track of row means tracks that are rows, and column means tracks that are columns.
+        const direction: string | undefined = ItemFlow.direction(values);
+        if (direction !== undefined) {
+            return direction.startsWith("row");
+        }
         return none(values["grid-template-columns"]) && !none(values["grid-template-rows"]);
     }
 
@@ -1029,14 +1219,14 @@ export class GridLayout {
     }
 
     private stack(items: ReadonlyArray<GridItem>, tracks: ReadonlyArray<Track>, gridGap: number, stackGap: number, tolerance: number, dense: boolean, byRows: boolean,
-        measure: (item: GridItem, line: number) => number, room?: number, pushed?: Array<GridItem>, forced?: Array<string>): void {
+        reverse: boolean, measure: (item: GridItem, line: number) => number, room?: number, pushed?: Array<GridItem>, forced?: Array<string>): void {
         // CSS Grid 3 §4.4: each track has a running position; an item with an automatic position takes the line whose tracks have the smallest maximum
         // running position, the first of those within the tie threshold that is at or after the auto-placement cursor, else the first of them.
         // §7: in a fragment an item that does not fit, or that has a forced break before it, is pushed to the next fragment and its tracks are closed.
         const count: number = tracks.length;
         const running: Array<number> = new Array<number>(count).fill(0);
         const spaces: Array<Array<[number, number]>> = tracks.map((): Array<[number, number]> => []);
-        let cursor: number = 0;
+        let cursor: number = reverse ? count : 0;
         for (const item of items) {
             const span: number = Math.min(item.span, count);
             const saved: Array<number> = [...running];
@@ -1054,8 +1244,10 @@ export class GridLayout {
                         possible.push(start);
                     }
                 }
-                line = possible.find((start: number): boolean => start >= cursor) ?? possible[0] ?? 0;
-                cursor = line + span;
+                // CSS Grid 3 §2.3: item-wrap reverse resolves the ties from the end, so the cursor runs backwards.
+                line = reverse ? ([...possible].reverse().find((start: number): boolean => start + span <= cursor) ?? possible[possible.length - 1] ?? 0)
+                    : (possible.find((start: number): boolean => start >= cursor) ?? possible[0] ?? 0);
+                cursor = reverse ? line : line + span;
             }
             const top: number = Math.max(...running.slice(line, line + span));
             const size: number = measure(item, line);
@@ -1217,7 +1409,8 @@ export class GridLayout {
             return Math.max(0, byRows ? fragment.inlineSize + margins[1] + margins[3] : fragment.blockSize + margins[0] + margins[2]);
         };
         const tolerance: number = this.tolerance(values, byRows ? (blockSize ?? 0) : inlineSize);
-        const dense: boolean = this.words(values["grid-auto-flow"]).includes("dense");
+        const dense: boolean = ItemFlow.gridFlow(values, this.words(values["grid-auto-flow"])).includes("dense");
+        const reverse: boolean = ItemFlow.wrap(values)[1];
         const fragmenting: boolean = room !== undefined || from > 0;
         let leftover: Array<GridItem> = [];
         let reasons: Array<string> = [];
@@ -1227,7 +1420,7 @@ export class GridLayout {
             for (let piece: number = 0; ; piece++) {
                 const pushed: Array<GridItem> = [];
                 reasons = [];
-                this.stack(pending, tracks, gridGap, stackGap, tolerance, dense, byRows, measure, room, pushed, reasons);
+                this.stack(pending, tracks, gridGap, stackGap, tolerance, dense, byRows, reverse, measure, room, pushed, reasons);
                 if (piece >= from) {
                     leftover = pushed;
                     items = pending.filter((item: GridItem): boolean => !pushed.includes(item));
@@ -1239,7 +1432,7 @@ export class GridLayout {
                 pending = pushed;
             }
         } else {
-            this.stack(items, tracks, gridGap, stackGap, tolerance, dense, byRows, measure);
+            this.stack(items, tracks, gridGap, stackGap, tolerance, dense, byRows, reverse, measure);
         }
         let first: number = INFINITE;
         let last: number = 0;
@@ -1299,6 +1492,16 @@ export class GridLayout {
             children.push(fragment);
         }
         const result: FlexResult = { children, extent: byRows ? gridSize : stackSize, areas: this.areasOf(items) };
+        // CSS Gaps 1 §3.3: gap decorations apply to grid lanes containers; a gap between two lanes is one segment along the whole stacking range.
+        const laneRules: Array<GapRule> = [];
+        for (let gap: number = 0; gridGap > 0 && gap < tracks.length - 1; gap++) {
+            if (!tracks[gap].collapsed && !tracks[gap + 1].collapsed) {
+                laneRules.push([offsets[gap + 1] - gridGap / 2, 0, stackSize, gap, tracks.length - 1, 2, 0, 0, 0, 0]);
+            }
+        }
+        if (laneRules.length > 0) {
+            result[byRows ? "rowRules" : "rules"] = laneRules;
+        }
         if (fragmenting && byRows) {
             this.cut(items, offsets, tracks.length, gridGap, gridSize, room, from, result);
             this.baselines(items.filter((item: GridItem): boolean => result.areas?.some((area: readonly [BoxFragment, number, number]): boolean => area[0] === item.fragment) === true), result);
@@ -1353,8 +1556,8 @@ export class GridLayout {
                 }
             }
             this.sizeRows(copy, flat, blockBasis, rowGap, "normal", this.sizes.frame(box.style), false);
-            this.stack(items, copy, rowGap, columnGap, this.tolerance(values, blockBasis ?? 0), this.words(values["grid-auto-flow"]).includes("dense"), true,
-                (item: GridItem): number => contributions.get(item) as number);
+            this.stack(items, copy, rowGap, columnGap, this.tolerance(values, blockBasis ?? 0), ItemFlow.gridFlow(values, this.words(values["grid-auto-flow"])).includes("dense"), true,
+                ItemFlow.wrap(values)[1], (item: GridItem): number => contributions.get(item) as number);
             let first: number = INFINITE;
             let last: number = 0;
             for (const item of items) {

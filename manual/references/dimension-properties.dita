@@ -194,6 +194,20 @@
                             <entry><codeph>none</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-sizing-4/#propdef-contain-intrinsic-inline-size" scope="external" format="html">CSS Sizing 4 §5.2</xref></entry>
                         </row>
+                        <row id="row-content-visibility">
+                            <entry><codeph>content-visibility</codeph></entry>
+                            <entry>With <codeph>hidden</codeph>, the box does not paint its content and has the size of a box with size containment, so it is as large as its border, its padding and its <codeph>contain-intrinsic-*</codeph> sizes. <codeph>visible</codeph> changes nothing, and <codeph>auto</codeph> paints the content.</entry>
+                            <entry><codeph>visible</codeph>, <codeph>auto</codeph> or <codeph>hidden</codeph></entry>
+                            <entry><codeph>visible</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-contain-2/#content-visibility" scope="external" format="html">CSS Containment 2 §3.1</xref></entry>
+                        </row>
+                        <row id="row-min-intrinsic-sizing">
+                            <entry><codeph>min-intrinsic-sizing</codeph></entry>
+                            <entry>Lets a box give less than its content to the minimum-content size of its parent. <codeph>zero-if-scroll</codeph> gives nothing when the box is a scroll container, and <codeph>zero-if-extrinsic</codeph> gives nothing when its width or height does not come from its content.</entry>
+                            <entry><codeph>legacy</codeph>, or <codeph>zero-if-scroll</codeph> and <codeph>zero-if-extrinsic</codeph></entry>
+                            <entry><codeph>legacy</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-sizing-4/#propdef-min-intrinsic-sizing" scope="external" format="html">CSS Sizing 4 §5.5</xref></entry>
+                        </row>
                         <row>
                             <entry><codeph>contain-intrinsic-block-size</codeph></entry>
                             <entry>Sets the block size that a box with size containment has instead of the size of its content.</entry>
@@ -276,7 +290,7 @@
         </section>
         <section id="line-limits">
             <title>Line limits</title>
-            <!-- TODO: the continue values paginate and fragments, and ::nth-fragment(), of CSS Overflow 4 Appendix A, which act as auto -->
+            <!-- TODO: the continue value paginate, and ::nth-fragment(), of CSS Overflow 4 Appendix A, which act as auto -->
             <table id="line-limits__table">
                 <tgroup cols="5">
                     <thead conkeyref="ref-headers/head-properties"><row><entry/><entry/><entry/><entry/><entry/></row></thead>
@@ -297,8 +311,8 @@
                         </row>
                         <row>
                             <entry><codeph>continue</codeph></entry>
-                            <entry>With <codeph>discard</codeph>, the content after the first break of the block is not shown. That break comes from <codeph>max-lines</codeph>, from <codeph>break-before</codeph> set to <codeph>region</codeph> or <codeph>always</codeph> on a block inside it, or from a height or a maximum height that the content does not fit in. A multi-column element shows only the columns its height holds. A page break does not discard anything. With any other value, content that does not fit overflows the block.</entry>
-                            <entry><codeph>auto</codeph>, <codeph>discard</codeph> or <codeph>overflow</codeph></entry>
+                            <entry>With <codeph>discard</codeph>, the content after the first break of the block is not shown. That break comes from <codeph>max-lines</codeph>, from <codeph>break-before</codeph> set to <codeph>region</codeph> or <codeph>always</codeph> on a block inside it, or from a height or a maximum height that the content does not fit in. A multi-column element shows only the columns its height holds. A page break does not discard anything. With <codeph>fragments</codeph>, the content that does not fit the height of the block goes into a new box that follows it as its next sibling, with the same style, size, border, padding and margins; the margins of the two boxes do not collapse. A page break inside such a box splits that box and does not make a new one. With any other value, content that does not fit overflows the block.</entry>
+                            <entry><codeph>auto</codeph>, <codeph>discard</codeph>, <codeph>overflow</codeph> or <codeph>fragments</codeph></entry>
                             <entry><codeph>auto</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-overflow-4/#continue" scope="external" format="html">CSS Overflow 4 §5.3</xref></entry>
                         </row>

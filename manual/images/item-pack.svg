@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="170" viewBox="0 0 480 170">
+    <g font-family="Helvetica, Arial, sans-serif" font-size="11" text-anchor="middle" fill="#222222">
+        <rect x="10" y="20" width="200" height="40" fill="#ffffff" stroke="#888888"/>
+        <rect x="10" y="20" width="50" height="20" fill="#ff9999" stroke="#7a1d1d"/>
+        <rect x="60" y="20" width="50" height="20" fill="#99ff99" stroke="#1d7a1d"/>
+        <rect x="110" y="20" width="50" height="20" fill="#9999ff" stroke="#1d1d7a"/>
+        <rect x="160" y="20" width="50" height="20" fill="#ffff99" stroke="#7a7a1d"/>
+        <rect x="10" y="40" width="50" height="20" fill="#ff99ff" stroke="#7a1d7a"/>
+        <text x="35" y="34">1</text>
+        <text x="85" y="34">2</text>
+        <text x="135" y="34">3</text>
+        <text x="185" y="34">4</text>
+        <text x="35" y="54">5</text>
+        <text x="110" y="85">item-pack: normal</text>
+        <rect x="270" y="20" width="200" height="40" fill="#ffffff" stroke="#888888"/>
+        <rect x="270" y="20" width="50" height="20" fill="#ff9999" stroke="#7a1d1d"/>
+        <rect x="320" y="20" width="50" height="20" fill="#99ff99" stroke="#1d7a1d"/>
+        <rect x="370" y="20" width="50" height="20" fill="#9999ff" stroke="#1d1d7a"/>
+        <rect x="270" y="40" width="50" height="20" fill="#ffff99" stroke="#7a7a1d"/>
+        <rect x="320" y="40" width="50" height="20" fill="#ff99ff" stroke="#7a1d7a"/>
+        <text x="295" y="34">1</text>
+        <text x="345" y="34">2</text>
+        <text x="395" y="34">3</text>
+        <text x="295" y="54">4</text>
+        <text x="345" y="54">5</text>
+        <text x="370" y="85">item-pack: balance</text>
+        <text x="240" y="130">Five items of 50px in a container of 200px: with balance, the first line</text>
+        <text x="240" y="145">holds three items and the second line holds two.</text>
+    </g>
+</svg>

@@ -81,6 +81,22 @@ col[name="price"] { background-color: #f5f5f5; }
                 </stepxmp>
                 <info>
                     <p>An element with <codeph>display: table-column-group</codeph> that holds <codeph>table-column</codeph> elements groups them, for example to draw a border around several columns. A column group without columns inside stands for one column.</p>
+                    <p>With <codeph>visibility: collapse</codeph> on a column, or on a column group, the cells of those columns are not drawn and take no width, and the columns after them move to the left. The border spacing is not added for a collapsed column.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">col[name="price"] {
+    visibility: collapse;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>In a table of three columns of 40px, with no border spacing, where the second column is collapsed, the table is 80px wide and the cells of the third column start at 40px.</p>
+                    <fig id="collapsed-column-figure">
+                        <title>A collapsed column</title>
+                        <image href="../images/collapsed-column.svg" placement="break" scale="75">
+                            <alt>A row of three cells A, B and C, and below it the same row with the column of B collapsed, where C is next to A.</alt>
+                        </image>
+                    </fig>
                 </info>
             </step>
             <step id="align-the-cells">
@@ -125,6 +141,23 @@ col[name="price"] { background-color: #f5f5f5; }
                         </image>
                     </fig>
                     <p>A cell whose writing mode is not that of its table shares no baseline with the other cells of its row: with <codeph>baseline</codeph> its content is at the top of the cell, and with <codeph>last baseline</codeph> at the bottom.</p>
+                    <p>To line up numbers on their decimal point, give <codeph>text-align</codeph> a character in quotes. Every cell of the column with that character is moved so that the centers of the characters are on one vertical line. A keyword after the character, <codeph>left</codeph>, <codeph>center</codeph>, <codeph>right</codeph>, <codeph>start</codeph> or <codeph>end</codeph>, decides where the aligned block goes in the width of the column. Without a keyword, the block is at the right edge:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">cell {
+    display: table-cell;
+    text-align: "." center;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>In a column of 90px with Courier at 10px, the cells <codeph>$1.30</codeph>, <codeph>$10.80</codeph> and <codeph>$111.01</codeph> start at 36px, 30px and 24px from the left of the cell. A cell that has no such character is aligned as if the character were at its end, so <codeph>N/A</codeph> starts at 30px. On a block that is not a table cell, or in a cell whose text wraps onto several lines, the character has no effect and the keyword is used alone, which is <codeph>right</codeph> when it is left out.</p>
+                    <fig id="character-alignment-figure">
+                        <title>Alignment on a decimal point</title>
+                        <image href="../images/character-alignment.svg" placement="break" scale="75">
+                            <alt>A column of four cells with a vertical line through the decimal points of the first three amounts. The cell N/A has no decimal point, so it ends half a character after the line.</alt>
+                        </image>
+                    </fig>
                 </info>
             </step>
             <step id="imitate-a-column-span">

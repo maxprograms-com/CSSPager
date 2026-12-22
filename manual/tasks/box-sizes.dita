@@ -268,6 +268,30 @@ teaser {
 }
 </pre>
                 </stepxmp>
+                <info>
+                    <p>With <codeph>continue: fragments</codeph>, the content that does not fit the height goes on in a new box instead of being dropped. The new box follows the first one, with the same style, so a long text makes a series of cards of equal size:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">card {
+    display: block;
+    continue: fragments;
+    width: 24px;
+    height: 40px;
+    padding: 2px;
+    border: 1px solid blue;
+    margin: 4px;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>With six words of 10px lines, the first card holds four lines, in a box of 46px from 4px to 50px, and the second card holds two lines, in a box of the same size from 54px to 100px. The margins of the cards do not collapse, so 8px separate them.</p>
+                    <fig id="continue-fragments-figure">
+                        <title>Two fragment boxes</title>
+                        <image href="../images/continue-fragments.svg" placement="break" scale="75">
+                            <alt>Two boxes of the same size side by side. The first holds four lines of text and the second holds the two lines that did not fit.</alt>
+                        </image>
+                    </fig>
+                </info>
             </step>
             <step id="size-with-containment">
                 <cmd>Give a size to a box that ignores its content</cmd>
@@ -313,7 +337,49 @@ p {
                 </stepxmp>
                 <info>
                     <p>A box with size containment can still have a size of its own. Use<codeph>contain-intrinsic-width</codeph>, <codeph>contain-intrinsic-height</codeph>, <codeph>contain-intrinsic-inline-size</codeph>, <codeph>contain-intrinsic-block-size</codeph>, or <codeph>contain-intrinsic-size</codeph> for both, to give it the size that it should have instead. They take a length, or <codeph>none</codeph>, which is the initial value.</p>
-                    <!-- TODO: frame-sizing and min-intrinsic-sizing are read and have no effect in the PDF -->
+                    <!-- TODO: frame-sizing is read and has no effect in the PDF -->
+                </info>
+                <info>
+                    <p>A box that is as narrow as its content allows, as with <codeph>width: min-content</codeph>, takes the width of the widest word or image inside it. The <codeph>min-intrinsic-sizing</codeph> property lets a child give less than that:</p>
+                    <ul>
+                        <li><codeph>legacy</codeph> is the initial value. The child gives the width that its content needs.</li>
+                        <li><codeph>zero-if-scroll</codeph> gives nothing when the child is a scroll container, such as a box with <codeph>overflow: hidden</codeph>.</li>
+                        <li><codeph>zero-if-extrinsic</codeph> gives nothing when the width of the child does not come from its content, as when it is a length or a percentage.</li>
+                    </ul>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">label {
+    display: block;
+    width: min-content;
+    border: 1px solid black;
+}
+label span {
+    display: block;
+    overflow: hidden;
+    min-intrinsic-sizing: zero-if-scroll;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The <codeph>span</codeph> counts as empty when <codeph>label</codeph> is sized, so <codeph>label</codeph> is as wide as its border and padding. The text of the <codeph>span</codeph> is cut at the edge of the box.</p>
+                </info>
+            </step>
+            <step id="skip-content">
+                <cmd>Skip the content of a box</cmd>
+                <info>
+                    <p>With <codeph>content-visibility: hidden</codeph>, a box does not paint its content, and the box is sized as if it had none, like a box with <codeph>contain: size</codeph>. The border and the padding stay. The value <codeph>visible</codeph> is the initial value and changes nothing. With <codeph>auto</codeph>, the content is painted.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">details {
+    content-visibility: hidden;
+    contain-intrinsic-height: 30px;
+    border: 1px solid black;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>This box is 32px high, the 30px that you give and the two borders, and its text is not in the PDF. Without <codeph>contain-intrinsic-height</codeph> the box is as high as its borders and padding only.</p>
+                    <p>The properties <codeph>contain-intrinsic-inline-size</codeph> and <codeph>contain-intrinsic-block-size</codeph> follow the writing mode of the box: in a box with <codeph>writing-mode: vertical-rl</codeph>, the inline size is the height. When you set <codeph>contain-intrinsic-size</codeph> and then one of the single properties, the single property replaces its part of the pair.</p>
                 </info>
             </step>
         </steps>

@@ -15,7 +15,10 @@ import type { ElementBox } from "../pdf/BoxTree.js";
 import type { BlockLayout } from "./BlockLayout.js";
 import type { UsedSizes } from "./BoxSizes.js";
 import { BoxSizes } from "./BoxSizes.js";
-import type { BoxFragment } from "./Fragment.js";
+import type { BoxFragment, GapRule } from "./Fragment.js";
+import { GapSegments } from "./GapSegments.js";
+import { ItemFlow } from "./ItemFlow.js";
+import { MarginTrim } from "./MarginTrim.js";
 
 export interface FlexResult {
     children: Array<BoxFragment>;
@@ -23,6 +26,8 @@ export interface FlexResult {
     firstBaseline?: number;
     baseline?: number;
     areas?: Array<readonly [BoxFragment, number, number]>;
+    rules?: Array<GapRule>;
+    rowRules?: Array<GapRule>;
     broken?: number;
     forced?: string;
 }
@@ -39,6 +44,8 @@ interface FlexContext {
     crossSize?: number;
     reverse: boolean;
     wrapReverse: boolean;
+    dense: boolean;
+    balance: boolean;
     wraps: boolean;
     mainGap: number;
     crossGap: number;
@@ -99,6 +106,7 @@ const NOT_ITEMS: ReadonlySet<string> = new Set<string>(["running", "footnote", "
 const SCROLLING: ReadonlySet<string> = new Set<string>(["hidden", "scroll", "auto"]);
 const OVERFLOW: ReadonlySet<string> = new Set<string>(["safe", "unsafe"]);
 const TOLERANCE: number = 0.001;
+const BALANCE_STEPS: number = 40;
 
 export class FlexLayout {
 
@@ -121,9 +129,11 @@ export class FlexLayout {
         const outside: Array<ElementBox> = [];
         this.collect(context, items, outside);
         for (const item of items) {
+            MarginTrim.clear(item.box.style);
             this.prepare(item, context);
         }
         const lines: Array<FlexLine> = this.lines(items, context);
+        this.trim(lines, context);
         const available: number | undefined = context.mainSize;
         let main: number = available ?? 0;
         if (available === undefined) {
@@ -167,6 +177,7 @@ export class FlexLayout {
             }
         }
         const result: FlexResult = { children, extent: context.row ? total : main };
+        this.gapRules(box, lines, placed, context, main, total, result);
         if (room !== undefined || from > 0) {
             this.cut(placed, result, room, from);
             for (const [item, fragment] of [...placed]) {
@@ -228,6 +239,7 @@ export class FlexLayout {
         }
         result.children = result.children.filter((child: BoxFragment): boolean => kept.has(child) || !entries.some((entry: readonly [FlexItem, BoxFragment]): boolean => entry[1] === child));
         result.extent = chosen === undefined ? Math.max(result.extent, last) - begin : last - begin;
+        GapSegments.clip(result, begin, begin + result.extent);
         if (chosen !== undefined) {
             result.broken = chosen;
             if (forced !== undefined) {
@@ -319,9 +331,11 @@ export class FlexLayout {
 
     private context(box: ElementBox, inlineSize: number | undefined, sizes: UsedSizes): FlexContext {
         const values: Readonly<Record<string, CssValue>> = box.style.values;
-        const direction: string = this.words(values["flex-direction"])[0] ?? "row";
+        // CSS Grid 3 §2.2 and §2.3: item-direction and item-wrap, when they are not auto, give the direction and the wrapping of a flex container.
+        const direction: string = ItemFlow.direction(values) ?? this.words(values["flex-direction"])[0] ?? "row";
         const row: boolean = direction === "row" || direction === "row-reverse";
-        const wrap: string = this.words(values["flex-wrap"])[0] ?? "nowrap";
+        const itemWrap: readonly [string | undefined, boolean] = ItemFlow.wrap(values);
+        const wrap: string = itemWrap[0] === undefined ? this.words(values["flex-wrap"])[0] ?? "nowrap" : (itemWrap[0] === "wrap" && itemWrap[1] ? "wrap-reverse" : itemWrap[0]);
         const frame: number = this.sizes.frame(box.style);
         const columnGap: number = this.gap(values["column-gap"], inlineSize ?? 0);
         const rowGap: number = this.gap(values["row-gap"], sizes.blockSize ?? 0);
@@ -329,7 +343,7 @@ export class FlexLayout {
         const content: readonly [string, boolean] = this.alignment(values["align-content"], "stretch");
         const items: readonly [string, boolean] = this.alignment(values["align-items"], "stretch");
         const context: FlexContext = {
-            box, frame, row, reverse: direction.endsWith("reverse"), wrapReverse: wrap === "wrap-reverse", wraps: wrap !== "nowrap",
+            box, frame, row, reverse: direction.endsWith("reverse"), wrapReverse: wrap === "wrap-reverse", wraps: wrap !== "nowrap", dense: ItemFlow.pack(values)[0], balance: ItemFlow.pack(values)[1],
             mainGap: row ? columnGap : rowGap, crossGap: row ? rowGap : columnGap, justify: justify[0], justifySafe: justify[1], content: content[0], contentSafe: content[1],
             items: items[0], itemsSafe: items[1]
         };
@@ -429,18 +443,7 @@ export class FlexLayout {
 
     private prepare(item: FlexItem, context: FlexContext): void {
         const values: Readonly<Record<string, CssValue>> = item.box.style.values;
-        item.sizes = this.view(item, context);
-        const first: number = this.forwardStart(context, true);
-        const second: number = this.forwardEnd(context, true);
-        const crossFirst: number = this.forwardStart(context, false);
-        const crossSecond: number = this.forwardEnd(context, false);
-        const margin: (side: number) => number | undefined = (side: number): number | undefined => this.sizes.margin(item.sizes, side);
-        item.mainAuto = [margin(first) === undefined, margin(second) === undefined];
-        item.crossAuto = [margin(crossFirst) === undefined, margin(crossSecond) === undefined];
-        item.mainMargins = [margin(first) ?? 0, margin(second) ?? 0];
-        item.crossMargins = [margin(crossFirst) ?? 0, margin(crossSecond) ?? 0];
-        item.mainEdges = this.sizes.edges(item.sizes, first) + this.sizes.edges(item.sizes, second);
-        item.crossEdges = this.sizes.edges(item.sizes, crossFirst) + this.sizes.edges(item.sizes, crossSecond);
+        this.margins(item, context);
         const grow: CssValue | undefined = values["flex-grow"];
         const shrink: CssValue | undefined = values["flex-shrink"];
         item.grow = grow !== undefined && grow.kind === "number" ? Math.max(0, grow.value) : 0;
@@ -460,6 +463,53 @@ export class FlexLayout {
         item.hypothetical = this.clamped(item.base, item.minimum, item.maximum);
         if (item.collapsed) {
             item.strut = item.hypothetical;
+        }
+    }
+
+    private margins(item: FlexItem, context: FlexContext): void {
+        item.sizes = this.view(item, context);
+        const first: number = this.forwardStart(context, true);
+        const second: number = this.forwardEnd(context, true);
+        const crossFirst: number = this.forwardStart(context, false);
+        const crossSecond: number = this.forwardEnd(context, false);
+        const margin: (side: number) => number | undefined = (side: number): number | undefined => this.sizes.margin(item.sizes, side);
+        item.mainAuto = [margin(first) === undefined, margin(second) === undefined];
+        item.crossAuto = [margin(crossFirst) === undefined, margin(crossSecond) === undefined];
+        item.mainMargins = [margin(first) ?? 0, margin(second) ?? 0];
+        item.crossMargins = [margin(crossFirst) ?? 0, margin(crossSecond) ?? 0];
+        item.mainEdges = this.sizes.edges(item.sizes, first) + this.sizes.edges(item.sizes, second);
+        item.crossEdges = this.sizes.edges(item.sizes, crossFirst) + this.sizes.edges(item.sizes, crossSecond);
+    }
+
+    private trim(lines: ReadonlyArray<FlexLine>, context: FlexContext): void {
+        // CSS Box 4 §3.3.2: an edge parallel to the main axis trims the margin of every item on the closest flex line, an edge parallel to the
+        // cross axis the margin of the first or last item of each line; collapsed items are ignored.
+        const wanted: number = MarginTrim.sides(context.box.style);
+        const rows: Array<Array<FlexItem>> = lines.map((line: FlexLine): Array<FlexItem> => line.items.filter((item: FlexItem): boolean => !item.collapsed))
+            .filter((row: Array<FlexItem>): boolean => row.length > 0);
+        if (wanted === 0 || rows.length === 0) {
+            return;
+        }
+        const marks: Array<readonly [FlexItem, number]> = [];
+        for (let side: number = 0; side < 4; side++) {
+            if ((wanted & (1 << side)) === 0) {
+                continue;
+            }
+            if (side === this.forwardStart(context, true)) {
+                rows.forEach((row: Array<FlexItem>): void => { marks.push([row[0], side]); });
+            } else if (side === this.forwardEnd(context, true)) {
+                rows.forEach((row: Array<FlexItem>): void => { marks.push([row[row.length - 1], side]); });
+            } else {
+                const closest: Array<FlexItem> = side === this.forwardStart(context, false) ? rows[0] : rows[rows.length - 1];
+                closest.forEach((item: FlexItem): void => { marks.push([item, side]); });
+            }
+        }
+        for (const mark of marks) {
+            MarginTrim.mark(mark[0].box.style, mark[1], context.frame);
+        }
+        for (const item of new Set<FlexItem>(marks.map((mark: readonly [FlexItem, number]): FlexItem => mark[0]))) {
+            item.measured.clear();
+            this.margins(item, context);
         }
     }
 
@@ -616,25 +666,55 @@ export class FlexLayout {
 
     private lines(items: Array<FlexItem>, context: FlexContext): Array<FlexLine> {
         // CSS Flexbox 1 §9.3: a single-line container has one line; a multi-line one breaks before the item that would overflow the main size.
-        const lines: Array<FlexLine> = [];
-        let current: Array<FlexItem> = [];
-        let used: number = 0;
         const limit: number = context.mainSize ?? (context.row ? Number.POSITIVE_INFINITY : (context.maxBlock ?? Number.POSITIVE_INFINITY));
+        let groups: Array<Array<FlexItem>> = this.broken(items, limit, context, context.dense);
+        if (context.balance && context.wraps && groups.length > 1 && Number.isFinite(limit)) {
+            // CSS Grid 3 §2.4: balance gives each line, the last included, about the same amount of content, as text-wrap-style: balance does;
+            // the narrowest measure that keeps the number of lines is found by bisection.
+            let low: number = 0;
+            let high: number = limit;
+            for (const item of items) {
+                low = Math.max(low, item.collapsed ? 0 : item.hypothetical + item.mainEdges + item.mainMargins[0] + item.mainMargins[1]);
+            }
+            for (let step: number = 0; step < BALANCE_STEPS && high - low > TOLERANCE; step++) {
+                const middle: number = (low + high) / 2;
+                if (this.broken(items, middle, context, context.dense).length <= groups.length) {
+                    high = middle;
+                } else {
+                    low = middle;
+                }
+            }
+            groups = this.broken(items, high, context, context.dense);
+        }
+        return groups.map((group: Array<FlexItem>): FlexLine => this.line(group));
+    }
+
+    private broken(items: ReadonlyArray<FlexItem>, limit: number, context: FlexContext, dense: boolean): Array<Array<FlexItem>> {
+        // Flexbox 1 §9.3 puts an item on the last line or starts a new one; item-pack: dense also puts it on an earlier line that has room left.
+        const groups: Array<Array<FlexItem>> = [];
+        const used: Array<number> = [];
         for (const item of items) {
             const outer: number = item.collapsed ? 0 : item.hypothetical + item.mainEdges + item.mainMargins[0] + item.mainMargins[1];
-            const next: number = used + (current.length === 0 ? 0 : context.mainGap) + outer;
-            if (context.wraps && current.length > 0 && next > limit + TOLERANCE) {
-                lines.push(this.line(current));
-                current = [];
-                used = 0;
+            let target: number = groups.length - 1;
+            const fits: (index: number) => boolean = (index: number): boolean =>
+                !context.wraps || groups[index].length === 0 || used[index] + context.mainGap + outer <= limit + TOLERANCE;
+            if (dense) {
+                target = groups.findIndex((_group: Array<FlexItem>, index: number): boolean => fits(index));
+            } else if (target >= 0 && !fits(target)) {
+                target = -1;
             }
-            used += (current.length === 0 ? 0 : context.mainGap) + outer;
-            current.push(item);
+            if (target < 0) {
+                groups.push([]);
+                used.push(0);
+                target = groups.length - 1;
+            }
+            used[target] += (groups[target].length === 0 ? 0 : context.mainGap) + outer;
+            groups[target].push(item);
         }
-        if (current.length > 0 || lines.length === 0) {
-            lines.push(this.line(current));
+        if (groups.length === 0) {
+            groups.push([]);
         }
-        return lines;
+        return groups;
     }
 
     private line(items: Array<FlexItem>): FlexLine {
@@ -947,6 +1027,86 @@ export class FlexLayout {
         fragment.inline = context.row ? mainPlace : crossPlace;
         fragment.block = context.row ? crossPlace : mainPlace;
         return fragment;
+    }
+
+    private gapRules(box: ElementBox, lines: ReadonlyArray<FlexLine>, placed: ReadonlyMap<FlexItem, BoxFragment>, context: FlexContext, main: number, total: number, result: FlexResult): void {
+        // CSS Gaps 1 §3.1: the gaps between the items of a line and between the lines; break "normal" is none for a flex container.
+        const values: Readonly<Record<string, CssValue>> = box.style.values;
+        const crossKind: string = this.words(values[context.row ? "row-rule-break" : "column-rule-break"])[0] ?? "normal";
+        const mainGaps: Array<GapRule> = [];
+        const crossGaps: Array<GapRule> = [];
+        const start: (fragment: BoxFragment) => number = (fragment: BoxFragment): number => context.row ? fragment.inline : fragment.block;
+        const size: (fragment: BoxFragment) => number = (fragment: BoxFragment): number => context.row ? fragment.inlineSize : fragment.blockSize;
+        const bands: Array<readonly [number, number, Array<readonly [number, number]>]> = [];
+        for (const line of lines) {
+            const members: Array<FlexItem> = line.items.filter((item: FlexItem): boolean => placed.has(item));
+            if (members.length === 0) {
+                continue;
+            }
+            const first: number = context.wrapReverse ? total - (line.offset + line.cross) : line.offset;
+            const band: readonly [number, number] = [first, first + line.cross];
+            const ordered: Array<FlexItem> = [...members].sort((a: FlexItem, b: FlexItem): number =>
+                start(placed.get(a) as BoxFragment) - start(placed.get(b) as BoxFragment));
+            const spots: Array<readonly [number, number]> = [];
+            for (let index: number = 0; index < ordered.length - 1; index++) {
+                const before: FlexItem = ordered[index];
+                const after: FlexItem = ordered[index + 1];
+                const left: BoxFragment = placed.get(before) as BoxFragment;
+                const right: BoxFragment = placed.get(after) as BoxFragment;
+                const trailing: number = context.reverse ? before.mainMargins[0] : before.mainMargins[1];
+                const leading: number = context.reverse ? after.mainMargins[1] : after.mainMargins[0];
+                const from: number = start(left) + size(left) + trailing;
+                const to: number = start(right) - leading;
+                spots.push([from, to]);
+            }
+            bands.push([band[0], band[1], spots]);
+        }
+        bands.sort((a: readonly [number, number, Array<readonly [number, number]>], b: readonly [number, number, Array<readonly [number, number]>]): number => a[0] - b[0]);
+        // An endpoint at the edge of the container is a cap, and one at the line next to it is a junction with the gap between the lines.
+        for (let line: number = 0; line < bands.length; line++) {
+            const band: readonly [number, number, Array<readonly [number, number]>] = bands[line];
+            const above: number = line === 0 ? -1 : band[0] - bands[line - 1][1];
+            const below: number = line === bands.length - 1 ? -1 : bands[line + 1][0] - band[1];
+            for (let index: number = 0; index < band[2].length; index++) {
+                mainGaps.push([(band[2][index][0] + band[2][index][1]) / 2, band[0], band[1] - band[0], index, band[2].length, 2,
+                    above < 0 ? 0 : 2, Math.max(0, above), below < 0 ? 0 : 2, Math.max(0, below)]);
+            }
+        }
+        for (let index: number = 0; index < bands.length - 1; index++) {
+            const upper: readonly [number, number, Array<readonly [number, number]>] = bands[index];
+            const lower: readonly [number, number, Array<readonly [number, number]>] = bands[index + 1];
+            const centre: number = (upper[1] + lower[0]) / 2;
+            const pieces: Array<readonly [number, number, number, number]> = [];
+            if (crossKind === "intersection") {
+                const cuts: Array<readonly [number, number]> = [...upper[2], ...lower[2]].sort((a: readonly [number, number], b: readonly [number, number]): number => a[0] - b[0]);
+                let cursor: number = 0;
+                let opening: number = -1;
+                for (const cut of cuts) {
+                    if (cut[0] > cursor) {
+                        pieces.push([cursor, cut[0], opening, cut[1] - cut[0]]);
+                    }
+                    if (cut[1] > cursor) {
+                        opening = cut[1] - cut[0];
+                    }
+                    cursor = Math.max(cursor, cut[1]);
+                }
+                pieces.push([cursor, main, opening, -1]);
+            } else {
+                pieces.push([0, main, -1, -1]);
+            }
+            for (const piece of pieces) {
+                if (piece[1] > piece[0]) {
+                    crossGaps.push([centre, piece[0], piece[1] - piece[0], index, bands.length - 1, 2,
+                        piece[2] < 0 ? 0 : 2, Math.max(0, piece[2]), piece[3] < 0 ? 0 : 2, Math.max(0, piece[3])]);
+                }
+            }
+        }
+        if (mainGaps.length > 0) {
+            result[context.row ? "rules" : "rowRules"] = mainGaps;
+        }
+        if (crossGaps.length > 0) {
+            result[context.row ? "rowRules" : "rules"] = crossGaps;
+        }
     }
 
     private baselines(lines: ReadonlyArray<FlexLine>, placed: ReadonlyMap<FlexItem, BoxFragment>, context: FlexContext, result: FlexResult): void {

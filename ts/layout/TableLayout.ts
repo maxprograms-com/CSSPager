@@ -18,6 +18,8 @@ import type { DisplayType } from "../pdf/DisplayTypes.js";
 import type { BlockLayout, Crossing } from "./BlockLayout.js";
 import type { UsedSizes } from "./BoxSizes.js";
 import { BoxSizes } from "./BoxSizes.js";
+import type { AlignedLine } from "./CharacterAlignment.js";
+import { CharacterAlignment } from "./CharacterAlignment.js";
 import { ContentAlignment } from "./ContentAlignment.js";
 import type { BoxFragment, BreakToken, CollapsedBorders, EdgeSource, LineFragment, ObjectArea, Sides } from "./Fragment.js";
 
@@ -40,6 +42,8 @@ interface Grid {
     columnGroups?: Map<number, ElementBox>;
     edges?: Map<number, EdgeSource>;
     resolved?: Uint8Array;
+    hidden?: Uint8Array;
+    shifts?: Map<Slot, number>;
 }
 
 const SIDES: number = 4;
@@ -64,9 +68,10 @@ export class TableLayout {
     private readonly sizes: BoxSizes;
     private readonly grids: WeakMap<ElementBox, Grid> = new WeakMap<ElementBox, Grid>();
     private readonly alignment: ContentAlignment = new ContentAlignment();
+    private readonly characters: CharacterAlignment = new CharacterAlignment();
     private gridWidth?: number;
     private measured?: readonly [ElementBox, readonly [Float64Array, Float64Array], number | undefined];
-    private constraints?: readonly [ElementBox, Uint8Array, Uint8Array];
+    private constraints?: readonly [ElementBox, Uint8Array, Uint8Array, Float64Array, Uint8Array];
 
     constructor(host: BlockLayout, sizes: BoxSizes) {
         this.host = host;
@@ -134,7 +139,8 @@ export class TableLayout {
         const sizes: UsedSizes = this.sizes.of(box.style);
         const tracks: readonly [Float64Array, Float64Array] = this.tracks(box, grid);
         const edges: number = this.tableEdges(box, grid, sizes, BoxSizes.INLINE_START) + this.tableEdges(box, grid, sizes, BoxSizes.INLINE_END);
-        const outer: number = edges + this.spacing(box)[0] * (grid.count === 0 ? 0 : grid.count + 1);
+        const live: number = this.liveColumns(grid);
+        const outer: number = edges + this.spacing(box)[0] * (live === 0 ? 0 : live + 1);
         let minimum: number = outer;
         let maximum: number = outer;
         for (let column: number = 0; column < grid.count; column++) {
@@ -181,7 +187,8 @@ export class TableLayout {
             padding[side] = collapse || sizes.padding === undefined ? 0 : sizes.padding[side];
         }
         const inlineEdges: number = border[BoxSizes.INLINE_START] + padding[BoxSizes.INLINE_START] + padding[BoxSizes.INLINE_END] + border[BoxSizes.INLINE_END];
-        const gaps: number = spacing[0] * (grid.count === 0 ? 0 : grid.count + 1);
+        const live: number = this.liveColumns(grid);
+        const gaps: number = spacing[0] * (live === 0 ? 0 : live + 1);
         const tracks: readonly [Float64Array, Float64Array] = this.tracks(box, grid);
         const content: [number, number] = [inlineEdges + gaps, inlineEdges + gaps];
         for (let column: number = 0; column < grid.count; column++) {
@@ -197,10 +204,12 @@ export class TableLayout {
         outer += this.snapColumns(box, grid, widths, border[BoxSizes.INLINE_START] + padding[BoxSizes.INLINE_START] + spacing[0], spacing[0],
             given === undefined, outer);
         const offsets: Float64Array = new Float64Array(grid.count + 1);
+        const collapsedColumns: Uint8Array = this.hiddenColumns(grid);
         for (let column: number = 0; column < grid.count; column++) {
-            offsets[column + 1] = offsets[column] + widths[column] + spacing[0];
+            offsets[column + 1] = offsets[column] + widths[column] + (collapsedColumns[column] === 1 ? 0 : spacing[0]);
         }
-        const rowsInline: number = grid.count === 0 ? 0 : offsets[grid.count] - spacing[0];
+        const rowsInline: number = live === 0 ? 0 : offsets[grid.count] - spacing[0];
+        this.aligned(grid, offsets, spacing[0]);
         const fragmenting: boolean = space !== undefined && this.host.isFragmenting();
         const room: number = space ?? Number.POSITIVE_INFINITY;
         const page: readonly [number, number, boolean] = fragmenting ? this.host.fragmentainer() : UNFRAGMENTED;
@@ -582,7 +591,7 @@ export class TableLayout {
                     added += lift;
                 }
             }
-            position += gap;
+            position += this.hiddenColumns(grid)[column] === 1 ? 0 : gap;
         }
         return added;
     }
@@ -643,7 +652,8 @@ export class TableLayout {
         let appeal: number = Number.POSITIVE_INFINITY;
         for (const [position, slot] of slots.entries()) {
             const cell: ElementBox = slot.cell;
-            const width: number = offsets[slot.column + 1] - offsets[slot.column] - gap;
+            const disappears: boolean = this.hiddenColumns(grid)[slot.column] === 1;
+            const width: number = disappears ? 0 : offsets[slot.column + 1] - offsets[slot.column] - gap;
             const edges: [number, number, number, number] | undefined = collapse ? this.cellBorders(grid, slot) : undefined;
             const resuming: BreakToken | undefined = incoming?.parallel?.[position];
             // CSS Fragmentation 4 §2.1: the contents of the cells of a row are parallel flows, each breaking on its own;
@@ -655,17 +665,23 @@ export class TableLayout {
                 appeal = Math.min(appeal, this.host.breakAppeal(fragment.token));
                 tokens.push(fragment.token ?? this.ended(cell));
             }
-            if (collapse) {
+            if (disappears) {
+                fragment.unrendered = true;
+            } else if (collapse) {
                 fragment.collapsed = this.collapsedBorders(grid, slot);
             } else if (this.keyword(cell.style, "empty-cells") === "hide" && this.isEmpty(cell)) {
                 fragment.unrendered = true;
             }
             fragment.inline = offsets[slot.column];
+            const shifted: number | undefined = grid.shifts?.get(slot);
+            if (shifted !== undefined) {
+                this.characters.move(fragment, shifted);
+            }
             const asked: UsedSizes = this.sizes.of(cell.style);
             const blockEdges: number = fragment.blockSize - this.contentBlock(grid, fragment);
             // A cell in an orthogonal flow is sized in its own axes, where the height of the row is its inline size.
             const askedHeight: number | undefined = this.sizes.isOrthogonal(tableFrame, this.sizes.frame(cell.style)) ? asked.inlineSize : asked.blockSize;
-            height = Math.max(height, fragment.blockSize, askedHeight === undefined || incoming !== undefined ? 0 : askedHeight + blockEdges);
+            height = disappears ? height : Math.max(height, fragment.blockSize, askedHeight === undefined || incoming !== undefined ? 0 : askedHeight + blockEdges);
             const aligned: string = this.cellAlignment(cell, tableFrame);
             const synthesized: number = this.underEdge(grid, fragment);
             const baseline: number = aligned === "baseline" ? fragment.firstBaseline ?? synthesized : (aligned === "last" ? fragment.baseline ?? synthesized : Number.NaN);
@@ -1068,10 +1084,16 @@ export class TableLayout {
         const maximum: Float64Array = new Float64Array(grid.count);
         const constrained: Uint8Array = new Uint8Array(grid.count);
         const originating: Uint8Array = new Uint8Array(grid.count);
+        const percents: Float64Array = new Float64Array(grid.count);
+        const hidden: Uint8Array = this.hiddenColumns(grid);
         const collapse: boolean = this.collapses(box);
         const tableFrame: number = this.sizes.frame(box.style);
         for (const origins of grid.cells) {
             for (const slot of origins) {
+                const share: CssValue | undefined = slot.cell.style.values["inline-size"];
+                if (share !== undefined && share.kind === "percentage" && hidden[slot.column] === 0) {
+                    percents[slot.column] = Math.max(percents[slot.column], share.value);
+                }
                 const sizes: UsedSizes = this.sizes.of(slot.cell.style);
                 // The edges of a cell are on the sides of its own writing mode, and the collapsed borders on those of the table.
                 const frame: number = this.sizes.frame(slot.cell.style);
@@ -1103,11 +1125,21 @@ export class TableLayout {
                     maximum[column] = Math.max(minimum[column], width);
                     constrained[column] = 1;
                 }
+                const share: CssValue | undefined = element.style.values["inline-size"];
+                if (share !== undefined && share.kind === "percentage" && column < grid.count && hidden[column] === 0) {
+                    percents[column] = Math.max(percents[column], share.value);
+                }
+            }
+        }
+        for (let column: number = 0; column < grid.count; column++) {
+            if (hidden[column] === 1) {
+                minimum[column] = 0;
+                maximum[column] = 0;
             }
         }
         // The widths of a table are asked for more than once while it is laid out, and measuring its cells is the costly part.
         this.measured = [box, [minimum, maximum], limit];
-        this.constraints = [box, constrained, originating];
+        this.constraints = [box, constrained, originating, percents, hidden];
         return this.measured[1];
     }
 
@@ -1116,29 +1148,138 @@ export class TableLayout {
         // each column takes its share of the room; CSS Tables 3 §3.9.3.2 shares the room beyond the maximum by its rules.
         const count: number = tracks[0].length;
         const widths: Float64Array = new Float64Array(count);
+        const flags: readonly [ElementBox, Uint8Array, Uint8Array, Float64Array, Uint8Array] | undefined = this.constraints !== undefined && this.constraints[0] === box ? this.constraints : undefined;
+        // CSS Tables 3 §3.9.3.2: a column with a percentage width takes that share of the table, scaled down when the shares pass 100%,
+        // and the other columns share what is left; a collapsed column takes no room.
+        const percents: Float64Array | undefined = flags?.[3];
+        const hidden: Uint8Array | undefined = flags?.[4];
+        let total: number = 0;
+        for (let column: number = 0; column < count; column++) {
+            total += percents === undefined || hidden?.[column] === 1 ? 0 : percents[column];
+        }
+        const scale: number = total > 100 ? 100 / total : 1;
+        const free: Uint8Array = new Uint8Array(count);
+        let rest: number = space;
+        let freeCount: number = 0;
+        let taken: number = 0;
+        for (let column: number = 0; column < count; column++) {
+            if (hidden?.[column] === 1) {
+                continue;
+            }
+            if (percents !== undefined && percents[column] > 0) {
+                widths[column] = Math.max(tracks[0][column], percents[column] * scale / 100 * space);
+                rest -= widths[column];
+                taken += widths[column];
+            } else {
+                free[column] = 1;
+                freeCount++;
+            }
+        }
         let least: number = 0;
         let most: number = 0;
         for (let column: number = 0; column < count; column++) {
-            least += tracks[0][column];
-            most += tracks[1][column];
+            least += free[column] === 1 ? tracks[0][column] : 0;
+            most += free[column] === 1 ? tracks[1][column] : 0;
         }
         for (let column: number = 0; column < count; column++) {
-            if (space <= least) {
+            if (free[column] === 0) {
+                continue;
+            }
+            if (rest <= least) {
                 widths[column] = tracks[0][column];
-            } else if (space < most) {
-                widths[column] = tracks[0][column] + (tracks[1][column] - tracks[0][column]) * (space - least) / (most - least);
+            } else if (rest < most) {
+                widths[column] = tracks[0][column] + (tracks[1][column] - tracks[0][column]) * (rest - least) / (most - least);
             } else {
                 widths[column] = tracks[1][column];
             }
         }
-        const flags: readonly [ElementBox, Uint8Array, Uint8Array] | undefined = this.constraints !== undefined && this.constraints[0] === box ? this.constraints : undefined;
-        if (space > most && count > 0) {
+        if (rest > most && freeCount > 0) {
             const weights: Float64Array = flags === undefined ? new Float64Array(count).fill(1 / count) : this.weights(tracks[1], flags[1], flags[2], 0, count);
+            let share: number = 0;
             for (let column: number = 0; column < count; column++) {
-                widths[column] += (space - most) * weights[column];
+                share += free[column] === 1 ? weights[column] : 0;
+            }
+            for (let column: number = 0; column < count; column++) {
+                if (free[column] === 1) {
+                    widths[column] += (rest - most) * (share > 0 ? weights[column] / share : 1 / freeCount);
+                }
+            }
+        } else if (rest > 0 && freeCount === 0 && taken > 0) {
+            for (let column: number = 0; column < count; column++) {
+                widths[column] += rest * widths[column] / taken;
             }
         }
         return widths;
+    }
+
+    private aligned(grid: Grid, offsets: Float64Array, gap: number): void {
+        // CSS Text 4 §7.2: the alignment characters of a column are centered on one axis, and the keyword of the first such cell
+        // slides the aligned contents inside the column.
+        delete grid.shifts;
+        const frame: number = this.sizes.frame(grid.table.style);
+        const collapse: boolean = this.collapses(grid.table);
+        const hidden: Uint8Array = this.hiddenColumns(grid);
+        const columns: Map<number, Array<readonly [Slot, AlignedLine, number]>> = new Map<number, Array<readonly [Slot, AlignedLine, number]>>();
+        for (const origins of grid.cells) {
+            for (const slot of origins) {
+                const character: string | undefined = this.characters.character(slot.cell.style);
+                if (character === undefined || hidden[slot.column] === 1) {
+                    continue;
+                }
+                const width: number = offsets[slot.column + 1] - offsets[slot.column] - gap;
+                const edges: [number, number, number, number] | undefined = collapse ? this.cellBorders(grid, slot) : undefined;
+                const fragment: BoxFragment = this.host.cell(slot.cell, frame, width, edges);
+                const line: AlignedLine | undefined = this.characters.measure(fragment, character);
+                if (line === undefined) {
+                    continue;
+                }
+                const inner: number = fragment.inlineSize - (fragment.border?.[BoxSizes.INLINE_START] ?? 0) - (fragment.border?.[BoxSizes.INLINE_END] ?? 0)
+                    - (fragment.padding?.[BoxSizes.INLINE_START] ?? 0) - (fragment.padding?.[BoxSizes.INLINE_END] ?? 0);
+                const members: Array<readonly [Slot, AlignedLine, number]> = columns.get(slot.column) ?? [];
+                members.push([slot, line, inner]);
+                columns.set(slot.column, members);
+            }
+        }
+        for (const members of columns.values()) {
+            let axis: number = 0;
+            let reach: number = 0;
+            for (const member of members) {
+                axis = Math.max(axis, member[1].before);
+                reach = Math.max(reach, member[1].after);
+            }
+            const keyword: string = this.characters.keyword(members[0][0].cell.style);
+            const slack: number = Math.max(0, members[0][2] - axis - reach);
+            const lead: number = keyword === "left" || keyword === "start" ? 0 : (keyword === "center" ? slack / 2 : slack);
+            grid.shifts ??= new Map<Slot, number>();
+            for (const member of members) {
+                grid.shifts.set(member[0], lead + axis - (member[1].start + member[1].before));
+            }
+        }
+    }
+
+    private hiddenColumns(grid: Grid): Uint8Array {
+        // CSS 2 §17.5.5 and CSS Tables 3 §3.5.4: a column or column group with visibility: collapse removes its columns from the table.
+        if (grid.hidden === undefined) {
+            const result: Uint8Array = new Uint8Array(grid.count);
+            for (let column: number = 0; column < grid.count; column++) {
+                const element: ElementBox | undefined = grid.columns?.get(column);
+                const group: ElementBox | undefined = grid.columnGroups?.get(column);
+                if ((element !== undefined && this.keyword(element.style, "visibility") === "collapse") || (group !== undefined && this.keyword(group.style, "visibility") === "collapse")) {
+                    result[column] = 1;
+                }
+            }
+            grid.hidden = result;
+        }
+        return grid.hidden;
+    }
+
+    private liveColumns(grid: Grid): number {
+        const hidden: Uint8Array = this.hiddenColumns(grid);
+        let live: number = 0;
+        for (let column: number = 0; column < grid.count; column++) {
+            live += hidden[column] === 1 ? 0 : 1;
+        }
+        return live;
     }
 
     private fixedWidths(box: ElementBox, grid: Grid, space: number): Float64Array {
@@ -1153,7 +1294,12 @@ export class TableLayout {
             return sizes.inlineSize === undefined ? undefined : sizes.inlineSize + (borders === undefined ? 0 : borders[BoxSizes.INLINE_START] + borders[BoxSizes.INLINE_END])
                 + (sizes.padding === undefined ? 0 : sizes.padding[BoxSizes.INLINE_START] + sizes.padding[BoxSizes.INLINE_END]);
         };
+        const hidden: Uint8Array = this.hiddenColumns(grid);
         for (let column: number = 0; column < grid.count; column++) {
+            if (hidden[column] === 1) {
+                widths[column] = 0;
+                continue;
+            }
             const element: ElementBox | undefined = grid.columns?.get(column);
             const cell: Slot | undefined = first[column];
             const width: number | undefined = element === undefined ? undefined : this.sizes.of(element.style, space).inlineSize;

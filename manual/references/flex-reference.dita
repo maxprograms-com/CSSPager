@@ -31,6 +31,34 @@
                             <entry><codeph>row nowrap</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-flexbox-1/#propdef-flex-flow" scope="external" format="html">CSS Flexbox 1 §5.3</xref></entry>
                         </row>
+                        <row id="row-item-direction">
+                            <entry><codeph>item-direction</codeph>, <codeph>item-track</codeph></entry>
+                            <entry>Sets the direction in which the items of a flex, grid or grid lanes container are placed. <codeph>item-track</codeph> is another name for <codeph>item-direction</codeph>. In a flex container the values are those of <codeph>flex-direction</codeph>. In a grid, <codeph>column</codeph> fills the columns before the rows, and the reverse values start at the end side of the axis.</entry>
+                            <entry><codeph>auto</codeph>, <codeph>row</codeph>, <codeph>column</codeph>, <codeph>row-reverse</codeph> or <codeph>column-reverse</codeph></entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-grid-3/#propdef-item-direction" scope="external" format="html">CSS Grid 3 Appendix A</xref></entry>
+                        </row>
+                        <row id="row-item-wrap">
+                            <entry><codeph>item-wrap</codeph>, <codeph>item-cross</codeph></entry>
+                            <entry>Tells whether the items stay in one line or wrap onto more lines, as <codeph>flex-wrap</codeph> does; <codeph>item-cross</codeph> is another name for it. <codeph>reverse</codeph>, or <codeph>wrap-reverse</codeph>, stacks the lines from the end side of the cross axis. In a grid lanes container <codeph>reverse</codeph> sends an item to the last of the lanes that are equally short, instead of the first.</entry>
+                            <entry>One of <codeph>auto</codeph>, <codeph>nowrap</codeph> and <codeph>wrap</codeph>, then <codeph>normal</codeph> or <codeph>reverse</codeph>, or <codeph>wrap-reverse</codeph></entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-grid-3/#propdef-item-wrap" scope="external" format="html">CSS Grid 3 Appendix A</xref></entry>
+                        </row>
+                        <row id="row-item-pack">
+                            <entry><codeph>item-pack</codeph></entry>
+                            <entry>Chooses how the items fill the lines. <codeph>dense</codeph> puts an item in the first line where it fits. <codeph>balance</codeph> shares the items among the lines so that the last line is not much shorter than the others.</entry>
+                            <entry><codeph>normal</codeph>, or <codeph>dense</codeph> and <codeph>balance</codeph></entry>
+                            <entry><codeph>normal</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-grid-3/#propdef-item-pack" scope="external" format="html">CSS Grid 3 Appendix A</xref></entry>
+                        </row>
+                        <row id="row-item-flow">
+                            <entry><codeph>item-flow</codeph></entry>
+                            <entry>Sets <codeph>item-direction</codeph>, <codeph>item-wrap</codeph> and <codeph>item-pack</codeph>.</entry>
+                            <entry>A value of each of the three, in any order</entry>
+                            <entry>See the three properties</entry>
+                            <entry><xref href="https://www.w3.org/TR/css-grid-3/#propdef-item-flow" scope="external" format="html">CSS Grid 3 Appendix A</xref></entry>
+                        </row>
                     </tbody>
                 </tgroup>
             </table>

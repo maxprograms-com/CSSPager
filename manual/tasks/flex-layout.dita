@@ -87,6 +87,78 @@ box > * {
                     <p>Three items of 50px are at 0, 125px and 250px. With <codeph>space-around</codeph> they are at 25px, 125px and 225px.</p>
                 </info>
             </step>
+            <step id="flex-rules">
+                <cmd>Draw rules between the items</cmd>
+                <info>
+                    <p>The rule properties of a <xref href="grid-layout.dita#grid-layout/grid-rules">grid</xref> also draw lines in the gaps of a flex container: <codeph>column-rule</codeph> between the items of a line, <codeph>row-rule</codeph> between the lines, and <codeph>rule</codeph> for both. The rules are painted over the background of the container and under the items.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    width: 170px;
+    rule: 2px solid blue;
+}
+box > * {
+    width: 50px;
+    height: 20px;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>Three items fit on a line. The column rules are at 54px and at 114px from the left, in the first line from 0 to 20px from the top and in the second line from 30px to 50px, and the row rule is at 24px from the top, from 0 to 170px.</p>
+                    <p>A list of values goes to the gaps in order across all the lines, and it does not start again in the next line. With <codeph>rule-break: intersection</codeph> the row rule is cut at the places where the column gaps cross it, so it is made of three segments, from 0 to 50px, from 60px to 110px and from 120px to 170px. The <codeph>rule-inset</codeph> and <codeph>rule-visibility-items</codeph> properties work as they do in a grid.</p>
+                </info>
+            </step>
+            <step id="flex-item-flow">
+                <cmd>Set the flow of the items with the item properties</cmd>
+                <info>
+                    <p>The <codeph>item-*</codeph> properties are the same for flex, grid and grid lanes containers. In a flex container:</p>
+                    <ul>
+                        <li><codeph>item-direction</codeph> takes <codeph>row</codeph>, <codeph>row-reverse</codeph>, <codeph>column</codeph> or <codeph>column-reverse</codeph>, as <codeph>flex-direction</codeph> does. <codeph>item-track</codeph> is another name for it. The initial value is <codeph>auto</codeph>.</li>
+                        <li><codeph>item-wrap</codeph> takes <codeph>nowrap</codeph>, <codeph>wrap</codeph> and <codeph>wrap-reverse</codeph>, and <codeph>item-cross</codeph> is another name for it. <codeph>wrap reverse</codeph> means the same as <codeph>wrap-reverse</codeph>: the lines are stacked from the end of the cross axis.</li>
+                        <li><codeph>item-pack</codeph> takes <codeph>normal</codeph>, <codeph>dense</codeph> and <codeph>balance</codeph>. With <codeph>dense</codeph>, an item goes in the first line where it fits, also when a later item already started a new line. With <codeph>balance</codeph>, the items are shared among the lines so that the last line is not much shorter than the others.</li>
+                        <li><codeph>item-flow</codeph> sets the three in one declaration.</li>
+                    </ul>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    display: flex;
+    flex-wrap: wrap;
+    width: 200px;
+    item-pack: balance;
+}
+box > * {
+    width: 50px;
+    height: 20px;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>Five items of 50px fit four on a line, but with <codeph>balance</codeph> the first line has three items, at 0, 50px and 100px, and the second line has two, at 0 and 50px and 20px lower. With <codeph>item-pack: normal</codeph> the second line would have one item.</p>
+                    <fig id="item-pack-figure">
+                        <title>Balanced lines</title>
+                        <image href="../images/item-pack.svg" placement="break" scale="75">
+                            <alt>Two flex containers with five items each. With item-pack normal, four items are on the first line and one on the second. With item-pack balance, three items are on the first line and two on the second.</alt>
+                        </image>
+                    </fig>
+                    <p>With items of 60px, 60px and 30px in a container of 100px, <codeph>item-pack: dense</codeph> puts the third item on the first line, at 60px, and the second item alone on the second line. Without <codeph>dense</codeph> the third item goes on the second line, at 60px.</p>
+                    <fig id="item-pack-dense-figure">
+                        <title>Dense packing</title>
+                        <image href="../images/item-pack-dense.svg" placement="break" scale="75">
+                            <alt>Two flex containers with three items of 60px, 60px and 30px. With item-pack normal, item 1 is alone on the first line, and items 2 and 3 are on the second line. With item-pack dense, items 1 and 3 are on the first line and item 2 is on the second line.</alt>
+                        </image>
+                    </fig>
+                    <p>With <codeph>item-wrap: wrap-reverse</codeph>, the first line is placed at the end of the cross axis and the next lines above it.</p>
+                    <fig id="item-wrap-figure">
+                        <title>Wrapping in reverse</title>
+                        <image href="../images/item-wrap.svg" placement="break" scale="75">
+                            <alt>Two flex containers with three items of 40px by 20px in a width of 100px. With wrap, items 1 and 2 are on the first line and item 3 is below them. With wrap-reverse, items 1 and 2 are on the bottom line and item 3 is above them.</alt>
+                        </image>
+                    </fig>
+                </info>
+            </step>
             <step id="flex-align">
                 <cmd>Align the items on the cross axis</cmd>
                 <info>

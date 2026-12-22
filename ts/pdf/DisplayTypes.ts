@@ -179,10 +179,16 @@ export class DisplayTypes {
         // container-type size and inline-size apply style containment and size or inline-size containment.
         const contain: CssValue | undefined = values["contain"];
         const type: CssValue | undefined = values["container-type"];
-        if ((contain === undefined || (contain.kind === "ident" && contain.lower === "none")) && (type === undefined || (type.kind === "ident" && type.lower === "normal"))) {
+        const visibility: CssValue | undefined = values["content-visibility"];
+        const hiding: string = visibility !== undefined && visibility.kind === "ident" ? visibility.lower : "visible";
+        if ((contain === undefined || (contain.kind === "ident" && contain.lower === "none")) && (type === undefined || (type.kind === "ident" && type.lower === "normal"))
+            && hiding === "visible") {
             return 0;
         }
-        let flags: number = 0;
+        // CSS Containment 2 §4: auto turns on layout, style and paint containment, and a printed page shows every box, so its contents
+        // are relevant to the user; hidden skips its contents, which turns on size containment as well.
+        let flags: number = hiding === "hidden" ? DisplayTypes.SIZE_CONTAINMENT | DisplayTypes.LAYOUT_CONTAINMENT | DisplayTypes.STYLE_CONTAINMENT | DisplayTypes.PAINT_CONTAINMENT
+            : (hiding === "auto" ? DisplayTypes.LAYOUT_CONTAINMENT | DisplayTypes.STYLE_CONTAINMENT | DisplayTypes.PAINT_CONTAINMENT : 0);
         for (const keyword of this.keywords(values["contain"])) {
             flags |= keyword === "strict" ? DisplayTypes.SIZE_CONTAINMENT | DisplayTypes.LAYOUT_CONTAINMENT | DisplayTypes.PAINT_CONTAINMENT | DisplayTypes.STYLE_CONTAINMENT
                 : (keyword === "content" ? DisplayTypes.LAYOUT_CONTAINMENT | DisplayTypes.PAINT_CONTAINMENT | DisplayTypes.STYLE_CONTAINMENT : this.containmentOf(keyword));

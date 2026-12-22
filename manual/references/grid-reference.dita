@@ -66,6 +66,13 @@
                             <entry><codeph>row</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-grid-2/#propdef-grid-auto-flow" scope="external" format="html">CSS Grid 2 §8.5</xref></entry>
                         </row>
+                        <row id="row-grid-item-flow">
+                            <entry><codeph>item-direction</codeph>, <codeph>item-track</codeph>, <codeph>item-wrap</codeph>, <codeph>item-cross</codeph>, <codeph>item-pack</codeph>, <codeph>item-flow</codeph></entry>
+                            <entry>Set how the items of a grid or grid lanes container are placed: the direction of the flow, whether the items wrap onto more rows, and how the holes are filled. They are the same properties as for a flex container. In a grid lanes container, <codeph>item-wrap: reverse</codeph> sends an item to the last of the lanes that are equally short.</entry>
+                            <entry>As the flex container properties with the same names</entry>
+                            <entry><codeph>auto</codeph> for the direction and the wrap, <codeph>normal</codeph> for the pack</entry>
+                            <entry><xref href="https://www.w3.org/TR/css-grid-3/#propdef-item-flow" scope="external" format="html">CSS Grid 3 Appendix A</xref></entry>
+                        </row>
                     </tbody>
                 </tgroup>
             </table>

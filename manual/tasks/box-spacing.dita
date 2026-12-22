@@ -42,7 +42,6 @@
                             <alt>Two pairs of stacked boxes. In the first pair, the margins add up to a gap of 40pt, which is not what happens. In the second pair, the two margins overlap and the gap is 20pt.</alt>
                         </image>
                     </fig>
-                    <!-- TODO: margin-trim is read and has no effect in the PDF -->
                 </info>
             </step>
             <step id="set-logical-margins">
@@ -89,6 +88,51 @@
                 <stepxmp>
                     <pre outputclass="language-css21">chapter {
     margin-break: discard;
+}
+</pre>
+                </stepxmp>
+            </step>
+            <step id="trim-margins">
+                <cmd>Trim the margins that touch the edges of a container</cmd>
+                <info>
+                    <p>A container can discard the margins of its content that touch its own edges, so the space around the group comes from the container only. The <codeph>margin-trim</codeph> property takes one of these values:</p>
+                    <ul>
+                        <li><codeph>none</codeph> is the initial value. No margin is trimmed.</li>
+                        <li><codeph>block</codeph> trims the margins at the start and at the end of the block axis.</li>
+                        <li><codeph>inline</codeph> trims the margins at the start and at the end of the inline axis.</li>
+                        <li><codeph>block-start</codeph>, <codeph>block-end</codeph>, <codeph>inline-start</codeph> and <codeph>inline-end</codeph> trim one side. You can list any of the four sides in one declaration, as in <codeph>block-start inline-end</codeph>.</li>
+                    </ul>
+                    <p>In a block container, the margin at the start of the first child and the margin at the end of the last child are discarded, together with the margins that collapse with them. The container keeps its own border and padding, so a border stops the margins from collapsing through it. A container that has columns trims the margins at the edges of its columns in the same way.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">card {
+    display: block;
+    border: 1px solid black;
+    margin-trim: block;
+}
+card p {
+    margin: 20px 0;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The paragraphs keep the 20px between them. The first paragraph starts at the border of <codeph>card</codeph>, and the last one ends at it.</p>
+                    <fig id="margin-trim-figure">
+                        <title>Trimmed margins</title>
+                        <image href="../images/margin-trim.svg" placement="break" scale="75">
+                            <alt>Two containers with two children each. In the first, with margin-trim none, the margins above the first child and below the last child are kept. In the second, with margin-trim block, those two margins are discarded and the children touch the edges of the container.</alt>
+                        </image>
+                    </fig>
+                    <p>In a flex container, the margins of the items that touch an edge of the container are discarded: with <codeph>block-start</codeph> the block-start margin of every item in a row container, and with <codeph>inline-start</codeph> only the margin of the first item. In a grid container, <codeph>margin-trim</codeph> discards the margin of each item that is in the first or in the last track on the side that you name.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">gallery {
+    display: grid;
+    grid-template-columns: 50px 50px;
+    margin-trim: inline-start block-start;
+}
+gallery item {
+    margin: 5px;
 }
 </pre>
                 </stepxmp>

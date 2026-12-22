@@ -40,14 +40,14 @@
                         </row>
                         <row id="row-column-rule">
                             <entry><codeph>column-rule</codeph>, <codeph>column-rule-width</codeph>, <codeph>column-rule-style</codeph>, <codeph>column-rule-color</codeph></entry>
-                            <entry>A line in the middle of the gap between two columns that have content. It has the width, the style and the color of a border, and it is as long as the columns. Each property takes one value or a comma-separated list. The values go to the gaps in order and the list repeats when it is shorter than the number of gaps. <codeph>repeat(2, a, b)</codeph> repeats the values it holds, and <codeph>repeat(auto, a, b)</codeph> takes the gaps that the values before and after it leave over. <codeph>column-rule</codeph> takes a comma-separated list of rules, each with a width, a style and a color. A gap whose column is empty still uses its value. <codeph>inset</codeph> is drawn as <codeph>ridge</codeph> and <codeph>outset</codeph> as <codeph>groove</codeph>. The color is <codeph>currentcolor</codeph> when it is left out.</entry>
+                            <entry>A line in the middle of the gap between two columns that have content. It has the width, the style and the color of a border, and it is as long as the columns. Each property takes one value or a comma-separated list. The values go to the gaps in order and the list repeats when it is shorter than the number of gaps. <codeph>repeat(2, a, b)</codeph> repeats the values it holds, and <codeph>repeat(auto, a, b)</codeph> takes the gaps that the values before and after it leave over. <codeph>column-rule</codeph> takes a comma-separated list of rules, each with a width, a style and a color. A gap whose column is empty still uses its value. <codeph>inset</codeph> is drawn as <codeph>ridge</codeph> and <codeph>outset</codeph> as <codeph>groove</codeph>. The color is <codeph>currentcolor</codeph> when it is left out. In a grid, a grid lanes or a flex container the rule is in the middle of each gap between columns.</entry>
                             <entry>As the properties of a border</entry>
                             <entry><codeph>medium none currentcolor</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-multicol-2/#propdef-column-rule" scope="external" format="html">CSS Multi-column 2 §5.5</xref></entry>
                         </row>
                         <row id="row-column-rule-visibility-items">
                             <entry><codeph>column-rule-visibility-items</codeph></entry>
-                            <entry>Decides which gaps get a rule, from the columns beside them. <codeph>between</codeph> draws a rule where both columns have content, <codeph>around</codeph> where at least one has, and <codeph>all</codeph> in every gap. <codeph>normal</codeph> is <codeph>between</codeph>.</entry>
+                            <entry>Decides which gaps get a rule, from the columns beside them. <codeph>between</codeph> draws a rule where both columns have content, <codeph>around</codeph> where at least one has, and <codeph>all</codeph> in every gap. In a multi-column element <codeph>normal</codeph> is <codeph>between</codeph>, and in a grid it is <codeph>all</codeph>. In a grid or a flex container the parts of a gap are the stretches between the cells, and a part has a rule by the same test.</entry>
                             <entry><codeph>normal</codeph>, <codeph>all</codeph>, <codeph>around</codeph> or <codeph>between</codeph></entry>
                             <entry><codeph>normal</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-gaps-1/#propdef-column-rule-visibility-items" scope="external" format="html">CSS Gaps 1 §3.4</xref></entry>
@@ -61,14 +61,14 @@
                         </row>
                         <row id="row-column-rule-inset-junction">
                             <entry><codeph>column-rule-inset-junction</codeph>, <codeph>column-rule-inset-junction-start</codeph>, <codeph>column-rule-inset-junction-end</codeph></entry>
-                            <entry>Shorten a rule where its gap meets another gap. The gaps between columns meet no other gap, so these properties change nothing in a multi-column element.</entry>
+                            <entry>Shorten a rule where its gap meets another gap. The gaps between columns meet no other gap, so these properties change nothing in a multi-column element. In a grid, with <codeph>rule-break: intersection</codeph>, they shorten the segments at the crossings of the column gaps with the row gaps. <codeph>overlap-join</codeph> reaches into the crossing by half the width of the crossing gap and half the width of the crossing rule.</entry>
                             <entry>A length, a percentage or <codeph>overlap-join</codeph></entry>
                             <entry><codeph>0</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-gaps-1/#propdef-column-rule-inset-junction-start" scope="external" format="html">CSS Gaps 1 §3.3</xref></entry>
                         </row>
                         <row id="row-column-rule-break">
                             <entry><codeph>column-rule-break</codeph></entry>
-                            <entry>Sets whether a rule breaks where its gap meets other gaps. The gaps between columns meet no other gap, so every value draws the same rule in a multi-column element.</entry>
+                            <entry>Sets whether a rule breaks where its gap meets other gaps. The gaps between columns meet no other gap, so every value draws the same rule in a multi-column element. In a grid, <codeph>none</codeph> draws one rule along the whole gap, <codeph>intersection</codeph> ends a rule at every crossing, and <codeph>normal</codeph> stops it where a spanning item closes the gap and lets it go through the crossings that stay open. In a flex container <codeph>normal</codeph> acts as <codeph>none</codeph>.</entry>
                             <entry><codeph>none</codeph>, <codeph>normal</codeph> or <codeph>intersection</codeph></entry>
                             <entry><codeph>normal</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-gaps-1/#propdef-column-rule-break" scope="external" format="html">CSS Gaps 1 §3.2</xref></entry>
@@ -82,14 +82,21 @@
                         </row>
                         <row id="row-row-rule">
                             <entry><codeph>row-rule</codeph>, <codeph>row-rule-width</codeph>, <codeph>row-rule-style</codeph>, <codeph>row-rule-color</codeph>, <codeph>row-rule-visibility-items</codeph>, <codeph>row-rule-break</codeph>, <codeph>row-rule-inset</codeph>, <codeph>row-rule-inset-start</codeph>, <codeph>row-rule-inset-end</codeph>, <codeph>row-rule-inset-cap</codeph>, <codeph>row-rule-inset-cap-start</codeph>, <codeph>row-rule-inset-cap-end</codeph>, <codeph>row-rule-inset-junction</codeph>, <codeph>row-rule-inset-junction-start</codeph>, <codeph>row-rule-inset-junction-end</codeph></entry>
-                            <entry>Rules between rows of boxes. A multi-column element has one row of columns, so it has no row gap and none of these properties draws anything in it.</entry>
+                            <entry>Rules between rows of boxes, in a grid, a grid lanes or a flex container. A multi-column element has one row of columns, so it has no row gap and none of these properties draws anything in it.</entry>
                             <entry>As the column properties with the same ending</entry>
                             <entry>As the column properties with the same ending</entry>
                             <entry><xref href="https://www.w3.org/TR/css-gaps-1/#propdef-row-rule" scope="external" format="html">CSS Gaps 1 §4.4</xref></entry>
                         </row>
+                        <row id="row-rule-overlap">
+                            <entry><codeph>rule-overlap</codeph></entry>
+                            <entry>Says which rule is painted on top where a column rule and a row rule cross, in a grid, a grid lanes or a flex container.</entry>
+                            <entry><codeph>row-over-column</codeph> or <codeph>column-over-row</codeph></entry>
+                            <entry><codeph>row-over-column</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-gaps-1/#propdef-rule-overlap" scope="external" format="html">CSS Gaps 1 §3.5</xref></entry>
+                        </row>
                         <row id="row-rule-shorthands">
                             <entry><codeph>rule</codeph>, <codeph>rule-width</codeph>, <codeph>rule-style</codeph>, <codeph>rule-color</codeph>, <codeph>rule-visibility-items</codeph>, <codeph>rule-break</codeph>, <codeph>rule-inset</codeph>, <codeph>rule-inset-start</codeph>, <codeph>rule-inset-end</codeph>, <codeph>rule-inset-cap</codeph>, <codeph>rule-inset-junction</codeph></entry>
-                            <entry>Each sets the column property and the row property with the same ending to one value, so <codeph>rule: 2pt solid gray</codeph> sets <codeph>column-rule</codeph> and <codeph>row-rule</codeph>. In a multi-column element only the column property has an effect.</entry>
+                            <entry>Each sets the column property and the row property with the same ending to one value, so <codeph>rule: 2pt solid gray</codeph> sets <codeph>column-rule</codeph> and <codeph>row-rule</codeph>. In a multi-column element only the column property has an effect, and in a grid or a flex container both do.</entry>
                             <entry>As the column properties with the same ending</entry>
                             <entry>As the column properties with the same ending</entry>
                             <entry><xref href="https://www.w3.org/TR/css-gaps-1/#propdef-rule" scope="external" format="html">CSS Gaps 1 §4.4</xref></entry>

@@ -132,6 +132,156 @@ b { justify-self: end; align-self: start; }
                     <p>An item of 40px by 20px is at 30px from the left and 40px from the top in the first cell. The item <codeph>b</codeph> is at the top right of the second cell, at 160px.</p>
                 </info>
             </step>
+            <step id="grid-item-flow">
+                <cmd>Set the flow of the items with the item properties</cmd>
+                <info>
+                    <p>The <codeph>item-*</codeph> properties name the flow of the items in the same way for flex, grid and grid lanes containers, see <xref href="flex-layout.dita#flex-layout/flex-item-flow">the flex layout</xref>. In a grid:</p>
+                    <ul>
+                        <li><codeph>item-direction: column</codeph> fills the columns before the rows, as <codeph>grid-auto-flow: column</codeph> does. <codeph>row-reverse</codeph> fills each row from its last column, and <codeph>column-reverse</codeph> fills each column from its last row.</li>
+                        <li><codeph>item-pack: dense</codeph> sends each item back to the first hole where it fits, as <codeph>dense</codeph> in <codeph>grid-auto-flow</codeph>.</li>
+                        <li><codeph>item-wrap: nowrap</codeph> puts all the items in one row and adds columns as needed. <codeph>wrap-reverse</codeph>, also written <codeph>wrap reverse</codeph>, fills the rows from the last one: with three columns and two rows, the first three items are in the bottom row.</li>
+                        <li><codeph>item-flow</codeph> sets the direction, the wrap and the pack in one declaration, such as <codeph>column dense</codeph>.</li>
+                    </ul>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    display: grid;
+    grid-template-columns: 40px 40px 40px;
+    grid-template-rows: 20px 20px;
+    item-wrap: wrap-reverse;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>Items 1 to 3 are at 20px from the top and items 4 to 6 at the top.</p>
+                    <p>In a container with <codeph>display: grid-lanes</codeph>, each item goes to the lane that is the shortest so far. When several lanes are equally short, the item goes to the first of them. <codeph>item-wrap: reverse</codeph>, or <codeph>item-cross: reverse</codeph>, makes it go to the last one.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    display: grid-lanes;
+    grid-template-columns: 40px 40px 40px;
+    gap: 10px;
+    item-wrap: reverse;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The first three items are in the lanes at 100px, 50px and 0 from the left, and the fourth item is in the last lane, at 100px.</p>
+                </info>
+            </step>
+            <step id="grid-rules">
+                <cmd>Draw rules in the gaps</cmd>
+                <info>
+                    <p><codeph>column-rule</codeph> draws a line in the middle of each gap between columns, and <codeph>row-rule</codeph> in the middle of each gap between rows. Each takes a width, a style and a color, as the column rule of a <xref href="columns.dita">multi-column element</xref> does. <codeph>rule</codeph> sets both. The rules are painted over the background of the container and under the items.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    display: grid;
+    grid-template-columns: 50px 50px 50px;
+    grid-template-rows: 25px 25px;
+    gap: 10px;
+    column-rule: 2px solid blue;
+    row-rule: 2px solid red;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The blue rules are at 54px and at 114px from the left, 2px wide, and the red rule is at 29px from the top.</p>
+                    <p>Give <codeph>column-rule-color</codeph>, <codeph>column-rule-style</codeph> and <codeph>column-rule-width</codeph>, and the same properties of <codeph>row-rule</codeph>, a list to vary the rules of the gaps. A list that is shorter than the number of gaps is repeated, and <codeph>repeat(auto, …)</codeph> inside it fills the gaps that the other values leave:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    column-rule-width: 2px;
+    column-rule-style: solid;
+    column-rule-color: green, repeat(auto, red, blue), gray;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>With four columns, the three gaps are green, red and gray. <codeph>column-rule-color: red, blue</codeph> gives the three gaps red, blue and red.</p>
+                </info>
+            </step>
+            <step id="grid-rule-breaks">
+                <cmd>Choose where the rules break</cmd>
+                <info>
+                    <p>The gaps of a grid cross each other. <codeph>rule-break</codeph> decides what a rule does at the crossings:</p>
+                    <ul>
+                        <li><codeph>none</codeph> draws one rule along the whole gap, from one edge of the grid to the other.</li>
+                        <li><codeph>intersection</codeph> ends a rule at every crossing and starts a new one on the other side, so a gap between two crossings has its own rule.</li>
+                        <li><codeph>normal</codeph> is the initial value. A rule stops where an item that spans several tracks closes the gap, and it goes on through a crossing of two open gaps.</li>
+                    </ul>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    rule-break: intersection;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>In the grid above, each blue rule is made of two segments, from 0 to 25px and from 35px to 60px from the top, and the red rule of three segments, from 0 to 50px, from 60px to 110px and from 120px to 170px.</p>
+                    <fig id="grid-rule-breaks-figure">
+                        <title>Rule breaks and insets</title>
+                        <image href="../images/grid-rule-breaks.svg" placement="break" scale="75">
+                            <alt>Three grids of two rows and three columns. In the first, with rule-break none, the column rules run through the whole grid and the row rule crosses them. In the second, with rule-break intersection, each rule is cut at every crossing. In the third, each segment is also shortened at its ends by an inset.</alt>
+                        </image>
+                    </fig>
+                    <p>The properties <codeph>column-rule-break</codeph> and <codeph>row-rule-break</codeph> set the break for one direction.</p>
+                    <p><codeph>rule-visibility-items</codeph> decides which parts of a gap get a rule when a cell next to it is empty. <codeph>all</codeph> draws every part. <codeph>around</codeph> draws a part if at least one of the two cells next to it holds an item. <codeph>between</codeph> draws it only if both do. <codeph>normal</codeph>, the initial value, is <codeph>all</codeph> in a grid. <codeph>column-rule-visibility-items</codeph> and <codeph>row-rule-visibility-items</codeph> set one direction.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    rule-visibility-items: between;
+}
+</pre>
+                </stepxmp>
+            </step>
+            <step id="grid-rule-insets">
+                <cmd>Shorten the rules at their ends</cmd>
+                <info>
+                    <p>A rule segment has two kinds of ends. A cap is an end at the edge of the grid, and a junction is an end at a crossing of gaps. <codeph>column-rule-inset-cap-start</codeph>, <codeph>column-rule-inset-cap-end</codeph>, <codeph>column-rule-inset-junction-start</codeph> and <codeph>column-rule-inset-junction-end</codeph> move each end of a column rule toward the middle of the segment by the length that you give, and the <codeph>row-rule-inset-</codeph> properties do the same for row rules. <codeph>rule-inset-cap</codeph> and <codeph>rule-inset-junction</codeph> set both ends of a kind, and <codeph>rule-inset</codeph> sets all of them.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    rule-break: intersection;
+    column-rule-inset-cap-start: 6px;
+    column-rule-inset-cap-end: 4px;
+    column-rule-inset-junction-start: 3px;
+    column-rule-inset-junction-end: 2px;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>In the grid above, the segments of a blue rule go from 6px to 23px and from 38px to 56px from the top.</p>
+                    <p>A percentage is a part of the width of the gap that crosses the rule, and <codeph>overlap-join</codeph> makes a rule at a junction reach into the crossing, by half the width of the crossing gap and half the width of the crossing rule, so that the two rules meet. At a cap it is 0.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    rule-break: intersection;
+    rule-inset: overlap-join;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>Where a column rule and a row rule cross, <codeph>rule-overlap</codeph> says which one is painted on top. <codeph>row-over-column</codeph> is the initial value and paints the row rule on top, and <codeph>column-over-row</codeph> paints the column rule on top. The two rules cross, for example, when <codeph>rule-break</codeph> is <codeph>none</codeph>:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    display: grid;
+    grid-template-columns: 50px 50px;
+    grid-template-rows: 25px 25px;
+    gap: 10px;
+    column-rule: 6px solid blue;
+    row-rule: 6px solid red;
+    rule-break: none;
+    rule-overlap: column-over-row;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The square of 6px by 6px where the rules cross is blue.</p>
+                    <p>A container with <codeph>display: grid-lanes</codeph> draws the rules of <codeph>column-rule</codeph> in the gaps between its lanes, each one along the whole length of the lanes.</p>
+                </info>
+            </step>
         </steps>
     </taskbody>
 </task>

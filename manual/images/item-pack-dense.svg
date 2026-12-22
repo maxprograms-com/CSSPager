@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="150" viewBox="0 0 480 150">
+    <g font-family="Helvetica, Arial, sans-serif" font-size="11" text-anchor="middle" fill="#222222">
+        <rect x="60" y="20" width="100" height="40" fill="#ffffff" stroke="#888888"/>
+        <rect x="60" y="20" width="60" height="20" fill="#ff9999" stroke="#7a1d1d"/>
+        <rect x="60" y="40" width="60" height="20" fill="#99ff99" stroke="#1d7a1d"/>
+        <rect x="120" y="40" width="30" height="20" fill="#9999ff" stroke="#1d1d7a"/>
+        <text x="90" y="34">1</text>
+        <text x="90" y="54">2</text>
+        <text x="135" y="54">3</text>
+        <text x="110" y="85">item-pack: normal</text>
+        <rect x="320" y="20" width="100" height="40" fill="#ffffff" stroke="#888888"/>
+        <rect x="320" y="20" width="60" height="20" fill="#ff9999" stroke="#7a1d1d"/>
+        <rect x="380" y="20" width="30" height="20" fill="#9999ff" stroke="#1d1d7a"/>
+        <rect x="320" y="40" width="60" height="20" fill="#99ff99" stroke="#1d7a1d"/>
+        <text x="350" y="34">1</text>
+        <text x="395" y="34">3</text>
+        <text x="350" y="54">2</text>
+        <text x="370" y="85">item-pack: dense</text>
+        <text x="240" y="120">With dense, item 3 goes in the first line, where it fits.</text>
+    </g>
+</svg>
