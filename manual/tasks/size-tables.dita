@@ -35,7 +35,20 @@
 }
 </pre>
                 </stepxmp>
-                <!-- TODO: percentage widths on cells and columns are not used with table-layout: auto -->
+                <info>
+                    <p>A percentage width on a cell or a column is a share of the width of the table. In an automatic layout the column takes that share of the width of the table, unless its content needs more, and the other columns share the rest:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">table {
+    display: table;
+    width: 400pt;
+}
+
+cell:first-child {
+    width: 25%;
+}
+</pre>
+                </stepxmp>
             </step>
             <step id="fix-the-layout">
                 <cmd>Use a fixed layout when you know the widths</cmd>

@@ -208,6 +208,13 @@
                             <entry><codeph>legacy</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-sizing-4/#propdef-min-intrinsic-sizing" scope="external" format="html">CSS Sizing 4 §5.5</xref></entry>
                         </row>
+                        <row id="row-frame-sizing">
+                            <entry><codeph>frame-sizing</codeph></entry>
+                            <entry>Tells which intrinsic size an SVG image or a MathML formula gives to its element. <codeph>auto</codeph> uses the declared size. The other values take the width or the height that the content of the image reaches, and the dimension that is not named keeps its usual value. The logical values follow the writing mode of the element.</entry>
+                            <entry><codeph>auto</codeph>, <codeph>content-width</codeph>, <codeph>content-height</codeph>, <codeph>content-block-size</codeph> or <codeph>content-inline-size</codeph></entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-sizing-4/#frame-sizing" scope="external" format="html">CSS Sizing 4 §5.3</xref></entry>
+                        </row>
                         <row>
                             <entry><codeph>contain-intrinsic-block-size</codeph></entry>
                             <entry>Sets the block size that a box with size containment has instead of the size of its content.</entry>
@@ -290,7 +297,6 @@
         </section>
         <section id="line-limits">
             <title>Line limits</title>
-            <!-- TODO: the continue value paginate, and ::nth-fragment(), of CSS Overflow 4 Appendix A, which act as auto -->
             <table id="line-limits__table">
                 <tgroup cols="5">
                     <thead conkeyref="ref-headers/head-properties"><row><entry/><entry/><entry/><entry/><entry/></row></thead>
@@ -311,8 +317,8 @@
                         </row>
                         <row>
                             <entry><codeph>continue</codeph></entry>
-                            <entry>With <codeph>discard</codeph>, the content after the first break of the block is not shown. That break comes from <codeph>max-lines</codeph>, from <codeph>break-before</codeph> set to <codeph>region</codeph> or <codeph>always</codeph> on a block inside it, or from a height or a maximum height that the content does not fit in. A multi-column element shows only the columns its height holds. A page break does not discard anything. With <codeph>fragments</codeph>, the content that does not fit the height of the block goes into a new box that follows it as its next sibling, with the same style, size, border, padding and margins; the margins of the two boxes do not collapse. A page break inside such a box splits that box and does not make a new one. With any other value, content that does not fit overflows the block.</entry>
-                            <entry><codeph>auto</codeph>, <codeph>discard</codeph>, <codeph>overflow</codeph> or <codeph>fragments</codeph></entry>
+                            <entry>With <codeph>discard</codeph>, the content after the first break of the block is not shown. That break comes from <codeph>max-lines</codeph>, from <codeph>break-before</codeph> set to <codeph>region</codeph> or <codeph>always</codeph> on a block inside it, or from a height or a maximum height that the content does not fit in. A multi-column element shows only the columns its height holds. A page break does not discard anything. With <codeph>fragments</codeph>, the content that does not fit the height of the block goes into a new box that follows it as its next sibling, with the same style, size, border, padding and margins; the margins of the two boxes do not collapse. A page break inside such a box splits that box and does not make a new one. The boxes are numbered from 1, and <codeph>::nth-fragment(an+b)</codeph> styles the ones whose number matches, with the syntax of <codeph>:nth-child()</codeph>, as in <codeph>item::nth-fragment(2) { background-color: #ffcccc; }</codeph>. The pseudo-element adds the specificity of a pseudo-class, and the content of the box takes its style from it. A fragment with <codeph>display: none</codeph> is not shown, and the following ones keep their numbers. A fragment with another value of <codeph>continue</codeph> is the last one, and the <codeph>content</codeph> property has no effect on it. Followed by a descendant selector, as in <codeph>item::nth-fragment(2) em</codeph>, it applies only the properties that <codeph>::first-letter</codeph> accepts. With <codeph>paginate</codeph>, a printed page shows the first page of the content of the block, and the rest is not shown. With any other value, content that does not fit overflows the block.</entry>
+                            <entry><codeph>auto</codeph>, <codeph>discard</codeph>, <codeph>paginate</codeph>, <codeph>overflow</codeph> or <codeph>fragments</codeph></entry>
                             <entry><codeph>auto</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-overflow-4/#continue" scope="external" format="html">CSS Overflow 4 §5.3</xref></entry>
                         </row>

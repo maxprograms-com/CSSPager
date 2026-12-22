@@ -25,6 +25,7 @@ import type { CompiledSelector } from "./CompiledSelector.js";
 import type { PageSize } from "./ConditionEvaluator.js";
 import { ConditionEvaluator } from "./ConditionEvaluator.js";
 import { CssIdentifierEscaping } from "./CssIdentifierEscaping.js";
+import { LinkParameters } from "./LinkParameters.js";
 import { DeclarationReader } from "./DeclarationReader.js";
 import { PropertyTable } from "./PropertyTable.js";
 import { SelectorCompiler } from "./SelectorCompiler.js";
@@ -163,6 +164,7 @@ export class StylesheetReader {
     private readonly colors: ColorParser = new ColorParser(undefined);
     private readonly asciiCase: AsciiCase = new AsciiCase();
     private readonly escaping: CssIdentifierEscaping = new CssIdentifierEscaping();
+    private readonly linkParameters: LinkParameters = new LinkParameters();
     private readonly anPlusB: AnPlusBParser = new AnPlusBParser();
     private readonly remote: RemoteResource = new RemoteResource();
     private readonly fontSupport: FontSupport = new FontSupport();
@@ -977,7 +979,7 @@ export class StylesheetReader {
     }
 
     private parseItem(text: string, block: boolean): Array<CssNode> {
-        const trimmed: string = text.trim();
+        const trimmed: string = this.linkParameters.modifiedUrls(text.trim());
         if (trimmed.length === 0) {
             return [];
         }
@@ -1695,7 +1697,7 @@ export class StylesheetReader {
     }
 
     private parseSheet(text: string): StyleSheet {
-        return parse(this.escaping.canonicalIdentifiers(text)) as StyleSheet;
+        return parse(this.linkParameters.modifiedUrls(this.escaping.canonicalIdentifiers(text))) as StyleSheet;
     }
 
     private fetch(url: string): string | undefined {

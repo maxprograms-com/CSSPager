@@ -12,6 +12,7 @@
 
 import { closeSync, openSync, readFileSync, readSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { LinkParameters } from "../css/LinkParameters.js";
 import type { ContainerQuery, DeclaredValue } from "../css/Stylesheet.js";
 import { CssUnits } from "../css/values/CssUnits.js";
 import type { CssValue } from "../css/values/CssValue.js";
@@ -106,6 +107,7 @@ export interface ImageFormat {
     generates?(): boolean;
     pseudo?(element: SourceElement, name: string, holds: (queries: ReadonlyArray<ContainerQuery>) => boolean): Map<string, DeclaredValue>;
     viewportUsed?(): boolean;
+    content?(read: ImageReader, href: string): readonly [number, number] | undefined;
     unclipped?(): boolean;
     glyph?(href: string, data: Buffer, id: string, size: number, scale: number, host: ComputedStyle, pdf: PdfPage, ctm: readonly [number, number, number, number, number, number],
         growth: number): readonly [number, number, number, number] | undefined;
@@ -152,6 +154,7 @@ export class ImageFormats {
     readonly document: PdfDocument;
     private readonly syntax: PdfSyntax = new PdfSyntax();
     private readonly units: CssUnits = new CssUnits();
+    private readonly parameters: LinkParameters = new LinkParameters();
     private readonly remote: RemoteResource = new RemoteResource();
     private readonly formats: Array<Registration> = [];
     private readonly elementFormats: Map<string, Registration> = new Map<string, Registration>();
@@ -398,11 +401,12 @@ export class ImageFormats {
     region(href: string): ImageRegion | undefined {
         // CSS Images 4 §2.5.2: the part of the image that the fragment of its address names, as fractions of its two sizes;
         // undefined for a fragment that is not understood or not valid for the image.
-        const hash: number = href.indexOf("#");
-        if (hash < 0 || hash === href.length - 1) {
+        const named: string = this.parameters.without(href);
+        const hash: number = named.indexOf("#");
+        if (hash < 0 || hash === named.length - 1) {
             return WHOLE_REGION;
         }
-        const found: RegExpExecArray | null = SPATIAL_FRAGMENT.exec(href.substring(hash + 1));
+        const found: RegExpExecArray | null = SPATIAL_FRAGMENT.exec(named.substring(hash + 1));
         const percent: boolean = found?.[1] === "percent:";
         const size: ImageSize | undefined = found === null || percent ? undefined : this.size(href);
         const width: number | undefined = percent ? 100 : size?.width;
@@ -477,7 +481,36 @@ export class ImageFormats {
         if (ratio !== undefined && (!(ratio > 0) || !Number.isFinite(ratio))) {
             ratio = undefined;
         }
+        const inner: readonly [number, number] | undefined = this.internalSize(href, values["frame-sizing"]);
+        if (inner !== undefined) {
+            // CSS Sizing 4 §5.3: the intrinsic size takes the dimension that frame-sizing names from the internal layout intrinsic size; the
+            // other dimension is determined normally, and logical directions follow the writing mode of the element.
+            const sizing: CssValue = values["frame-sizing"];
+            const keyword: string = sizing.kind === "ident" ? sizing.lower : "";
+            const mode: CssValue | undefined = values["writing-mode"];
+            const vertical: boolean = mode !== undefined && mode.kind === "ident" && !mode.lower.startsWith("horizontal");
+            const horizontal: boolean = keyword === "content-width" || (keyword === "content-inline-size" && !vertical) || (keyword === "content-block-size" && vertical);
+            if (horizontal) {
+                width = inner[0] * zoom;
+            } else {
+                height = inner[1] * zoom;
+            }
+        }
         return [width, height, ratio];
+    }
+
+    private internalSize(href: string, sizing: CssValue | undefined): readonly [number, number] | undefined {
+        if (sizing === undefined || sizing.kind !== "ident" || !sizing.lower.startsWith("content-")) {
+            return undefined;
+        }
+        let found: readonly [number, number] | undefined;
+        if (href.startsWith(ELEMENT_SCHEME)) {
+            return this.format(href)?.content?.(NO_READ, href);
+        }
+        this.reading(href, (read: ImageReader) => {
+            found = this.recognized(href, read)?.content?.(read, href);
+        });
+        return found;
     }
 
     private snapped(dppx: number): number {
@@ -597,7 +630,7 @@ export class ImageFormats {
             return this.remote.retrieveBytes(href);
         }
         try {
-            return readFileSync(href.startsWith("file:") ? fileURLToPath(href) : href);
+            return readFileSync(href.startsWith("file:") ? fileURLToPath(href) : this.parameters.without(href));
         } catch {
             return undefined;
         }
@@ -759,7 +792,7 @@ export class ImageFormats {
         }
         let descriptor: number | undefined;
         try {
-            descriptor = openSync(href.startsWith("file:") ? fileURLToPath(href) : href, "r");
+            descriptor = openSync(href.startsWith("file:") ? fileURLToPath(href) : this.parameters.without(href), "r");
             // A directory opens, and only reading it fails.
             readSync(descriptor, Buffer.alloc(1), 0, 1, 0);
         } catch {

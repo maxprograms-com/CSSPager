@@ -342,6 +342,7 @@ const PAGE_BREAKS: ReadonlySet<string> = new Set<string>(["page", "left", "right
 const COLUMN_BREAKS: ReadonlySet<string> = new Set<string>(["column", "always", "avoid-column"]);
 const MINIMUM_FRAGMENTAINER: number = 1;
 const PAGE_CONTEXT: ReadonlyArray<string> = ["page"];
+const MAX_HIDDEN_FRAGMENTS: number = 256;
 const REGION: string = "region";
 const REGION_BREAKS: ReadonlySet<string> = new Set<string>([REGION, "always"]);
 const NO_CALLS: ReadonlySet<ElementBox> = new Set<ElementBox>();
@@ -407,6 +408,8 @@ export class BlockLayout {
     readonly floatStack: FloatStack = new FloatStack(this.sizes);
     shapeImages?: (value: CssValue, style: ComputedStyle, width: number, height: number) => ImageAlpha | undefined;
     contentImages?: ImagePainter;
+    fragments?: (box: ElementBox, number: number) => ElementBox | null;
+    private readonly variantNumbers: WeakMap<ElementBox, number> = new WeakMap<ElementBox, number>();
     innerLayout?: (box: ElementBox, sizes: UsedSizes, inlineSize?: number) => BoxFragment | undefined;
     private readonly floatCopies: WeakMap<ElementBox, ElementBox> = new WeakMap<ElementBox, ElementBox>();
     private readonly pageCopies: WeakMap<ElementBox, ElementBox> = new WeakMap<ElementBox, ElementBox>();
@@ -2695,8 +2698,19 @@ export class BlockLayout {
                 continue;
             }
             if (this.isBlockLevel(node)) {
-                const resuming: BreakToken | undefined = continuation ?? (incoming !== undefined && incoming.child === index ? incoming.inner : undefined);
+                let resuming: BreakToken | undefined = continuation ?? (incoming !== undefined && incoming.child === index ? incoming.inner : undefined);
+                const continued: boolean = continuation !== undefined;
                 continuation = undefined;
+                let laying: ElementBox = node as ElementBox;
+                if (this.fragments !== undefined && node.kind === "box" && this.fragmentBox(node)) {
+                    const styled: readonly [ElementBox, BreakToken | undefined] | undefined = this.fragmentStyled(node, resuming, continued);
+                    if (styled === undefined) {
+                        index++;
+                        continue;
+                    }
+                    laying = styled[0];
+                    resuming = styled[1];
+                }
                 let filled: boolean = fragmenting !== undefined && fragmenting.filled;
                 let local: Candidate | undefined;
                 if (fragmenting !== undefined) {
@@ -2725,7 +2739,7 @@ export class BlockLayout {
                 index++;
                 const mark: Snapshot = this.snapshot(children);
                 this.clamps = budget;
-                const child: BoxFragment = this.child(node, inlineSize, shiftInline, shiftBlock, offset, pending, empty && adjoinsStart, sizes.blockSize, startTrim, through,
+                const child: BoxFragment = this.child(laying, inlineSize, shiftInline, shiftBlock, offset, pending, empty && adjoinsStart, sizes.blockSize, startTrim, through,
                     fragmenting === undefined || this.isMonolithic(node) ? undefined : room, resuming, fragmenting !== undefined && !filled && this.truncates(node, fragmenting));
                 if (fragmenting !== undefined && fragmenting.restart) {
                     break;
@@ -3267,6 +3281,71 @@ export class BlockLayout {
         return fragment;
     }
 
+    private fragmentStyled(node: ElementBox, resuming: BreakToken | undefined, continued: boolean): readonly [ElementBox, BreakToken | undefined] | undefined {
+        // CSS Overflow 4: the fragment boxes of an element are numbered from 1, a fragment with display: none is omitted and still counts, and what
+        // follows the break of one goes on in the next fragment box, styled by the rules of its number.
+        const known: number | undefined = resuming === undefined ? undefined : this.variantNumbers.get(resuming.box);
+        let number: number = known === undefined ? 1 : (continued ? known + 1 : known);
+        for (let hidden: number = 0; hidden < MAX_HIDDEN_FRAGMENTS; hidden++, number++) {
+            const variant: ElementBox | null = (this.fragments as (box: ElementBox, number: number) => ElementBox | null)(node, number);
+            if (variant === null) {
+                continue;
+            }
+            this.variantNumbers.set(variant, number);
+            if (resuming === undefined || !continued) {
+                return [variant, resuming];
+            }
+            // A new fragment box has its whole block size, so what the one before it consumed is not carried over.
+            const moved: BreakToken = variant === resuming.box ? resuming : this.fragmentToken(resuming, this.counterparts(resuming.box, variant, new Map<ElementBox, ElementBox>()));
+            return [variant, { ...moved, consumed: 0 }];
+        }
+        return undefined;
+    }
+
+    private counterparts(from: ElementBox, to: ElementBox, found: Map<ElementBox, ElementBox>): Map<ElementBox, ElementBox> {
+        found.set(from, to);
+        const count: number = Math.min(from.children.length, to.children.length);
+        for (let index: number = 0; index < count; index++) {
+            const first: BoxNode = from.children[index];
+            const second: BoxNode = to.children[index];
+            if (first.kind === "box" && second.kind === "box") {
+                this.counterparts(first, second, found);
+            }
+        }
+        return found;
+    }
+
+    private fragmentToken(token: BreakToken, found: ReadonlyMap<ElementBox, ElementBox>): BreakToken {
+        // The positions in a token are indexes of the boxes and of the text, which another fragment box of the same element shares.
+        const moved: BreakToken = { ...token, box: found.get(token.box) ?? token.box };
+        if (token.inner !== undefined) {
+            moved.inner = this.fragmentToken(token.inner, found);
+        }
+        if (token.parallel !== undefined) {
+            moved.parallel = token.parallel.map((parallel: BreakToken): BreakToken => this.fragmentToken(parallel, found));
+        }
+        if (token.discards !== undefined) {
+            moved.discards = found.get(token.discards) ?? token.discards;
+        }
+        if (token.floats !== undefined) {
+            moved.floats = token.floats.map((float: readonly [ElementBox, number]): readonly [ElementBox, number] => [found.get(float[0]) ?? float[0], float[1]]);
+        }
+        if (token.positioned !== undefined) {
+            moved.positioned = token.positioned.map((carry: PositionedCarry): PositionedCarry => {
+                const copy: PositionedCarry = { ...carry, box: found.get(carry.box) ?? carry.box };
+                if (carry.token !== undefined) {
+                    copy.token = this.fragmentToken(carry.token, found);
+                }
+                const context: AnchorContext | undefined = this.carriedContexts.get(carry);
+                if (context !== undefined) {
+                    this.carriedContexts.set(copy, context);
+                }
+                return copy;
+            });
+        }
+        return moved;
+    }
+
     private regionRun(box: ElementBox, given: UsedSizes, inlineSize: number, inlineOffset: number, independent: boolean, originInline: number, originBlock: number,
         trim: TextEdges | undefined, space: number | undefined, incoming: BreakToken | undefined): BoxFragment | undefined {
         // CSS Overflow 4 §5.3: with discard "The box becomes a fragmentation container that captures region breaks"; when what is left of it
@@ -3327,7 +3406,14 @@ export class BlockLayout {
     private discards(box: ElementBox): boolean {
         // CSS Overflow 4 §5.3: continue applies to "block containers and multicol containers"; -webkit-discard "only takes effect if the computed
         // value of the display property on the parent is -webkit-box or -webkit-inline-box", and the display grammar has neither.
-        return !box.replaced && this.displays.isBlockContainer(box.display) && (this.keyword(box.style.values["continue"]) === "discard" || this.fragmentBox(box));
+        return !box.replaced && this.displays.isBlockContainer(box.display) && (this.keyword(box.style.values["continue"]) === "discard" || this.paginates(box) || this.fragmentBox(box));
+    }
+
+    private paginates(box: ElementBox): boolean {
+        // CSS Overflow 4 §5.3: paginate "creates a paginated view inside the element similar to the way that overflow: scroll creates a
+        // scrollable view"; a printed page shows the first page of that view, and the pages after it are not reachable. Layout containment
+        // computes it to overflow.
+        return this.keyword(box.style.values["continue"]) === "paginate" && (this.containment(box) & DisplayTypes.LAYOUT_CONTAINMENT) === 0;
     }
 
     private fragmentBox(box: ElementBox): boolean {

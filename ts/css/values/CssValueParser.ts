@@ -13,6 +13,7 @@
 import type { CssNode, FunctionNode, Value } from "css-tree";
 import { AsciiCase } from "../AsciiCase.js";
 import { CssIdentifierEscaping } from "../CssIdentifierEscaping.js";
+import { LinkParameters } from "../LinkParameters.js";
 import { CalcParser } from "./CalcParser.js";
 import { ColorSpaces } from "./ColorSpaces.js";
 import type { CalcNode, CssValue } from "./CssValue.js";
@@ -27,6 +28,7 @@ export class CssValueParser {
     private readonly asciiCase: AsciiCase = new AsciiCase();
     private readonly escaping: CssIdentifierEscaping = new CssIdentifierEscaping();
     private readonly calcParser: CalcParser = new CalcParser();
+    private readonly parameters: LinkParameters = new LinkParameters();
 
     parse(value: Value): CssValue | undefined {
         return this.parseSequence(value.children.toArray());
@@ -131,8 +133,10 @@ export class CssValueParser {
         }
         // CSS Values 4 §4.5: <url> = <url()> | <src()>, and src() gives its URL as a string followed by modifiers.
         const first: CssValue = content.kind === "list" && content.separator === "space" ? content.items[0] : content;
-        if (name === "src" && first.kind === "string") {
-            return { kind: "url", href: first.value };
+        if ((name === "src" || name === "url") && first.kind === "string") {
+            // CSS Linked Parameters 1 §2.3: the param() modifiers of the URL give link parameters, after those of its fragment.
+            const modifiers: ReadonlyArray<CssValue> = content.kind === "list" && content.separator === "space" ? content.items.slice(1) : [];
+            return { kind: "url", href: this.parameters.after(first.value, modifiers.map((modifier: CssValue) => this.parameters.entry(modifier)).filter((entry: string | undefined): entry is string => entry !== undefined)) };
         }
         const args: ReadonlyArray<CssValue> = content.kind === "list" && content.separator === "comma" ? content.items : [content];
         return { kind: "function", name, args };

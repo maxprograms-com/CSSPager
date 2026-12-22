@@ -70,6 +70,7 @@ export interface CompoundSelector {
     lang?: ReadonlyArray<ReadonlyArray<string>>;
     dir?: ReadonlyArray<Direction>;
     localLinks?: ReadonlyArray<number>;
+    fragment?: AnPlusB;
     never: boolean;
 }
 
@@ -82,5 +83,6 @@ export interface CompiledSelectorStep {
 export interface CompiledSelector {
     steps: ReadonlyArray<CompiledSelectorStep>;
     pseudoElement?: string;
+    inFragments?: boolean;
     specificity: readonly [number, number, number];
 }

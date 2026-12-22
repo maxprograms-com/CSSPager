@@ -518,6 +518,11 @@ export class PdfGenerator {
         let letters: FirstLetterBoxes | undefined;
         const layout: BlockLayout = new BlockLayout(input.metrics, text, images, (box: ElementBox, inlineSize: number, blockSize?: number): boolean =>
             this.containerContents(boxBuilder, whiteSpace, letters as FirstLetterBoxes, text, box, inlineSize, blockSize));
+        layout.fragments = (box: ElementBox, number: number): ElementBox | null => boxBuilder.fragmentOf(box, number, (variant: ElementBox): void => {
+            const sequences: Array<InlineSequence> = whiteSpace.process(variant);
+            (letters as FirstLetterBoxes).apply(variant, sequences);
+            text.prepare(sequences);
+        });
         // CSS Shapes 1 §6.1: shape-outside takes the alpha of any <image>, which the painter of images computes for gradients and cross-fades too.
         const shapes: ImagePainter = new ImagePainter(images, new BoxSizes((): number | undefined => undefined), document, colors);
         layout.shapeImages = (value: CssValue, style: ComputedStyle, width: number, height: number): ImageAlpha | undefined => shapes.alpha(value, style, width, height);

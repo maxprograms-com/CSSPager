@@ -38,12 +38,14 @@ interface MutableCompound {
     lang?: Array<ReadonlyArray<string>>;
     dir?: Array<Direction>;
     localLinks?: Array<number>;
+    fragment?: AnPlusB;
     never: boolean;
 }
 
 interface Compiled {
     steps: Array<CompiledSelectorStep>;
     pseudoElement?: string;
+    inFragments?: boolean;
     specificity: Specificity;
 }
 
@@ -96,6 +98,8 @@ const COMBINATORS: ReadonlyMap<string, Combinator> = new Map<string, Combinator>
 
 const NO_SPECIFICITY: Specificity = [0, 0, 0];
 
+const FRAGMENT_NAME: RegExp = /^nth-fragment\((-?\d+),(-?\d+)\)$/;
+
 class InvalidSelector extends Error {
 }
 
@@ -103,6 +107,7 @@ export class SelectorCompiler {
 
     static readonly WHOLE_URL: number = -1;
     static readonly DEFAULT_NAMESPACE: string = "";
+    static readonly FRAGMENT: string = "nth-fragment";
 
     private readonly escaping: CssIdentifierEscaping = new CssIdentifierEscaping();
     private readonly asciiCase: AsciiCase = new AsciiCase();
@@ -135,13 +140,29 @@ export class SelectorCompiler {
             // Selectors 4 §3.4: a relative selector starts with a combinator; without one it is a descendant combinator.
             components.shift();
         }
+        let inFragments: boolean = false;
         for (const component of components) {
+            const fragment: RegExpMatchArray | null = pseudoElements.length === 1 && component.type === "Combinator" ? pseudoElements[0].match(FRAGMENT_NAME) : null;
+            if (fragment !== null && component.type === "Combinator") {
+                // CSS Overflow 4 "Styling inside fragments": the pseudo-element may be attached to a part of the selector other than the subject.
+                compound.fragment = { a: Number(fragment[1]), b: Number(fragment[2]) };
+                compound.never = compound.never || !pseudoMatches;
+                pseudoMatches = true;
+                pseudoElements.length = 0;
+                inFragments = true;
+                steps.push(this.step(compound, link));
+                compounds.push(compound);
+                compound = this.emptyCompound();
+                link = this.link(component.name, namespaces);
+                empty = true;
+                continue;
+            }
             if (pseudoElements.length > 0) {
                 // Selectors 4 §3.6.3 and §3.6.4: after a pseudo-element only its sub-pseudo-elements and the pseudo-classes
                 // that describe its state may follow.
                 if (this.isPseudoElement(component)) {
                     pseudoElements.push(this.pseudoElementName(component as PseudoElementSelector | PseudoClassSelector, pseudoElements));
-                    specificity[2]++;
+                    this.countPseudoElement(specificity, pseudoElements[pseudoElements.length - 1]);
                 } else if (component.type === "PseudoClassSelector") {
                     const state: State = this.pseudoState(component);
                     pseudoMatches = pseudoMatches && state.matches;
@@ -177,14 +198,14 @@ export class SelectorCompiler {
                 case "PseudoClassSelector":
                     if (this.isPseudoElement(component)) {
                         pseudoElements.push(this.pseudoElementName(component, pseudoElements));
-                        specificity[2]++;
+                        this.countPseudoElement(specificity, pseudoElements[pseudoElements.length - 1]);
                     } else {
                         this.addSpecificity(specificity, this.applyPseudoClass(component, this.asciiCase.foldLower(component.name), compound, namespaces));
                     }
                     break;
                 case "PseudoElementSelector":
                     pseudoElements.push(this.pseudoElementName(component, pseudoElements));
-                    specificity[2]++;
+                    this.countPseudoElement(specificity, pseudoElements[pseudoElements.length - 1]);
                     break;
                 case "NestingSelector":
                     // CSS Nesting 1 §4: outside a nested rule the nesting selector represents :scope.
@@ -216,7 +237,11 @@ export class SelectorCompiler {
         steps.push(this.step(compound, link));
         compounds.push(compound);
         this.applyDefaultNamespace(compounds, namespaces, exempt);
-        return pseudoElements.length === 0 ? { steps, specificity } : { steps, pseudoElement: pseudoElements.join("::"), specificity };
+        const result: Compiled = pseudoElements.length === 0 ? { steps, specificity } : { steps, pseudoElement: pseudoElements.join("::"), specificity };
+        if (inFragments) {
+            result.inFragments = true;
+        }
+        return result;
     }
 
     private step(compound: MutableCompound, link?: Link): CompiledSelectorStep {
@@ -228,6 +253,11 @@ export class SelectorCompiler {
             step.reference = link.reference;
         }
         return step;
+    }
+
+    private countPseudoElement(specificity: Specificity, name: string): void {
+        // CSS Overflow 4: "::nth-fragment() pseudo-element adds the specificity of a pseudo-class".
+        specificity[name.startsWith(SelectorCompiler.FRAGMENT + "(") ? 1 : 2]++;
     }
 
     private isPseudoElement(component: CssNode): boolean {
@@ -242,6 +272,14 @@ export class SelectorCompiler {
         const name: string = this.asciiCase.foldLower(component.name);
         if (component.children !== null) {
             // CSS Pseudo-Elements 4 §3.1: ::highlight( <custom-ident> ).
+            if (name === "nth-fragment" && path.length === 0) {
+                // CSS Overflow 4 "The ::nth-fragment() pseudo-element": the argument has the syntax of the argument of :nth-child().
+                const expression: AnPlusB | undefined = this.anPlusBParser.parse(this.argumentText(component));
+                if (expression === undefined) {
+                    throw new InvalidSelector();
+                }
+                return SelectorCompiler.FRAGMENT + "(" + expression.a + "," + expression.b + ")";
+            }
             const identifier: string | undefined = name === "highlight" && path.length === 0 ? this.customIdent(this.argumentText(component)) : undefined;
             if (identifier === undefined) {
                 throw new InvalidSelector();

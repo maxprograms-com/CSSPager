@@ -57,7 +57,6 @@ const STYLE_RANKS: ReadonlyArray<string> = ["inset", "groove", "outset", "ridge"
 const ROW_GROUPS: ReadonlySet<string> = new Set<string>(["table-row-group", "table-header-group", "table-footer-group"]);
 const UNFRAGMENTED: readonly [number, number, boolean] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, false];
 const TOLERANCE: number = 0.001;
-const PROPORTIONAL: ReadonlyArray<boolean> = [true, false, true, false, false];
 const MISSING_CELL: DisplayType = { internal: "table-cell", outer: "block", inner: "flow-root", listItem: false };
 const HIDDEN: ReadonlySet<string> = new Set<string>(["hidden", "collapse", "force-hidden"]);
 const OUT_OF_FLOW: ReadonlySet<Placement> = new Set<Placement>(["absolute", "fixed", "running", "footnote", "page-float"]);
@@ -776,35 +775,15 @@ export class TableLayout {
         return fragment.blockSize - (this.side(end, fragment.border) + this.side(end, fragment.padding));
     }
 
-    private weights(measure: Float64Array, constrained: Uint8Array, originating: Uint8Array, from: number, to: number): Float64Array {
-        // CSS Tables 3 §3.9.3.2, no track having an intrinsic percentage width: the first rule whose tracks exist decides, each
-        // in proportion to its max-content size or equally.
-        const rules: ReadonlyArray<(track: number) => boolean> = [
-            (track: number): boolean => constrained[track] === 0 && originating[track] !== 0 && measure[track] > 0,
-            (track: number): boolean => constrained[track] === 0 && originating[track] !== 0,
-            (track: number): boolean => constrained[track] !== 0 && measure[track] > 0,
-            (track: number): boolean => originating[track] !== 0,
-            (): boolean => true
-        ];
-        const weights: Float64Array = new Float64Array(to - from);
-        for (const [rule, applies] of rules.entries()) {
-            let count: number = 0;
-            let total: number = 0;
-            for (let track: number = from; track < to; track++) {
-                if (applies(track)) {
-                    count++;
-                    total += measure[track];
-                }
-            }
-            if (count === 0) {
-                continue;
-            }
-            for (let track: number = from; track < to; track++) {
-                weights[track - from] = !applies(track) ? 0 : (PROPORTIONAL[rule] ? measure[track] / total : 1 / count);
-            }
-            return weights;
+    private contribution(style: ComputedStyle): number {
+        // CSS Tables 3 §3.8.2: min(percentage width, percentage max-width), where a width that is not a percentage counts as 0%
+        // and a max-width that is not a percentage as infinite.
+        const width: CssValue | undefined = style.values["inline-size"];
+        if (width === undefined || width.kind !== "percentage") {
+            return 0;
         }
-        return weights;
+        const maximum: CssValue | undefined = style.values["max-inline-size"];
+        return maximum !== undefined && maximum.kind === "percentage" ? Math.min(width.value, maximum.value) : width.value;
     }
 
     private stretch(grid: Grid, row: BoxFragment, extra: number): void {
@@ -1090,9 +1069,8 @@ export class TableLayout {
         const tableFrame: number = this.sizes.frame(box.style);
         for (const origins of grid.cells) {
             for (const slot of origins) {
-                const share: CssValue | undefined = slot.cell.style.values["inline-size"];
-                if (share !== undefined && share.kind === "percentage" && hidden[slot.column] === 0) {
-                    percents[slot.column] = Math.max(percents[slot.column], share.value);
+                if (hidden[slot.column] === 0) {
+                    percents[slot.column] = Math.max(percents[slot.column], this.contribution(slot.cell.style));
                 }
                 const sizes: UsedSizes = this.sizes.of(slot.cell.style);
                 // The edges of a cell are on the sides of its own writing mode, and the collapsed borders on those of the table.
@@ -1125,17 +1103,38 @@ export class TableLayout {
                     maximum[column] = Math.max(minimum[column], width);
                     constrained[column] = 1;
                 }
-                const share: CssValue | undefined = element.style.values["inline-size"];
-                if (share !== undefined && share.kind === "percentage" && column < grid.count && hidden[column] === 0) {
-                    percents[column] = Math.max(percents[column], share.value);
+                if (column < grid.count && hidden[column] === 0) {
+                    percents[column] = Math.max(percents[column], this.contribution(element.style));
                 }
             }
         }
+        if (grid.columnGroups !== undefined) {
+            for (const [column, element] of grid.columnGroups) {
+                if (column >= grid.count) {
+                    continue;
+                }
+                const width: number | undefined = this.sizes.of(element.style).inlineSize;
+                if (width !== undefined) {
+                    minimum[column] = Math.max(minimum[column], width);
+                    maximum[column] = Math.max(maximum[column], width);
+                    constrained[column] = 1;
+                }
+                if (hidden[column] === 0) {
+                    percents[column] = Math.max(percents[column], this.contribution(element.style));
+                }
+            }
+        }
+        // CSS Tables 3 §3.8.3: the intrinsic percentage width of a column is at most 100% minus that of the columns before it.
+        let assigned: number = 0;
         for (let column: number = 0; column < grid.count; column++) {
             if (hidden[column] === 1) {
                 minimum[column] = 0;
                 maximum[column] = 0;
+                percents[column] = 0;
+                continue;
             }
+            percents[column] = Math.max(0, Math.min(percents[column], 100 - assigned));
+            assigned += percents[column];
         }
         // The widths of a table are asked for more than once while it is laid out, and measuring its cells is the costly part.
         this.measured = [box, [minimum, maximum], limit];
@@ -1144,70 +1143,86 @@ export class TableLayout {
     }
 
     private distributed(box: ElementBox, tracks: readonly [Float64Array, Float64Array], space: number): Float64Array {
-        // CSS 2 §17.5.2.2: no column is narrower than its minimum, and between the minimum and the maximum widths of the table
-        // each column takes its share of the room; CSS Tables 3 §3.9.3.2 shares the room beyond the maximum by its rules.
+        // CSS Tables 3 §3.9.3: four sizing-guesses, the used widths being the linear combination of the two that bound the assignable
+        // width, or the max-content guess plus the excess width distributed by §3.9.3.2.
         const count: number = tracks[0].length;
-        const widths: Float64Array = new Float64Array(count);
-        const flags: readonly [ElementBox, Uint8Array, Uint8Array, Float64Array, Uint8Array] | undefined = this.constraints !== undefined && this.constraints[0] === box ? this.constraints : undefined;
-        // CSS Tables 3 §3.9.3.2: a column with a percentage width takes that share of the table, scaled down when the shares pass 100%,
-        // and the other columns share what is left; a collapsed column takes no room.
-        const percents: Float64Array | undefined = flags?.[3];
-        const hidden: Uint8Array | undefined = flags?.[4];
-        let total: number = 0;
+        const flags: readonly [ElementBox, Uint8Array, Uint8Array, Float64Array, Uint8Array] = this.constraints !== undefined && this.constraints[0] === box ? this.constraints
+            : [box, new Uint8Array(count), new Uint8Array(count).fill(1), new Float64Array(count), new Uint8Array(count)];
+        const constrained: Uint8Array = flags[1];
+        const percents: Float64Array = flags[3];
+        const hidden: Uint8Array = flags[4];
+        const guesses: Array<Float64Array> = [new Float64Array(count), new Float64Array(count), new Float64Array(count), new Float64Array(count)];
+        const sums: Array<number> = [0, 0, 0, 0];
         for (let column: number = 0; column < count; column++) {
-            total += percents === undefined || hidden?.[column] === 1 ? 0 : percents[column];
-        }
-        const scale: number = total > 100 ? 100 / total : 1;
-        const free: Uint8Array = new Uint8Array(count);
-        let rest: number = space;
-        let freeCount: number = 0;
-        let taken: number = 0;
-        for (let column: number = 0; column < count; column++) {
-            if (hidden?.[column] === 1) {
+            if (hidden[column] === 1) {
                 continue;
             }
-            if (percents !== undefined && percents[column] > 0) {
-                widths[column] = Math.max(tracks[0][column], percents[column] * scale / 100 * space);
-                rest -= widths[column];
-                taken += widths[column];
-            } else {
-                free[column] = 1;
-                freeCount++;
+            const minimum: number = tracks[0][column];
+            const maximum: number = tracks[1][column];
+            const percent: boolean = percents[column] > 0;
+            const share: number = Math.max(percents[column] / 100 * space, minimum);
+            guesses[0][column] = minimum;
+            guesses[1][column] = percent ? share : minimum;
+            guesses[2][column] = percent ? share : (constrained[column] === 1 ? maximum : minimum);
+            guesses[3][column] = percent ? share : maximum;
+            for (let guess: number = 0; guess < guesses.length; guess++) {
+                sums[guess] += guesses[guess][column];
             }
         }
-        let least: number = 0;
-        let most: number = 0;
-        for (let column: number = 0; column < count; column++) {
-            least += free[column] === 1 ? tracks[0][column] : 0;
-            most += free[column] === 1 ? tracks[1][column] : 0;
+        if (space <= sums[0]) {
+            return guesses[0];
         }
-        for (let column: number = 0; column < count; column++) {
-            if (free[column] === 0) {
-                continue;
+        if (space <= sums[3]) {
+            let low: number = 0;
+            while (low < 2 && space > sums[low + 1]) {
+                low++;
             }
-            if (rest <= least) {
-                widths[column] = tracks[0][column];
-            } else if (rest < most) {
-                widths[column] = tracks[0][column] + (tracks[1][column] - tracks[0][column]) * (rest - least) / (most - least);
-            } else {
-                widths[column] = tracks[1][column];
-            }
-        }
-        if (rest > most && freeCount > 0) {
-            const weights: Float64Array = flags === undefined ? new Float64Array(count).fill(1 / count) : this.weights(tracks[1], flags[1], flags[2], 0, count);
-            let share: number = 0;
+            const span: number = sums[low + 1] - sums[low];
+            const weight: number = span > 0 ? (space - sums[low]) / span : 0;
+            const widths: Float64Array = new Float64Array(count);
             for (let column: number = 0; column < count; column++) {
-                share += free[column] === 1 ? weights[column] : 0;
+                widths[column] = guesses[low][column] + (guesses[low + 1][column] - guesses[low][column]) * weight;
             }
-            for (let column: number = 0; column < count; column++) {
-                if (free[column] === 1) {
-                    widths[column] += (rest - most) * (share > 0 ? weights[column] / share : 1 / freeCount);
+            return widths;
+        }
+        return this.excess(tracks[1], flags, guesses[3], space - sums[3]);
+    }
+
+    private excess(maximum: Float64Array, flags: readonly [ElementBox, Uint8Array, Uint8Array, Float64Array, Uint8Array], widths: Float64Array, extra: number): Float64Array {
+        // CSS Tables 3 §3.9.3.2, the rules for distributing excess width to columns, in the order of the specification.
+        const constrained: Uint8Array = flags[1];
+        const originating: Uint8Array = flags[2];
+        const percents: Float64Array = flags[3];
+        const hidden: Uint8Array = flags[4];
+        const rules: ReadonlyArray<(column: number) => boolean> = [
+            (column: number): boolean => constrained[column] === 0 && originating[column] !== 0 && percents[column] === 0 && maximum[column] > 0,
+            (column: number): boolean => constrained[column] === 0 && originating[column] !== 0 && percents[column] === 0,
+            (column: number): boolean => constrained[column] !== 0 && percents[column] === 0 && maximum[column] > 0,
+            (column: number): boolean => percents[column] > 0,
+            (column: number): boolean => originating[column] !== 0,
+            (): boolean => true
+        ];
+        const measures: ReadonlyArray<((column: number) => number) | undefined> = [
+            (column: number): number => maximum[column], undefined, (column: number): number => maximum[column], (column: number): number => percents[column], undefined, undefined
+        ];
+        for (const [index, applies] of rules.entries()) {
+            let count: number = 0;
+            let total: number = 0;
+            for (let column: number = 0; column < widths.length; column++) {
+                if (hidden[column] === 0 && applies(column)) {
+                    count++;
+                    total += measures[index]?.(column) ?? 1;
                 }
             }
-        } else if (rest > 0 && freeCount === 0 && taken > 0) {
-            for (let column: number = 0; column < count; column++) {
-                widths[column] += rest * widths[column] / taken;
+            if (count === 0) {
+                continue;
             }
+            for (let column: number = 0; column < widths.length; column++) {
+                if (hidden[column] === 0 && applies(column)) {
+                    widths[column] += extra * (measures[index]?.(column) ?? 1) / total;
+                }
+            }
+            break;
         }
         return widths;
     }

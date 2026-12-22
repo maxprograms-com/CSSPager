@@ -163,6 +163,9 @@ export class BoxBuilder {
     private readonly firstLetterRules: boolean;
     private readonly firstLines: Map<ElementBox, Context> = new Map<ElementBox, Context>();
     private readonly deferrals: Map<ElementBox, Deferral> = new Map<ElementBox, Deferral>();
+    private readonly fragmentSources: Map<ElementBox, Deferral> = new Map<ElementBox, Deferral>();
+    private readonly fragmentVariants: Map<ElementBox, Map<number, ElementBox | null>> = new Map<ElementBox, Map<number, ElementBox | null>>();
+    private readonly fragmentRules: boolean;
     private readonly firstLineRules: boolean;
     private readonly contexts: Map<SourceElement, Context> = new Map<SourceElement, Context>();
     private readonly beforeRules: boolean;
@@ -214,6 +217,7 @@ export class BoxBuilder {
         if (this.firstLineRules) {
             computer.remember();
         }
+        this.fragmentRules = cascade.usesFragments();
         this.beforeRules = cascade.usesPseudoElement("before");
         this.afterRules = cascade.usesPseudoElement("after");
     }
@@ -236,7 +240,7 @@ export class BoxBuilder {
         return empty;
     }
 
-    private style(element: SourceElement, parent?: ComputedStyle, root?: ComputedStyle, pseudoElement?: string, containers?: Context): ComputedStyle {
+    private style(element: SourceElement, parent?: ComputedStyle, root?: ComputedStyle, pseudoElement?: string, containers?: Context, fragment?: number): ComputedStyle {
         // CSS Conditional 5 §5: the query containers of an element are its ancestors, and those of a pseudo-element the inclusive
         // ancestors of its originating element.
         const candidates: () => Iterable<QueryContainer> = (): Iterable<QueryContainer> => this.containers(containers);
@@ -246,7 +250,7 @@ export class BoxBuilder {
         }
         const holds: (queries: ReadonlyArray<ContainerQuery>) => boolean = (queries: ReadonlyArray<ContainerQuery>) =>
             this.computer.containersHold(queries, candidates, this.viewport);
-        const cascaded: Map<string, DeclaredValue> = this.cascade.element(element, holds, pseudoElement);
+        const cascaded: Map<string, DeclaredValue> = fragment === undefined ? this.cascade.element(element, holds, pseudoElement) : this.cascade.fragment(element, holds, fragment);
         const style: ComputedStyle = this.computer.compute(StyleComputer.input(cascaded, this.viewport, candidates, parent, root, element, pseudoElement));
         // CSS Anchor Positioning 1 §6.1: each entry of position-try-fallbacks of an absolutely positioned box is a position option, the styles that a
         // @position-try rule puts in the Position Fallback Origin, a try tactic that layout runs on them in the writing mode of the containing block, or a position-area.
@@ -447,6 +451,14 @@ export class BoxBuilder {
         this.assignStrings(boxes, strings === undefined ? leading : (leading === undefined ? strings : [...leading, ...strings]));
         this.keepState(boxes, counters, start);
         const first: BoxNode = boxes[0];
+        if (this.fragmentRules && !deferred && first.kind === "box" && !replaced && this.displays.isBlockContainer(display) && !first.replaced
+            && style.values["continue"]?.kind === "ident" && (style.values["continue"] as IdentValue).lower === "fragments") {
+            const source: Deferral = { context, display, depth };
+            if (items !== undefined) {
+                source.items = items;
+            }
+            this.fragmentSources.set(first, source);
+        }
         if (deferred && first.kind === "box") {
             first.queryContainer = true;
             const deferral: Deferral = { context, display, depth };
@@ -611,6 +623,58 @@ export class BoxBuilder {
         this.content.quoteDepth = depth;
         this.linkCalls();
         return true;
+    }
+
+    fragmentOf(box: ElementBox, number: number, prepare: (variant: ElementBox) => void): ElementBox | null {
+        // CSS Overflow 4: each fragment box is styled by the rules of its element and those of its ::nth-fragment() pseudo-elements, and its
+        // content inherits from that style; the box is built again from its source with the style of the fragment. null stands for display: none.
+        const source: Deferral | undefined = this.fragmentSources.get(box);
+        if (source === undefined) {
+            return box;
+        }
+        let variants: Map<number, ElementBox | null> | undefined = this.fragmentVariants.get(box);
+        if (variants === undefined) {
+            variants = new Map<number, ElementBox | null>();
+            this.fragmentVariants.set(box, variants);
+        }
+        const known: ElementBox | null | undefined = variants.get(number);
+        if (known !== undefined) {
+            return known;
+        }
+        const parent: Context | undefined = source.context.parent;
+        const style: ComputedStyle = this.style(source.context.element, parent?.style, parent?.root, undefined, parent, number);
+        if (this.displays.parse(style.values["display"]).box === "none") {
+            variants.set(number, null);
+            return null;
+        }
+        const context: Context = { ...source.context, style };
+        const previous: CounterSet = this.previous;
+        const pending: Array<NamedString> = this.pendingStrings;
+        const depth: number = this.content.quoteDepth;
+        this.previous = context.counters;
+        this.pendingStrings = [];
+        this.content.quoteDepth = source.depth;
+        this.cascade.enterFragment(context.element, number);
+        let children: Array<BoxNode>;
+        try {
+            children = this.contentsOf(context, source.display, source.items);
+        } finally {
+            this.cascade.leaveFragment(context.element);
+        }
+        const variant: ElementBox = { ...box, style, children: [] };
+        delete variant.inline;
+        this.fill(variant, source.display, children);
+        if (this.firstLetterRules || this.firstLineRules) {
+            this.registerFirstLetter(variant, context);
+            this.registerFirstLine(variant, context);
+        }
+        this.previous = previous;
+        this.pendingStrings = pending;
+        this.content.quoteDepth = depth;
+        this.linkCalls();
+        prepare(variant);
+        variants.set(number, variant);
+        return variant;
     }
 
     private forget(nodes: ReadonlyArray<BoxNode>): void {

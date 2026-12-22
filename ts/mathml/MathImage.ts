@@ -216,6 +216,12 @@ export class MathImage implements ImageFormat {
         return size;
     }
 
+    content(read: ImageReader, href: string): readonly [number, number] | undefined {
+        // CSS Sizing 4 §5.3: the internal layout intrinsic size of a MathML document is the size of its laid out math box.
+        const size: ImageSize | undefined = this.size(read, href);
+        return size === undefined || size.width === undefined || size.height === undefined ? undefined : [size.width, size.height];
+    }
+
     key(drawing: ImageDrawing, href: string): string {
         // CSS Backgrounds 3 §2.5: a fixed background in a formula of the document is placed by the page box, so each place of the page box is a
         // drawing of its own; a formula file is a document whose viewport is the image itself.

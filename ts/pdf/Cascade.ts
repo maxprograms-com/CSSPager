@@ -14,8 +14,9 @@ import { AnPlusBParser } from "../css/AnPlusBParser.js";
 import { AsciiCase } from "../css/AsciiCase.js";
 import type { CompiledSelector } from "../css/CompiledSelector.js";
 import { DeclarationReader } from "../css/DeclarationReader.js";
+import { FirstLetterProperties } from "../css/FirstLetterProperties.js";
 import type {
-    ContainerQuery, CssWideKeyword, Declaration, DeclaredValue, MarginBoxName, MarginRule, PageNth, PageRule, PageSelector, PositionTryRule, Scope, StyleRule
+    AnPlusB, ContainerQuery, CssWideKeyword, Declaration, DeclaredValue, MarginBoxName, MarginRule, PageNth, PageRule, PageSelector, PositionTryRule, Scope, StyleRule
 } from "../css/Stylesheet.js";
 import { PropertyTable } from "../css/PropertyTable.js";
 import type { CssValue } from "../css/values/CssValue.js";
@@ -47,6 +48,7 @@ interface ScopeMatch {
     proximity: number;
 }
 
+const FRAGMENT_NAME: RegExp = /^nth-fragment\((-?\d+),(-?\d+)\)$/;
 const UNSCOPED: number = Number.POSITIVE_INFINITY;
 const NO_SCOPE: ReadonlyArray<ScopeMatch> = [{ proximity: UNSCOPED }];
 const NO_SPECIFICITY: readonly [number, number, number] = [0, 0, 0];
@@ -59,9 +61,12 @@ export class Cascade {
     private readonly links: LinkResolver;
     private readonly anPlusB: AnPlusBParser = new AnPlusBParser();
     private readonly asciiCase: AsciiCase = new AsciiCase();
+    private readonly letterProperties: FirstLetterProperties = new FirstLetterProperties();
     private readonly index: RuleIndex;
     private readonly userAgentRules: ReadonlySet<StyleRule>;
     private readonly pseudoElements: Set<string> = new Set<string>();
+    private readonly fragments: Array<readonly [string, AnPlusB]> = [];
+    private insideFragments: boolean = false;
     private readonly hints?: (element: SourceElement) => ReadonlyArray<Declaration>;
     private readonly attached?: (element: SourceElement) => ReadonlyArray<Declaration>;
     private hintsBlind: boolean = false;
@@ -85,8 +90,15 @@ export class Cascade {
         this.userAgentRules = new Set<StyleRule>(userAgentRules);
         for (const rule of [...userAgentRules, ...styleRules]) {
             for (const selector of rule.selectors) {
-                if (selector.pseudoElement !== undefined) {
+                if (selector.inFragments === true) {
+                    this.insideFragments = true;
+                }
+                if (selector.pseudoElement !== undefined && !this.pseudoElements.has(selector.pseudoElement)) {
                     this.pseudoElements.add(selector.pseudoElement);
+                    const found: RegExpMatchArray | null = selector.pseudoElement.match(FRAGMENT_NAME);
+                    if (found !== null) {
+                        this.fragments.push([selector.pseudoElement, { a: Number(found[1]), b: Number(found[2]) }]);
+                    }
                 }
             }
         }
@@ -197,18 +209,36 @@ export class Cascade {
         }
     }
 
+    usesFragments(): boolean {
+        return this.fragments.length > 0 || this.insideFragments;
+    }
+
+    enterFragment(element: SourceElement, number: number): void {
+        this.matcher.fragments.set(element, number);
+    }
+
+    leaveFragment(element: SourceElement): void {
+        this.matcher.fragments.delete(element);
+    }
+
+    fragment(element: SourceElement, containersHold: (queries: ReadonlyArray<ContainerQuery>) => boolean, number: number): Map<string, DeclaredValue> {
+        // CSS Overflow 4: the rules of the element and those whose subject has an ::nth-fragment() that the number of the fragment box satisfies
+        // cascade together.
+        return this.collect(element, containersHold, undefined, undefined, number);
+    }
+
     private collect(element: SourceElement, containersHold: (queries: ReadonlyArray<ContainerQuery>) => boolean, pseudoElement?: string,
-        wanted?: (property: string) => boolean): Map<string, DeclaredValue> {
+        wanted?: (property: string) => boolean, fragment?: number): Map<string, DeclaredValue> {
         // CSS Cascade 5 §6.1: the cascade gives the declaration that wins; the others count only when the winner is revert
         // or revert-layer (§7.3.4 and §7.3.5), so only then are they all gathered.
         const leaders: Map<string, Candidate> = new Map<string, Candidate>();
-        this.gather(element, containersHold, pseudoElement, wanted, leaders);
+        this.gather(element, containersHold, pseudoElement, wanted, leaders, undefined, fragment);
         const won: Array<Candidate> = [];
         for (const leader of leaders.values()) {
             const value: DeclaredValue = leader.declaration.value;
             if (value.kind === "keyword" && (value.keyword === "revert" || value.keyword === "revert-layer")) {
                 const candidates: Map<string, Array<Candidate>> = new Map<string, Array<Candidate>>();
-                this.gather(element, containersHold, pseudoElement, wanted, undefined, candidates);
+                this.gather(element, containersHold, pseudoElement, wanted, undefined, candidates, fragment);
                 return this.winners(candidates);
             }
             won.push(leader);
@@ -223,8 +253,22 @@ export class Cascade {
     }
 
     private gather(element: SourceElement, containersHold: (queries: ReadonlyArray<ContainerQuery>) => boolean, pseudoElement?: string,
-        wanted?: (property: string) => boolean, leaders?: Map<string, Candidate>, candidates?: Map<string, Array<Candidate>>): void {
+        wanted?: (property: string) => boolean, leaders?: Map<string, Candidate>, candidates?: Map<string, Array<Candidate>>, fragment?: number): void {
+        const names: Array<string | undefined> = [pseudoElement];
+        for (const [name, expression] of this.fragments) {
+            if (fragment !== undefined && this.anPlusB.matches(expression, fragment)) {
+                names.push(name);
+            }
+        }
         // An element that no rule can match still has the declarations attached to it and those of a position option.
+        for (const name of names) {
+            this.gatherRules(element, containersHold, name, wanted, leaders, candidates);
+        }
+        this.gatherAttached(pseudoElement, wanted, element, leaders, candidates);
+    }
+
+    private gatherRules(element: SourceElement, containersHold: (queries: ReadonlyArray<ContainerQuery>) => boolean, pseudoElement: string | undefined,
+        wanted: ((property: string) => boolean) | undefined, leaders: Map<string, Candidate> | undefined, candidates: Map<string, Array<Candidate>> | undefined): void {
         for (const rule of this.index.candidates(element, pseudoElement) ?? []) {
             if (rule.containers.length > 0 && !containersHold(rule.containers)) {
                 continue;
@@ -232,6 +276,7 @@ export class Cascade {
             const scopes: ReadonlyArray<ScopeMatch> = rule.scope === undefined ? NO_SCOPE : this.scopeMatches(element, rule.scope);
             let specificity: readonly [number, number, number] | undefined;
             let proximity: number = UNSCOPED;
+            let inside: boolean = false;
             for (const scope of scopes) {
                 for (const selector of rule.selectors) {
                     if (selector.pseudoElement !== pseudoElement || !this.matcher.matches(element, selector.steps, scope.root)) {
@@ -242,6 +287,7 @@ export class Cascade {
                     if (difference > 0 || (difference === 0 && scope.proximity < proximity)) {
                         specificity = selector.specificity;
                         proximity = scope.proximity;
+                        inside = selector.inFragments === true;
                     }
                 }
             }
@@ -249,13 +295,19 @@ export class Cascade {
                 continue;
             }
             const origin: Origin = this.userAgentRules.has(rule) ? "user-agent" : "author";
-            const declarations: ReadonlyArray<Declaration> = wanted === undefined ? rule.declarations : rule.declarations.filter((declaration: Declaration) => wanted(declaration.property));
+            // CSS Overflow 4: a rule whose selector has ::nth-fragment() on a part other than the subject applies only the properties of ::first-letter.
+            const declarations: ReadonlyArray<Declaration> = (wanted === undefined && !inside ? rule.declarations : rule.declarations.filter((declaration: Declaration) =>
+                (wanted === undefined || wanted(declaration.property)) && (!inside || this.letterProperties.applies(declaration.property))));
             if (candidates !== undefined) {
                 this.addDeclarations(candidates, declarations, origin, false, rule.layer, specificity, proximity, rule.order);
             } else if (leaders !== undefined) {
                 this.lead(leaders, declarations, origin, false, rule.layer, specificity, proximity, rule.order);
             }
         }
+    }
+
+    private gatherAttached(pseudoElement: string | undefined, wanted: ((property: string) => boolean) | undefined, element: SourceElement,
+        leaders: Map<string, Candidate> | undefined, candidates: Map<string, Array<Candidate>> | undefined): void {
         if (this.fallback !== undefined) {
             const declarations: ReadonlyArray<Declaration> = wanted === undefined ? this.fallback : this.fallback.filter((declaration: Declaration) => wanted(declaration.property));
             if (candidates !== undefined) {

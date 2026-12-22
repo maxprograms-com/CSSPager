@@ -337,8 +337,17 @@ p {
                 </stepxmp>
                 <info>
                     <p>A box with size containment can still have a size of its own. Use<codeph>contain-intrinsic-width</codeph>, <codeph>contain-intrinsic-height</codeph>, <codeph>contain-intrinsic-inline-size</codeph>, <codeph>contain-intrinsic-block-size</codeph>, or <codeph>contain-intrinsic-size</codeph> for both, to give it the size that it should have instead. They take a length, or <codeph>none</codeph>, which is the initial value.</p>
-                    <!-- TODO: frame-sizing is read and has no effect in the PDF -->
                 </info>
+                <info>
+                    <p>An SVG image or a MathML formula can have content that is larger than the size it declares. The <codeph>frame-sizing</codeph> property tells which size an element with such an image takes. <codeph>auto</codeph>, the initial value, uses the declared size. <codeph>content-width</codeph> and <codeph>content-height</codeph> take the width or the height that the content of the image reaches, and <codeph>content-inline-size</codeph> and <codeph>content-block-size</codeph> do the same for the axes of the writing mode. The other dimension keeps its usual value:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">chart {
+    content: attr(src url);
+    frame-sizing: content-width;
+}
+</pre>
+                </stepxmp>
                 <info>
                     <p>A box that is as narrow as its content allows, as with <codeph>width: min-content</codeph>, takes the width of the widest word or image inside it. The <codeph>min-intrinsic-sizing</codeph> property lets a child give less than that:</p>
                     <ul>

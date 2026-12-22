@@ -12,6 +12,13 @@
                     <tbody>
                         <row conkeyref="ref-content/row-csspager-link"><entry/><entry/><entry/><entry/><entry/></row>
                         <row conkeyref="ref-content/row-link-counter"><entry/><entry/><entry/><entry/><entry/></row>
+                        <row>
+                            <entry><codeph>link-parameters</codeph></entry>
+                            <entry>Gives named values to the images that the element loads. An SVG image reads them with <codeph>env()</codeph>. The values are added to the address of the image as <codeph>#param(--name,value)</codeph>, before the ones written in the address itself, and the last value of a name is the one used. It does not change <codeph>-csspager-link</codeph>.</entry>
+                            <entry><codeph>none</codeph>, or a list of <codeph>param(--name, value)</codeph></entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-link-params-1/#link-parameters-property" scope="external" format="html">CSS Linked Parameters 1 §2</xref></entry>
+                        </row>
                     </tbody>
                 </tgroup>
             </table>

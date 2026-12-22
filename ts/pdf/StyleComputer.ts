@@ -15,8 +15,10 @@ import { parse } from "css-tree";
 import { AsciiCase } from "../css/AsciiCase.js";
 import type { TriState } from "../css/ConditionEvaluator.js";
 import { DeclarationReader } from "../css/DeclarationReader.js";
+import { LinkParameters } from "../css/LinkParameters.js";
 import { LogicalProperties } from "../css/LogicalProperties.js";
-import type { DescriptorDefinition, PropertyDefinition, PropertyTable } from "../css/PropertyTable.js";
+import type { DescriptorDefinition, PropertyDefinition } from "../css/PropertyTable.js";
+import { PropertyTable } from "../css/PropertyTable.js";
 import type { MatchNode } from "../css/ShorthandExpander.js";
 import { ShorthandExpander } from "../css/ShorthandExpander.js";
 import type {
@@ -182,6 +184,7 @@ export class StyleComputer {
     private readonly displays: DisplayTypes = new DisplayTypes();
     private readonly definitions: SyntaxDefinition = new SyntaxDefinition();
     private readonly serializer: CssValueSerializer = new CssValueSerializer();
+    private readonly parameters: LinkParameters = new LinkParameters();
     private readonly units: CssUnits = new CssUnits();
     private readonly asciiCase: AsciiCase = new AsciiCase();
     private readonly logical: LogicalProperties;
@@ -269,7 +272,11 @@ export class StyleComputer {
         }
         let inheritedOwn: Record<string, CssValue> | undefined;
         let own: Record<string, CssValue> | undefined;
-        for (const [property, value] of resolution.values) {
+        const parameters: Array<string> = this.parameters.entries(resolution.values.get("link-parameters"));
+        for (const [property, declared] of resolution.values) {
+            // CSS Linked Parameters 1 §2.1: link-parameters applies to all the external resources used in the properties of the element.
+            // The target of a hyperlink, which the link property gives, is the address the link goes to and is never changed.
+            const value: CssValue = parameters.length === 0 || property === "link-parameters" || property === PropertyTable.LINK ? declared : this.parameterized(declared, parameters);
             if (this.isDescriptor(property, input) || this.definition(property)?.inherited !== true) {
                 own = own ?? {};
                 own[property] = value;
@@ -834,6 +841,19 @@ export class StyleComputer {
                 return { kind: "function", name: value.name, args: value.args.map((argument: CssValue) => this.absoluteUrls(argument, baseUrl)) };
             case "list":
                 return { kind: "list", separator: value.separator, items: value.items.map((item: CssValue) => this.absoluteUrls(item, baseUrl)) };
+            default:
+                return value;
+        }
+    }
+
+    private parameterized(value: CssValue, parameters: ReadonlyArray<string>): CssValue {
+        switch (value.kind) {
+            case "url":
+                return value.href.length === 0 || value.href.startsWith("#") ? value : { kind: "url", href: this.parameters.before(value.href, parameters) };
+            case "function":
+                return { kind: "function", name: value.name, args: value.args.map((argument: CssValue) => this.parameterized(argument, parameters)) };
+            case "list":
+                return { kind: "list", separator: value.separator, items: value.items.map((item: CssValue) => this.parameterized(item, parameters)) };
             default:
                 return value;
         }

@@ -306,6 +306,7 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] ::spelling-error
 - [x] ::grammar-error
 - [x] ::highlight()
+- [x] ::nth-fragment()
 - [x] ::placeholder
 - [x] ::file-selector-button
 - [x] ::details-content
@@ -515,7 +516,7 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] contain-intrinsic-inline-size
 - [x] contain-intrinsic-size
 - [x] contain-intrinsic-width
-- [ ] frame-sizing
+- [x] frame-sizing
 - [x] max-size
 - [x] min-intrinsic-sizing
 - [x] min-size
@@ -768,7 +769,7 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 
 ### CSS Linked Parameters 1 (css-link-params-1)
 
-- [ ] link-parameters
+- [x] link-parameters
 
 ### CSS Cascade 5 (css-cascade-5)
 

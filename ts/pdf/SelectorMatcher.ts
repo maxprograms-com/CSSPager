@@ -36,6 +36,7 @@ export class SelectorMatcher {
 
     private readonly asciiCase: AsciiCase = new AsciiCase();
     private readonly anPlusB: AnPlusBParser = new AnPlusBParser();
+    readonly fragments: Map<SourceElement, number> = new Map<SourceElement, number>();
     private readonly ranges: LanguageRangeMatcher = new LanguageRangeMatcher();
     private readonly siblings: WeakMap<SourceElement, ReadonlyArray<SourceElement>> = new WeakMap<SourceElement, ReadonlyArray<SourceElement>>();
     private readonly positions: WeakMap<SourceElement, number> = new WeakMap<SourceElement, number>();
@@ -262,7 +263,7 @@ export class SelectorMatcher {
     private matchesFeatureless(compound: CompoundSelector): boolean {
         // Selectors 4 §3.2: a compound matches a featureless element only "if all contained simple selectors are allowed to match it", which
         // a type selector, the universal one included, is not.
-        if (compound.explicitType || compound.ids !== undefined || compound.classes !== undefined || compound.attributes !== undefined || compound.never
+        if (compound.fragment !== undefined || compound.explicitType || compound.ids !== undefined || compound.classes !== undefined || compound.attributes !== undefined || compound.never
             || compound.negations !== undefined || compound.has !== undefined || compound.nth !== undefined || compound.lang !== undefined || compound.dir !== undefined
             || compound.localLinks !== undefined || (compound.structural !== undefined && !compound.structural.every((pseudo: string) => pseudo === "scope"))) {
             return false;
@@ -274,6 +275,13 @@ export class SelectorMatcher {
     private matchCompound(element: SourceElement, compound: CompoundSelector, scope: ScopingRoot): boolean {
         if (compound.never || !this.matchType(element, compound)) {
             return false;
+        }
+        if (compound.fragment !== undefined) {
+            // CSS Overflow 4: the element has a fragment box of that index, which is the one being styled.
+            const number: number | undefined = this.fragments.get(element);
+            if (number === undefined || !this.anPlusB.matches(compound.fragment, number)) {
+                return false;
+            }
         }
         if (compound.classes !== undefined) {
             // Selectors 4 §6.6: class membership is "as defined by the document language", and no attribute name is assumed

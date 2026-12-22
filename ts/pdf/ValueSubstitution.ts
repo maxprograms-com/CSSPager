@@ -18,6 +18,7 @@ import type { TriState } from "../css/ConditionEvaluator.js";
 import { ConditionEvaluator } from "../css/ConditionEvaluator.js";
 import { CssIdentifierEscaping } from "../css/CssIdentifierEscaping.js";
 import { DeclarationReader } from "../css/DeclarationReader.js";
+import { LinkParameters } from "../css/LinkParameters.js";
 import { PropertyTable } from "../css/PropertyTable.js";
 import { SelectorCompiler } from "../css/SelectorCompiler.js";
 import type {
@@ -110,6 +111,7 @@ export class ValueSubstitution {
     private readonly functions: Map<string, FunctionRule> = new Map<string, FunctionRule>();
     private readonly prefixes: ReadonlyMap<string, string>;
     private readonly bases: BaseUrls;
+    private readonly parameters: ReadonlyMap<string, string>;
     private readonly randomValues: Map<string, number> = new Map<string, number>();
     private readonly elementKeys: WeakMap<XMLElement, number> = new WeakMap<XMLElement, number>();
     private readonly asciiCase: AsciiCase = new AsciiCase();
@@ -122,6 +124,7 @@ export class ValueSubstitution {
         this.reader = new DeclarationReader(table);
         this.prefixes = prefixes;
         this.bases = new BaseUrls(documentUri);
+        this.parameters = new LinkParameters().read(documentUri);
         this.supports = new SupportsEvaluator(new DeclarationReader(table), new SelectorCompiler(), this.conditions);
         for (const [name, definition] of stylesheet.customMedia) {
             const list: MediaQueryList | undefined = typeof definition === "boolean" ? undefined : this.mediaList(definition);
@@ -438,8 +441,9 @@ export class ValueSubstitution {
     }
 
     private resolveEnv(args: ReadonlyArray<ReadonlyArray<Token>>): Resolved {
-        // CSS Environment Variables 1 §3: a variable not recognized, or with indices it does not have, takes the fallback.
-        const value: string | undefined = args[0].length === 1 ? ENVIRONMENT.get(args[0][0].text) : undefined;
+        // CSS Environment Variables 1 §3: a variable not recognized, or with indices it does not have, takes the fallback; CSS Linked
+        // Parameters 1 §3: the link parameters of a resource are its global custom environment variables.
+        const value: string | undefined = args[0].length === 1 ? this.parameters.get(args[0][0].text) ?? ENVIRONMENT.get(args[0][0].text) : undefined;
         return this.makeResolved(value === undefined ? undefined : this.syntax.tokens(value), args[1]);
     }
 

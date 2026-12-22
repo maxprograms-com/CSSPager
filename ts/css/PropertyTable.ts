@@ -92,6 +92,8 @@ export class PropertyTable {
     private static readonly CSSPAGER_TYPES: Readonly<Record<string, string>> = {
         // CSS Images 4 §2.7 and GCPM 3 §1.2.2 define two element() functions: only the one of an ID selector is an <image>.
         "image": "<url> | <image()> | <image-set()> | <cross-fade()> | element( <id-selector> ) | <gradient>",
+        // CSS Values 4 §4.5: url( <string> <url-modifier>* ), whose modifiers are the request modifiers and, in CSS Linked Parameters 1 §2.3, param().
+        "url-modifier": "<request-url-modifier> | <param()>",
         "target": "<target-counter()> | <target-counters()> | <target-text()> | <" + PropertyTable.LINK_COUNTER + "()>",
         [PropertyTable.LINK_COUNTER + "()"]: PropertyTable.LINK_COUNTER + "( <custom-ident> , <counter-style>? )"
     };

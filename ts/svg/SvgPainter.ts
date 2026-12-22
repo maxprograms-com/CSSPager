@@ -11,6 +11,7 @@
  *******************************************************************************/
 
 import type { XMLElement } from "typesxml";
+import { LinkParameters } from "../css/LinkParameters.js";
 import { ColorSpaces } from "../css/values/ColorSpaces.js";
 import type { ColorValue, CssValue } from "../css/values/CssValue.js";
 import type { StrokeStyle } from "../geometry/PathGeometry.js";
@@ -118,6 +119,7 @@ export class SvgPainter {
     private colors: ColorOutput;
     private readonly images: SvgImage;
     private readonly geometry: SvgGeometry = new SvgGeometry();
+    private readonly parameters: LinkParameters = new LinkParameters();
     private readonly text: SvgText;
     private readonly filter: SvgFilter;
     private readonly luminance: LuminanceMasks;
@@ -224,6 +226,26 @@ export class SvgPainter {
             this.growth = savedGrowth;
         }
         return ink === undefined || growth <= 0 ? ink : [ink[0] - growth / 2, ink[1] - growth / 2, ink[2] + growth, ink[3] + growth];
+    }
+
+    contentSize(styles: SvgStyles, width: number | undefined, height: number | undefined): readonly [number, number] | undefined {
+        // The extent of the content from the origin of the user space, the way the overflow of a box is measured.
+        const across: number = width ?? DEFAULT_VIEWPORT[0];
+        const down: number = height ?? DEFAULT_VIEWPORT[1];
+        styles.setViewport(across, down);
+        const node: SvgNode = styles.rootNode();
+        const style: ComputedStyle = styles.style(node);
+        const saved: number = this.scale;
+        this.scale = 1;
+        let box: Box | undefined;
+        try {
+            this.inDocument(styles, across, down, undefined, undefined, () => {
+                box = this.childrenBox(node, style, "decorated");
+            });
+        } finally {
+            this.scale = saved;
+        }
+        return box === undefined ? undefined : [Math.max(0, box[0] + box[2]), Math.max(0, box[1] + box[3])];
     }
 
     isElementSource(styles: SvgStyles, element: XMLElement): boolean {
@@ -2143,7 +2165,8 @@ export class SvgPainter {
         if (href === undefined || this.hidden(style) || this.collecting) {
             return;
         }
-        const url: string = this.styles.resolve(href);
+        // CSS Linked Parameters 1 §2: link-parameters applies to the resource of an element that represents one.
+        const url: string = this.parameters.before(this.styles.resolve(href), this.parameters.entries(style.values["link-parameters"]));
         const natural: ImageSize | undefined = this.formats.size(url);
         const box: Box = this.rectangle(style);
         const width: number = this.keyword(style.values["width"]) === "auto" ? natural?.width ?? 0 : box[2];

@@ -132,7 +132,22 @@ xref:local-link {
                 </stepxmp>
                 <info>
                     <p>The element links to the element with the ID <codeph>note-1</codeph> and shows the value of the <codeph>footnote</codeph> counter of that element. An optional second argument sets the counter style, as in <codeph>-csspager-link-counter(footnote, lower-alpha)</codeph>.</p>
-                    <!-- TODO: document link-parameters when links to external resources support parameters -->
+                </info>
+            </step>
+            <step id="pass-parameters-to-an-image">
+                <cmd>Pass parameters to an image</cmd>
+                <info>
+                    <p>An SVG image can read named values with <codeph>env()</codeph>. The <codeph>link-parameters</codeph> property gives them to the images that an element loads. Each <codeph>param()</codeph> has a name that starts with two hyphens and a value:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">logo {
+    content: attr(src url);
+    link-parameters: param(--tone, #cc0000);
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>Inside the SVG file, <codeph>fill: env(--tone, black)</codeph> gives the color from the parameter, or black when the image gets no parameter. The parameters can also be written in the link, as in <codeph>logo.svg#param(--tone,red)</codeph>, or after the address in <codeph>url()</codeph>, as in <codeph>url("logo.svg" param(--tone, red))</codeph>. When the same name appears more than once, the last one is used.</p>
                 </info>
             </step>
         </steps>

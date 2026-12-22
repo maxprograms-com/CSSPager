@@ -11,6 +11,7 @@
  *******************************************************************************/
 
 import type { XMLDocument, XMLElement } from "typesxml";
+import { LinkParameters } from "../css/LinkParameters.js";
 import type { DefinitionOverlay } from "../css/PropertyTable.js";
 import { PropertyTable } from "../css/PropertyTable.js";
 import { SelectorCompiler } from "../css/SelectorCompiler.js";
@@ -61,6 +62,7 @@ export class SvgImage implements ImageFormat {
     private readonly input: Input;
     private readonly setup: () => PageSetup;
     private readonly displays: DisplayTypes = new DisplayTypes();
+    private readonly parameters: LinkParameters = new LinkParameters();
     private boxes?: Cascade;
     private hostSheet?: Stylesheet;
     private lastRoot?: readonly [SourceElement, SvgStyles];
@@ -125,11 +127,12 @@ export class SvgImage implements ImageFormat {
         // A filter that a box names is an element of the document, found in the styles of the outermost svg element that holds it, or of a
         // file; a chain of functions has no element to look for.
         for (const item of value.kind === "list" ? value.items : [value]) {
-            const hash: number = item.kind === "url" ? item.href.indexOf("#") : -1;
+            const named: string = item.kind === "url" ? this.parameters.without(item.href) : "";
+            const hash: number = named.indexOf("#");
             if (item.kind === "url" && hash >= 0) {
-                const address: string = item.href.substring(0, hash);
+                const address: string = named.substring(0, hash);
                 const element: SourceElement | undefined = address.length === 0 || address === this.input.documentUri
-                    ? this.documentElement(BaseUrls.percentDecoded(item.href.substring(hash + 1)).toString("utf8")) : undefined;
+                    ? this.documentElement(BaseUrls.percentDecoded(named.substring(hash + 1)).toString("utf8")) : undefined;
                 const root: SourceElement | undefined = element === undefined ? undefined : this.outermost(element);
                 if (root !== undefined) {
                     return this.documentStyles(root);
@@ -147,12 +150,13 @@ export class SvgImage implements ImageFormat {
     private clipTarget(href: string, kind: string): readonly [XMLElement, SvgStyles] | undefined {
         // CSS Masking 1 §5.1: a reference to anything but a clipPath element applies no clipping, and §7.1 a reference to anything but a mask
         // element or an image is a transparent layer; CSS Values 4 §4.5.1: a fragment-only URL names an element of the document.
-        const hash: number = href.indexOf("#");
+        const named: string = this.parameters.without(href);
+        const hash: number = named.indexOf("#");
         if (hash < 0) {
             return undefined;
         }
-        const id: string = BaseUrls.percentDecoded(href.substring(hash + 1)).toString("utf8");
-        const address: string = href.substring(0, hash);
+        const id: string = BaseUrls.percentDecoded(named.substring(hash + 1)).toString("utf8");
+        const address: string = named.substring(0, hash);
         let found: readonly [XMLElement, SvgStyles] | undefined;
         if (address.length === 0 || address === this.input.documentUri) {
             found = this.documentClip(id);
@@ -337,24 +341,9 @@ export class SvgImage implements ImageFormat {
     size(read: ImageReader, href: string): ImageSize | undefined {
         // SVG 2 §8.3: the computed width and height of the outermost svg element, none when auto or a percentage, and its
         // viewBox for the aspect ratio when one is missing; the parsed image is not kept, since it may never be drawn.
-        const source: ElementSource | undefined = this.images.source(href);
-        let styles: SvgStyles;
-        if (source !== undefined) {
-            styles = this.embedded(source);
-        } else {
-            let parsed: XMLDocument;
-            try {
-                parsed = this.parser.parse(read, href);
-            } catch {
-                return undefined;
-            }
-            styles = new SvgStyles(parsed, href, this.table, this.input.computer, this.input.profiles, this.input.fontsFor, (resource: string) => this.images.bytes(resource));
-        }
-        if (!styles.isSvg(styles.root, SVG_ROOT)) {
+        const styles: SvgStyles | undefined = this.styled(read, href);
+        if (styles === undefined) {
             return undefined;
-        }
-        if (source !== undefined) {
-            this.register(styles);
         }
         const style: ComputedStyle = styles.style(styles.rootNode());
         const width: number | undefined = this.natural(style.values["width"]);
@@ -375,6 +364,40 @@ export class SvgImage implements ImageFormat {
             size.ratio = ratio;
         }
         return size;
+    }
+
+    content(read: ImageReader, href: string): readonly [number, number] | undefined {
+        // CSS Sizing 4 §5.3: the document language decides the internal layout intrinsic size; for an SVG image it is the extent of its content,
+        // the decorated bounding box of SVG 2 §8.10 of what its outermost svg element holds.
+        const styles: SvgStyles | undefined = this.styled(read, href);
+        if (styles === undefined) {
+            return undefined;
+        }
+        const style: ComputedStyle = styles.style(styles.rootNode());
+        return this.painter.contentSize(styles, this.natural(style.values["width"]), this.natural(style.values["height"]));
+    }
+
+    private styled(read: ImageReader, href: string): SvgStyles | undefined {
+        const source: ElementSource | undefined = this.images.source(href);
+        let styles: SvgStyles;
+        if (source !== undefined) {
+            styles = this.embedded(source);
+        } else {
+            let parsed: XMLDocument;
+            try {
+                parsed = this.parser.parse(read, href);
+            } catch {
+                return undefined;
+            }
+            styles = new SvgStyles(parsed, href, this.table, this.input.computer, this.input.profiles, this.input.fontsFor, (resource: string) => this.images.bytes(resource));
+        }
+        if (!styles.isSvg(styles.root, SVG_ROOT)) {
+            return undefined;
+        }
+        if (source !== undefined) {
+            this.register(styles);
+        }
+        return styles;
     }
 
     diagnose(message: string): void {
