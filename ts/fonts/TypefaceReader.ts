@@ -12,6 +12,7 @@
 
 import { BaselineReader } from "./BaselineReader.js";
 import { CharacterMapReader } from "./CharacterMapReader.js";
+import { CompactOutlines } from "./CompactOutlines.js";
 import { NameTableReader } from "./NameTableReader.js";
 import type { FaceMetrics, FontVariations, GlyphMetrics, LineMetrics, ScriptMetrics, SfntFont, Typeface, VerticalOrigins } from "./Typeface.js";
 import { VariationReader } from "./VariationReader.js";
@@ -50,6 +51,11 @@ export class TypefaceReader {
         const variations: FontVariations | undefined = this.variations.read(tables, names);
         if (variations !== undefined) {
             typeface.variations = variations;
+        }
+        if (tables["glyf"] !== undefined) {
+            this.required(tables, "loca", 0);
+        } else {
+            CompactOutlines.of(tables, new Float64Array(variations?.axes.length ?? 0));
         }
         return typeface;
     }

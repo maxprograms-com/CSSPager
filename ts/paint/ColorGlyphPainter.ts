@@ -32,7 +32,11 @@ import type { CustomValue } from "../pdf/ValueSubstitution.js";
 import type { ColorSpaceResource } from "../writer/PdfColorSpaces.js";
 import { PdfColorSpaces } from "../writer/PdfColorSpaces.js";
 import type { PdfDocument } from "../writer/PdfDocument.js";
-import type { ImageResource, PdfPage } from "../writer/PdfPage.js";
+import type { ImageResource } from "../writer/PdfPage.js";
+import { PdfPage } from "../writer/PdfPage.js";
+import type { Coverage } from "../raster/AlphaRenderer.js";
+import { AlphaRenderer } from "../raster/AlphaRenderer.js";
+import { FilterPixels } from "../raster/FilterPixels.js";
 import type { ColorStop as LineStop, PdfShadings, ShadingRepeat } from "../writer/PdfShadings.js";
 import { PdfSyntax } from "../writer/PdfSyntax.js";
 import type { ColorOutput } from "./ColorOutput.js";
@@ -62,6 +66,7 @@ interface PaintState {
     palette: ReadonlyArray<CssValue>;
     style: ComputedStyle;
     matrix: Matrix;
+    scale: number;
     bounds: readonly [number, number, number, number];
     path: ReadonlySet<number>;
 }
@@ -70,7 +75,8 @@ const REPEAT: number = 1;
 const REFLECT: number = 2;
 const PARALLEL: number = 1e-9;
 const FAR: number = 1e9;
-const COMPOSITE_NAMES: ReadonlyArray<string> = ["SRC_ATOP", "DEST_ATOP", "XOR", "PLUS"];
+const SAMPLES_PER_POINT: number = 4;
+const MOST_SIDE: number = 2048;
 const PALETTE_DESCRIPTORS: ReadonlyArray<string> = ["font-family", "base-palette", "override-colors"];
 const BLEND_MODES: ReadonlyMap<number, string> = new Map<number, string>([
     [13, "Screen"], [14, "Overlay"], [15, "Darken"], [16, "Lighten"], [17, "ColorDodge"], [18, "ColorBurn"], [19, "HardLight"], [20, "SoftLight"],
@@ -388,7 +394,7 @@ export class ColorGlyphPainter {
             form.content.clip(false);
         }
         const state: PaintState = {
-            color, font, palette: this.palette(font, color, style), style, matrix: PathGeometry.IDENTITY, bounds: [box[0], box[1], box[2], box[3]], path: new Set<number>()
+            color, font, palette: this.palette(font, color, style), style, matrix: PathGeometry.IDENTITY, scale, bounds: [box[0], box[1], box[2], box[3]], path: new Set<number>()
         };
         if (scalars !== undefined) {
             state.scalars = scalars;
@@ -610,8 +616,8 @@ export class ColorGlyphPainter {
             case 10:
             case 11:
             case 12:
-                throw new Error("The painting of the COLR composite mode " + COMPOSITE_NAMES[mode - 9] + " of the font " + state.font.typeface.names.postScriptName
-                    + " is not implemented");
+                this.combined(mode, source, backdrop, state, area, pdf);
+                return;
             default: {
                 const blend: string | undefined = BLEND_MODES.get(mode);
                 if (blend === undefined) {
@@ -624,6 +630,61 @@ export class ColorGlyphPainter {
                 pdf.content.paintXObject(pdf.useImage(this.document.finishForm(form, area, PathGeometry.IDENTITY, this.document.colors.linearRgb())));
             }
         }
+    }
+
+    private combined(mode: number, source: number, backdrop: number, state: PaintState, area: Box, pdf: PdfPage): void {
+        // PDF has no blend mode that keeps the alpha of the other group or adds premultiplied colors, so the two groups are rasterized
+        // and combined in linear light, where Compositing and Blending Level 1 defines the operators.
+        const determinant: number = Math.abs(state.matrix[0] * state.matrix[3] - state.matrix[1] * state.matrix[2]);
+        const density: number = Math.min(SAMPLES_PER_POINT * state.scale * Math.sqrt(determinant), MOST_SIDE / Math.max(area[2], area[3]));
+        const renderer: AlphaRenderer = new AlphaRenderer(this.document);
+        const placed: Matrix = [1, 0, 0, 1, -area[0], -area[1]];
+        const read: (at: number) => FilterPixels = (at: number): FilterPixels => {
+            const form: PdfPage = new PdfPage(0, area[2], area[3], false);
+            this.render(at, state, form);
+            const found: Coverage = renderer.rgbOfPage(form, placed, area[2], area[3], density);
+            const pixels: FilterPixels = new FilterPixels(found.width, found.height);
+            for (let index: number = 0; index < found.alpha.length; index++) {
+                pixels.data[index * 4] = found.color[index * 3];
+                pixels.data[index * 4 + 1] = found.color[index * 3 + 1];
+                pixels.data[index * 4 + 2] = found.color[index * 3 + 2];
+                pixels.data[index * 4 + 3] = found.alpha[index];
+            }
+            return pixels.toLinear();
+        };
+        const top: FilterPixels = read(source);
+        const bottom: FilterPixels = read(backdrop);
+        let result: FilterPixels;
+        switch (mode) {
+            case 9:
+                result = top.composite(bottom, "atop", 0, 0, 0, 0);
+                break;
+            case 10:
+                result = bottom.composite(top, "atop", 0, 0, 0, 0);
+                break;
+            case 11:
+                result = top.composite(bottom, "xor", 0, 0, 0, 0);
+                break;
+            default:
+                result = top.composite(bottom, "lighter", 0, 0, 0, 0);
+        }
+        const count: number = result.width * result.height;
+        const colors: Buffer = Buffer.alloc(count * 3);
+        const alpha: Buffer = Buffer.alloc(count);
+        for (let index: number = 0; index < count; index++) {
+            const covered: number = Math.min(1, Math.max(0, result.data[index * 4 + 3]));
+            alpha[index] = Math.round(covered * 255);
+            for (let channel: number = 0; channel < 3 && covered > 0; channel++) {
+                colors[index * 3 + channel] = Math.round(Math.min(1, Math.max(0, result.data[index * 4 + channel] / covered)) * 255);
+            }
+        }
+        const samples: ImageSamples = { width: result.width, height: result.height, channels: 3, bits: 8, pixels: colors, alpha };
+        const image: ImageResource = this.images.write(samples, this.document.colors.linearRgb(), false);
+        // ISO 32000-2 §8.9.4: the first row of an image is at the top of the unit square; here it is the row of the lowest y.
+        pdf.content.save();
+        pdf.content.transform(area[2], 0, 0, -area[3], area[0], area[1] + area[3]);
+        pdf.content.paintXObject(pdf.useImage(image));
+        pdf.content.restore();
     }
 
     private linearColor(entry: number, alpha: number, state: PaintState): readonly [number, number, number, number] | undefined {

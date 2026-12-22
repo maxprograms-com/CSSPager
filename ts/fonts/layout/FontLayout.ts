@@ -23,10 +23,15 @@ export class FontLayout {
     readonly gsub?: LayoutTable;
     readonly gpos?: LayoutTable;
     readonly gdef?: GlyphDefinition;
+    readonly aat: boolean;
     private readonly lookup: CharacterMapLookup = new CharacterMapLookup();
 
-    private constructor(typeface: Typeface) {
+    private constructor(typeface: Typeface, damaged: boolean) {
         this.typeface = typeface;
+        this.aat = !damaged;
+        if (damaged) {
+            return;
+        }
         const gsub: LayoutTable | undefined = this.layoutTable(false, typeface.tables["GSUB"]);
         const gpos: LayoutTable | undefined = this.layoutTable(true, typeface.tables["GPOS"]);
         const gdef: GlyphDefinition | undefined = this.glyphDefinition(typeface.tables["GDEF"]);
@@ -44,9 +49,17 @@ export class FontLayout {
     static of(typeface: Typeface): FontLayout {
         let layout: FontLayout | undefined = FontLayout.layouts.get(typeface);
         if (layout === undefined) {
-            layout = new FontLayout(typeface);
+            layout = new FontLayout(typeface, false);
             FontLayout.layouts.set(typeface, layout);
         }
+        return layout;
+    }
+
+    static discard(typeface: Typeface): FontLayout {
+        // OpenType: a layout table that cannot be read is treated as missing, so a font whose lookups lie outside their tables
+        // is shaped by its character map alone.
+        const layout: FontLayout = new FontLayout(typeface, true);
+        FontLayout.layouts.set(typeface, layout);
         return layout;
     }
 

@@ -74,7 +74,7 @@ export class TextShaper {
     private readonly synthesis: FontSynthesis;
     private readonly transformer: TextTransformer = new TextTransformer();
     private readonly graphemes: Intl.Segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-    private readonly shaper: GlyphShaper = new GlyphShaper();
+    private readonly shaper: GlyphShaper;
     private readonly scripts: ScriptTags = new ScriptTags();
     private readonly languages: LanguageSystems = new LanguageSystems();
     private readonly joining: ArabicJoining = new ArabicJoining();
@@ -84,6 +84,7 @@ export class TextShaper {
 
     constructor(matcher: FontMatcher, metrics: FontMetrics, features: FontFeatures, bidi: UnicodeBidi, synthesis: FontSynthesis) {
         this.matcher = matcher;
+        this.shaper = new GlyphShaper(matcher.diagnostics);
         this.metrics = metrics;
         this.features = features;
         this.bidi = bidi;

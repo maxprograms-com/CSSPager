@@ -39,6 +39,11 @@ export class GlyphShaper {
     private readonly lookup: CharacterMapLookup = new CharacterMapLookup();
     private readonly openType: WeakMap<Typeface, Map<Engine, FeatureShaper>> = new WeakMap<Typeface, Map<Engine, FeatureShaper>>();
     private readonly engines: WeakMap<ReadonlyArray<string>, Engine> = new WeakMap<ReadonlyArray<string>, Engine>();
+    private readonly diagnostics: Array<string>;
+
+    constructor(diagnostics: Array<string>) {
+        this.diagnostics = diagnostics;
+    }
 
     shape(codepoints: ReadonlyArray<number>, request: ShapeRequest, instance: FontInstance): Array<GlyphInfo> {
         const glyphs: Array<GlyphInfo> = this.readable(codepoints, request, instance);
@@ -64,10 +69,13 @@ export class GlyphShaper {
         try {
             return this.shaped(codepoints, request, instance);
         } catch (error) {
-            if (error instanceof RangeError) {
-                throw new Error("Cannot read the layout tables of the font " + instance.typeface.source + ": " + error.message);
+            if (!(error instanceof RangeError)) {
+                throw error;
             }
-            throw error;
+            this.diagnostics.push("The layout tables of the font " + instance.typeface.source + " cannot be read and are ignored: " + error.message);
+            FontLayout.discard(instance.typeface);
+            this.openType.delete(instance.typeface);
+            return this.shaped(codepoints, request, instance);
         }
     }
 
@@ -80,7 +88,7 @@ export class GlyphShaper {
             engines = new Map<Engine, FeatureShaper>();
             this.openType.set(typeface, engines);
         }
-        const engine: Engine = layout.gsub === undefined && typeface.tables["morx"] !== undefined ? "standard" : this.engineOf(request.scriptTags);
+        const engine: Engine = layout.aat && layout.gsub === undefined && typeface.tables["morx"] !== undefined ? "standard" : this.engineOf(request.scriptTags);
         let shaper: FeatureShaper | undefined = engines.get(engine);
         if (shaper === undefined) {
             shaper = this.create(engine, layout);
@@ -97,7 +105,7 @@ export class GlyphShaper {
             return true;
         }
         const layout: FontLayout = FontLayout.of(typeface);
-        return typeface.tables["morx"] !== undefined || layout.gsub?.hasScript(scriptTags) === true || layout.gpos?.hasScript(scriptTags) === true;
+        return (layout.aat && typeface.tables["morx"] !== undefined) || layout.gsub?.hasScript(scriptTags) === true || layout.gpos?.hasScript(scriptTags) === true;
     }
 
     private engineOf(scriptTags: ReadonlyArray<string>): Engine {

@@ -137,11 +137,16 @@ export class FontMatcher {
     private readonly defaultMatches: Map<string, Chosen> = new Map<string, Chosen>();
     private defaults?: Array<Candidate>;
     private readonly scripts: ScriptTags = new ScriptTags();
-    private readonly shaper: GlyphShaper = new GlyphShaper();
+    private readonly shaper: GlyphShaper;
     private readonly shapable: WeakMap<Typeface, Map<number, boolean>> = new WeakMap<Typeface, Map<number, boolean>>();
 
     constructor(catalog: FontCatalog) {
         this.catalog = catalog;
+        this.shaper = new GlyphShaper(catalog.diagnostics);
+    }
+
+    get diagnostics(): Array<string> {
+        return this.catalog.diagnostics;
     }
 
     private static stemGain(): number {

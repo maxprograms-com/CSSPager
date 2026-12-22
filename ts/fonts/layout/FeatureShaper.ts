@@ -78,8 +78,8 @@ export class FeatureShaper {
         this.mapper = new GlyphMapper(layout);
         // morx and kerx stand in for a missing GSUB or GPOS. Only GDEF says which glyphs are marks, and those keep the advances
         // of the font when the Apple tables do the shaping, since kerx adjusts those advances.
-        this.morphs = layout.gsub === undefined && layout.typeface.tables["morx"] !== undefined;
-        this.kerns = layout.gpos === undefined && layout.typeface.tables["kerx"] !== undefined;
+        this.morphs = layout.aat && layout.gsub === undefined && layout.typeface.tables["morx"] !== undefined;
+        this.kerns = layout.aat && layout.gpos === undefined && layout.typeface.tables["kerx"] !== undefined;
         this.stillMarks = !this.kerns && !(this.morphs && layout.gpos === undefined) && layout.gdef?.hasGlyphClasses() === true;
         if (this.morphs || this.kerns) {
             this.aat = new AatShaper(layout);

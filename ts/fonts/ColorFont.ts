@@ -11,6 +11,8 @@
  *******************************************************************************/
 
 import type { Matrix } from "../geometry/PathGeometry.js";
+import type { BitmapPixels } from "./EmbeddedBitmaps.js";
+import { EmbeddedBitmaps } from "./EmbeddedBitmaps.js";
 import { InstanceBuilder } from "./InstanceBuilder.js";
 import type { DeltaSetIndexMap, ItemVariationStore, Typeface } from "./Typeface.js";
 import { VariationReader } from "./VariationReader.js";
@@ -30,6 +32,7 @@ export interface Bitmap {
     table: string;
     offset: number;
     length: number;
+    image?: Buffer;
     ppem: readonly [number, number];
     metrics?: readonly [number, number, number, number];
     origin?: readonly [number, number];
@@ -62,6 +65,8 @@ const SUBTABLE_RECORD: number = 8;
 const SBIX_HEADER: number = 8;
 const SBIX_IMAGES: ReadonlySet<string> = new Set<string>(["png ", "jpg ", "tiff"]);
 const DUPLICATE: string = "dupe";
+const RASTER_FORMATS: ReadonlySet<number> = new Set<number>([1, 2, 5, 6, 7, 8, 9]);
+const RASTER_DEPTHS: ReadonlySet<number> = new Set<number>([1, 2, 4, 8, 32]);
 
 export class ColorFont {
 
@@ -220,32 +225,22 @@ export class ColorFont {
         if (table === undefined) {
             return undefined;
         }
-        let best: [number, number, number, number, number, readonly [number, number, number, number] | undefined] | undefined;
+        let best: [number, number, number, number, number, readonly [number, number, number, number] | undefined, number] | undefined;
         for (let size: number = 0; size < table.readUInt32BE(4); size++) {
             const record: number = 8 + size * BITMAP_SIZE;
             const ppem: number = table[record + 45];
             if (glyph < table.readUInt16BE(record + 40) || glyph > table.readUInt16BE(record + 42) || (best !== undefined && ppem <= best[1])) {
                 continue;
             }
-            const list: number = table.readUInt32BE(record);
-            for (let index: number = 0; index < table.readUInt32BE(record + 8); index++) {
-                const range: number = list + index * SUBTABLE_RECORD;
-                const first: number = table.readUInt16BE(range);
-                if (glyph < first || glyph > table.readUInt16BE(range + 2)) {
-                    continue;
-                }
-                const located: readonly [number, number, number, readonly [number, number, number, number] | undefined] | undefined =
-                    this.located(table, list + table.readUInt32BE(range + 4), glyph, first);
-                if (located !== undefined) {
-                    best = [table[record + 44], ppem, located[0], located[1], located[2], located[3]];
-                }
-                break;
+            const located: readonly [number, number, number, readonly [number, number, number, number] | undefined] | undefined = this.locatedIn(table, record, glyph);
+            if (located !== undefined) {
+                best = [table[record + 44], ppem, located[0], located[1], located[2], located[3], record];
             }
         }
         if (best === undefined) {
             return undefined;
         }
-        const [ppemX, ppemY, format, start, end, shared] = best;
+        const [ppemX, ppemY, format, start, end, shared, strike] = best;
         const data: Buffer = this.cbdt as Buffer;
         let metrics: readonly [number, number, number, number] | undefined = shared;
         let at: number = start;
@@ -256,12 +251,44 @@ export class ColorFont {
             metrics = [data[at + 1], data[at], data.readInt8(at + 2), data.readInt8(at + 3)];
             at += 8;
         } else if (format !== 19) {
-            throw new Error("The CBDT bitmap format " + format + ", which is not PNG data, is not implemented");
+            return this.rawBitmap(table, strike, [ppemX, ppemY], format, start, end, shared);
         }
         if (metrics === undefined || at + 4 > end) {
             return undefined;
         }
         return { table: "CBDT", offset: at + 4, length: data.readUInt32BE(at), ppem: [ppemX, ppemY], metrics };
+    }
+
+    private locatedIn(table: Buffer, record: number, glyph: number):
+        readonly [number, number, number, readonly [number, number, number, number] | undefined] | undefined {
+        const list: number = table.readUInt32BE(record);
+        for (let index: number = 0; index < table.readUInt32BE(record + 8); index++) {
+            const range: number = list + index * SUBTABLE_RECORD;
+            const first: number = table.readUInt16BE(range);
+            if (glyph >= first && glyph <= table.readUInt16BE(range + 2)) {
+                return this.located(table, list + table.readUInt32BE(range + 4), glyph, first);
+            }
+        }
+        return undefined;
+    }
+
+    private rawBitmap(table: Buffer, strike: number, ppem: readonly [number, number], format: number, start: number, end: number,
+        shared: readonly [number, number, number, number] | undefined): Bitmap | undefined {
+        // The formats that EBDT defines besides the PNG ones of CBDT, with the bit depth of the BitmapSize record; formats 3 and 4 are
+        // "not supported in OpenType".
+        const depth: number = table[strike + 46];
+        if (!RASTER_FORMATS.has(format) || !RASTER_DEPTHS.has(depth)) {
+            return undefined;
+        }
+        const data: Buffer = this.cbdt as Buffer;
+        const bitmaps: EmbeddedBitmaps = new EmbeddedBitmaps(data, depth, (component: number) => this.locatedIn(table, strike, component));
+        const decoded: BitmapPixels | undefined = bitmaps.decode(format, start, end, shared, 0);
+        if (decoded === undefined) {
+            return undefined;
+        }
+        const metrics: readonly [number, number, number, number] = format === 5 && shared !== undefined ? shared
+            : [decoded.width, decoded.height, data.readInt8(start + 2), data.readInt8(start + 3)];
+        return { table: "CBDT", offset: start, length: 0, image: bitmaps.png(decoded), ppem, metrics };
     }
 
     private located(table: Buffer, subtable: number, glyph: number, first: number):
@@ -304,6 +331,9 @@ export class ColorFont {
     }
 
     bitmapData(bitmap: Bitmap): Buffer {
+        if (bitmap.image !== undefined) {
+            return bitmap.image;
+        }
         const table: Buffer = (bitmap.table === "sbix" ? this.sbix : this.cbdt) as Buffer;
         return table.subarray(bitmap.offset, bitmap.offset + bitmap.length);
     }
