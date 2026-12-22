@@ -52,6 +52,7 @@ interface Context {
     scope?: number;
     size?: Size;
     formula?: boolean;
+    flowing?: string;
 }
 
 interface Copy {
@@ -176,6 +177,8 @@ export class BoxBuilder {
     private readonly tocRules: ReadonlyArray<TocRule>;
     private readonly tocs: Array<TocPlaceholder> = [];
     private readonly calls: Array<readonly [ElementBox, SourceElement]> = [];
+    private readonly flows: Map<string, Array<BoxNode>> = new Map<string, Array<BoxNode>>();
+    private readonly regionBoxes: Array<readonly [string, ElementBox, string | undefined]> = [];
     private readonly copies: Map<TextSequence, Copy> = new Map<TextSequence, Copy>();
     private readonly cyclic: Set<TextSequence> = new Set<TextSequence>();
     readonly targets: Map<TextSequence, string> = new Map<TextSequence, string>();
@@ -222,6 +225,7 @@ export class BoxBuilder {
         const built: Built = this.element(root, style);
         this.expandTocs();
         this.linkCalls();
+        this.assignRegions();
         if (built.nodes.length === 1 && built.nodes[0].kind === "box") {
             return built.nodes[0];
         }
@@ -359,6 +363,13 @@ export class BoxBuilder {
         if (parent !== undefined) {
             context.parent = parent;
         }
+        const into: readonly [string, boolean] | undefined = this.flowInto(style);
+        const enclosing: string | undefined = parent?.flowing;
+        if (into !== undefined) {
+            context.flowing = into[0];
+        } else if (enclosing !== undefined) {
+            context.flowing = enclosing;
+        }
         // An element that an image format draws, such as a formula, is replaced by its image; its subtree makes no boxes.
         const image: string | undefined = display.box === undefined ? this.images.elementImage(element, style) : undefined;
         const items: Array<CssValue> | undefined = image === undefined ? this.contentValues.items(style.values["content"]) : [{ kind: "url", href: image }];
@@ -395,7 +406,12 @@ export class BoxBuilder {
             this.pendingStrings.push(...strings);
         }
         const depth: number = this.content.quoteDepth;
-        const children: Array<BoxNode> = deferred ? this.waiting(context, items) : this.contentsOf(context, display, items);
+        let children: Array<BoxNode> = deferred ? this.waiting(context, items) : this.contentsOf(context, display, items);
+        if (into !== undefined && into[1]) {
+            // CSS Regions 1 §3.1: with content, "the element's contents" flow into the named flow and the element stays in its place.
+            this.flowOf(into[0]).push(...children);
+            children = [];
+        }
         const state: ContentState = this.contentState(counters, node, element, (): ReadonlyArray<QuotePair> => this.contextQuotes(context));
         if (entries !== undefined && strings !== undefined) {
             this.setStrings(strings, entries, element, style, state, context.generated);
@@ -421,6 +437,10 @@ export class BoxBuilder {
         }
         if (display.box === "contents") {
             // CSS Display 3 §2.5: the element is replaced in the box tree by its contents.
+            if (into !== undefined && !into[1]) {
+                this.flowOf(into[0]).push(...children);
+                return { nodes: [], counters };
+            }
             return { nodes: children, counters };
         }
         const boxes: Array<BoxNode> = this.principalBox(element, style, display, replaced, context.usedPage, children, placement, this.alternativeText(style, state));
@@ -446,7 +466,94 @@ export class BoxBuilder {
             this.registerFirstLetter(first, context);
             this.registerFirstLine(first, context);
         }
+        const flowFrom: string | undefined = this.flowFrom(style);
+        if (flowFrom !== undefined && first.kind === "box" && !replaced && items === undefined && this.displays.isBlockContainer(display)) {
+            this.regionBoxes.push([flowFrom, first, into !== undefined && !into[1] ? into[0] : enclosing]);
+        }
+        if (into !== undefined && !into[1]) {
+            // CSS Regions 1 §3.1: with element, the element itself, with its descendants, is taken out of its place into the flow.
+            this.flowOf(into[0]).push(...boxes);
+            return { nodes: call === undefined ? [] : [...call], counters };
+        }
         return { nodes: call === undefined ? boxes : [...call, ...boxes], counters };
+    }
+
+    private flowOf(name: string): Array<BoxNode> {
+        let nodes: Array<BoxNode> | undefined = this.flows.get(name);
+        if (nodes === undefined) {
+            nodes = [];
+            this.flows.set(name, nodes);
+        }
+        return nodes;
+    }
+
+    private flowInto(style: ComputedStyle): readonly [string, boolean] | undefined {
+        // CSS Regions 1 §3.1: flow-into is none | <ident> [element | content]?, element being the default.
+        const value: CssValue | undefined = style.values["flow-into"];
+        if (value === undefined) {
+            return undefined;
+        }
+        const words: ReadonlyArray<CssValue> = value.kind === "list" ? value.items : [value];
+        if (words.length === 0 || words[0].kind !== "ident" || words[0].lower === "none") {
+            return undefined;
+        }
+        const content: boolean = words.length > 1 && words[1].kind === "ident" && words[1].lower === "content";
+        return [words[0].name, content];
+    }
+
+    private flowFrom(style: ComputedStyle): string | undefined {
+        const value: CssValue | undefined = style.values["flow-from"];
+        return value !== undefined && value.kind === "ident" && value.lower !== "none" ? value.name : undefined;
+    }
+
+    private assignRegions(): void {
+        // CSS Regions 1 §3.2.1: "an element that is a region and whose flow-from names the flow that contains it, directly or
+        // through other regions, is not a region", which would make the chain of flows cyclic.
+        const holders: Map<string, Set<string>> = new Map<string, Set<string>>();
+        for (const [name, , enclosing] of this.regionBoxes) {
+            if (enclosing !== undefined) {
+                const reaches: Set<string> = holders.get(enclosing) ?? new Set<string>();
+                reaches.add(name);
+                holders.set(enclosing, reaches);
+            }
+        }
+        const reaches: (from: string, target: string, seen: Set<string>) => boolean = (from: string, target: string, seen: Set<string>): boolean => {
+            if (from === target) {
+                return true;
+            }
+            if (seen.has(from)) {
+                return false;
+            }
+            seen.add(from);
+            for (const next of holders.get(from) ?? []) {
+                if (reaches(next, target, seen)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const groups: Map<string, Array<ElementBox>> = new Map<string, Array<ElementBox>>();
+        for (const [name, box, enclosing] of this.regionBoxes) {
+            if (enclosing !== undefined && reaches(name, enclosing, new Set<string>())) {
+                continue;
+            }
+            const group: Array<ElementBox> | undefined = groups.get(name);
+            if (group === undefined) {
+                groups.set(name, [box]);
+            } else {
+                group.push(box);
+            }
+        }
+        for (const [name, boxes] of groups) {
+            const container: ElementBox = this.anonymousBlock(this.flows.get(name) ?? [], boxes[0].style, boxes[0].usedPage);
+            for (let index: number = 0; index < boxes.length; index++) {
+                const box: ElementBox = boxes[index];
+                const fragment: CssValue | undefined = box.style.values["region-fragment"];
+                box.children = index === 0 ? [container] : [];
+                delete box.inline;
+                box.region = { name, index, last: index === boxes.length - 1, breaks: fragment !== undefined && fragment.kind === "ident" && fragment.lower === "break", container };
+            }
+        }
     }
 
     private waiting(context: Context, items?: Array<CssValue>): Array<BoxNode> {

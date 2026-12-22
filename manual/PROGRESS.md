@@ -589,9 +589,9 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 ### CSS Display 4 (css-display-4)
 
 - [x] display
-- [ ] order
-- [ ] reading-flow
-- [ ] reading-order
+- [x] order
+- [x] reading-flow
+- [x] reading-order
 - [x] visibility
 
 ### CSS Fonts 4 (css-fonts-4)
@@ -724,18 +724,18 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 
 ### CSS Rhythmic Sizing 1 (css-rhythm-1)
 
-- [ ] block-step
-- [ ] block-step-align
-- [ ] block-step-insert
-- [ ] block-step-round
-- [ ] block-step-size
+- [x] block-step
+- [x] block-step-align
+- [x] block-step-insert
+- [x] block-step-round
+- [x] block-step-size
 - [ ] line-height-step
 
 ### CSS Line Grid 1 (css-line-grid-1)
 
-- [ ] box-snap
-- [ ] line-grid
-- [ ] line-snap
+- [x] box-snap
+- [x] line-grid
+- [x] line-snap
 
 ### CSS Generated Content 3 (css-content-3)
 
@@ -1015,35 +1015,35 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 
 ### CSS Flexbox 1 (css-flexbox-1)
 
-- [ ] flex
-- [ ] flex-basis
-- [ ] flex-direction
-- [ ] flex-flow
-- [ ] flex-grow
-- [ ] flex-shrink
-- [ ] flex-wrap
+- [x] flex
+- [x] flex-basis
+- [x] flex-direction
+- [x] flex-flow
+- [x] flex-grow
+- [x] flex-shrink
+- [x] flex-wrap
 
 ### CSS Grid 2 (css-grid-2)
 
-- [ ] grid
-- [ ] grid-area
-- [ ] grid-auto-columns
-- [ ] grid-auto-flow
-- [ ] grid-auto-rows
-- [ ] grid-column
-- [ ] grid-column-end
-- [ ] grid-column-start
-- [ ] grid-row
-- [ ] grid-row-end
-- [ ] grid-row-start
-- [ ] grid-template
-- [ ] grid-template-areas
-- [ ] grid-template-columns
-- [ ] grid-template-rows
+- [x] grid
+- [x] grid-area
+- [x] grid-auto-columns
+- [x] grid-auto-flow
+- [x] grid-auto-rows
+- [x] grid-column
+- [x] grid-column-end
+- [x] grid-column-start
+- [x] grid-row
+- [x] grid-row-end
+- [x] grid-row-start
+- [x] grid-template
+- [x] grid-template-areas
+- [x] grid-template-columns
+- [x] grid-template-rows
 
 ### CSS Grid 3 (css-grid-3)
 
-- [ ] flow-tolerance
+- [x] flow-tolerance
 - [ ] item-cross
 - [ ] item-direction
 - [ ] item-flow
@@ -1066,8 +1066,8 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 
 ### CSS Exclusions (css3-exclusions)
 
-- [ ] wrap-flow
-- [ ] wrap-through
+- [x] wrap-flow
+- [x] wrap-through
 
 ### CSS Shapes 1 (css-shapes-1)
 
@@ -1077,9 +1077,9 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 
 ### CSS Regions 1 (css-regions-1)
 
-- [ ] flow-from
-- [ ] flow-into
-- [ ] region-fragment
+- [x] flow-from
+- [x] flow-into
+- [x] region-fragment
 
 ### CSS Overflow 3 (css-overflow-3)
 

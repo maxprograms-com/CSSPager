@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="regions-chapter-reference">
+    <title>Regions reference</title>
+    <shortdesc>This reference lists the properties that send content into named flows and pour them into regions.</shortdesc>
+    <refbody>
+        <section conkeyref="ref-regions/regions-properties"/>
+    </refbody>
+</reference>

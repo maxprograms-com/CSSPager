@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="line-grid-reference">
+    <title>Line grid and rhythmic sizing</title>
+    <shortdesc>This reference lists the properties that CSSPager uses to snap lines and boxes to a baseline grid, and to make the height of blocks a multiple of a step.</shortdesc>
+    <refbody>
+        <section id="line-grid-properties">
+            <title>Line grid properties</title>
+            <table id="line-grid-properties__table">
+                <tgroup cols="5">
+                    <thead conkeyref="ref-headers/head-properties"><row><entry/><entry/><entry/><entry/><entry/></row></thead>
+                    <tbody>
+                        <row id="row-line-grid">
+                            <entry><codeph>line-grid</codeph></entry>
+                            <entry>With <codeph>create</codeph> the block container sets up a line grid, with the baselines of its own lines as its rules. With <codeph>match-parent</codeph> it uses the grid of the container that holds it. The grid starts again on each page.</entry>
+                            <entry><codeph>match-parent</codeph> or <codeph>create</codeph></entry>
+                            <entry><codeph>match-parent</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-line-grid-1/#line-grid" scope="external" format="html">CSS Line Grid 1 §2</xref></entry>
+                        </row>
+                        <row id="row-line-snap">
+                            <entry><codeph>line-snap</codeph></entry>
+                            <entry>Moves the lines of a block down to the rules of the grid. <codeph>baseline</codeph> puts the baseline of each line on a rule. <codeph>contain</codeph> also moves a line down until its line box lies between the rules that surround it. A line with several fonts of one size moves the contents up inside its line box when that is enough to reach the rule.</entry>
+                            <entry><codeph>none</codeph>, <codeph>baseline</codeph> or <codeph>contain</codeph></entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-line-grid-1/#line-snap" scope="external" format="html">CSS Line Grid 1 §3.1</xref></entry>
+                        </row>
+                        <row id="row-box-snap">
+                            <entry><codeph>box-snap</codeph></entry>
+                            <entry>Moves a block box down so that an edge, its center or a baseline lies on a rule of the grid. In a table it applies to rows and row groups, to their edges before and after the one at each end of the table; in a table in another writing mode than the grid it applies to columns too. An empty box that collapses through is not moved.</entry>
+                            <entry><codeph>none</codeph>, <codeph>block-start</codeph>, <codeph>block-end</codeph>, <codeph>center</codeph>, <codeph>first-baseline</codeph> or <codeph>last-baseline</codeph></entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-line-grid-1/#box-snap" scope="external" format="html">CSS Line Grid 1 §3.2</xref></entry>
+                        </row>
+                    </tbody>
+                </tgroup>
+            </table>
+        </section>
+        <section id="block-step-properties">
+            <title>Block step properties</title>
+            <table id="block-step-properties__table">
+                <tgroup cols="5">
+                    <thead conkeyref="ref-headers/head-properties"><row><entry/><entry/><entry/><entry/><entry/></row></thead>
+                    <tbody>
+                        <row id="row-block-step-size">
+                            <entry><codeph>block-step-size</codeph></entry>
+                            <entry>Makes the block size of the box a multiple of the length. The box starts a block formatting context. When the box breaks over pages or columns, each fragment gets its own step, and a margin that a break cuts gets no extra space.</entry>
+                            <entry><codeph>none</codeph> or a length</entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-rhythm-1/#block-step-size" scope="external" format="html">CSS Rhythmic Sizing 1 §2.1</xref></entry>
+                        </row>
+                        <row id="row-block-step-insert">
+                            <entry><codeph>block-step-insert</codeph></entry>
+                            <entry>Tells which box gets the space that the step adds. With <codeph>margin-box</codeph> it goes into the margin, with <codeph>padding-box</codeph> into the padding, and with <codeph>content-box</codeph> into the content.</entry>
+                            <entry><codeph>margin-box</codeph>, <codeph>padding-box</codeph> or <codeph>content-box</codeph></entry>
+                            <entry><codeph>margin-box</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-rhythm-1/#block-step-insert" scope="external" format="html">CSS Rhythmic Sizing 1 §2.2</xref></entry>
+                        </row>
+                        <row id="row-block-step-align">
+                            <entry><codeph>block-step-align</codeph></entry>
+                            <entry>Tells where the box sits in the space that the step adds. <codeph>start</codeph> puts the extra space after the box, <codeph>end</codeph> before it, and <codeph>center</codeph> half before and half after. <codeph>auto</codeph> is <codeph>center</codeph>. With <codeph>margin-box</codeph>, <codeph>auto</codeph> takes the value of <codeph>align-self</codeph> when that is <codeph>start</codeph>, <codeph>end</codeph> or <codeph>center</codeph>. With <codeph>margin-box</codeph>, a margin that a page or column break cuts gets no space, and all of it goes on the other side of the fragment.</entry>
+                            <entry><codeph>auto</codeph>, <codeph>center</codeph>, <codeph>start</codeph> or <codeph>end</codeph></entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-rhythm-1/#block-step-align" scope="external" format="html">CSS Rhythmic Sizing 1 §2.3</xref></entry>
+                        </row>
+                        <row id="row-block-step-round">
+                            <entry><codeph>block-step-round</codeph></entry>
+                            <entry>Tells how the size rounds to a multiple of the step: up, down or to the nearest.</entry>
+                            <entry><codeph>up</codeph>, <codeph>down</codeph> or <codeph>nearest</codeph></entry>
+                            <entry><codeph>up</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-rhythm-1/#block-step-round" scope="external" format="html">CSS Rhythmic Sizing 1 §2.4</xref></entry>
+                        </row>
+                        <row id="row-block-step">
+                            <entry><codeph>block-step</codeph></entry>
+                            <entry>Sets the four properties above. The values come in any order, and the ones that are missing take their initial value.</entry>
+                            <entry>One value for each of <codeph>block-step-size</codeph>, <codeph>block-step-insert</codeph>, <codeph>block-step-align</codeph> and <codeph>block-step-round</codeph>, in any order</entry>
+                            <entry>See the four properties</entry>
+                            <entry><xref href="https://www.w3.org/TR/css-rhythm-1/#block-step" scope="external" format="html">CSS Rhythmic Sizing 1 §2.5</xref></entry>
+                        </row>
+                    </tbody>
+                </tgroup>
+            </table>
+        </section>
+    </refbody>
+</reference>

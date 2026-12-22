@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="order-and-reading-flow">
+    <title>Reorder items and set the reading order</title>
+    <shortdesc>The items of a flex, grid or grid lanes container can be placed in an order that differs from the one of the document. The reading order decides in which order the links of the container are read in the PDF. The <xref href="../references/order-chapter-reference.dita#order-chapter-reference">order reference</xref> lists the properties used here.</shortdesc>
+    <taskbody>
+        <context>
+            <p>The element names in the examples, such as <codeph>box</codeph> and <codeph>a</codeph>, are placeholders. Use the names that occur in your <xref href="../glossaries/XML.dita">XML</xref>.</p>
+        </context>
+        <steps>
+            <step id="set-order">
+                <cmd>Reorder the items</cmd>
+                <info>
+                    <p>Give each item an <codeph>order</codeph>. Items with a lower number come first, negative numbers included, and items with the same number keep the order of the document. This works in flex, grid and grid lanes containers.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    display: flex;
+    width: 300px;
+}
+box > * {
+    width: 50px;
+}
+a { order: 2; }
+b { order: 1; }
+c { order: 0; }
+</pre>
+                </stepxmp>
+                <info>
+                    <p>From the left the items are <codeph>c</codeph>, <codeph>b</codeph> and <codeph>a</codeph>. In a grid, items that are placed automatically take the cells in that order.</p>
+                </info>
+            </step>
+            <step id="set-reading-flow">
+                <cmd>Set the reading order of a container</cmd>
+                <info>
+                    <p><codeph>reading-flow</codeph> changes only the order of the links of the children of the container in the PDF. The layout and the painting stay the same. The default <codeph>normal</codeph> and <codeph>source-order</codeph> keep the order of the document.</p>
+                    <p>In a flex container, <codeph>flex-visual</codeph> follows the items from left to right on the page, and <codeph>flex-flow</codeph> follows the flow of the container, with <codeph>order</codeph> applied. In a grid container, <codeph>grid-rows</codeph> reads the items by row, <codeph>grid-columns</codeph> by column, and <codeph>grid-order</codeph> in the order given by <codeph>order</codeph>.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    display: flex;
+    reading-flow: flex-flow;
+}
+c {
+    order: -1;
+    -csspager-link: "http://x.example/c";
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The links of the three items are read as <codeph>c</codeph>, <codeph>a</codeph> and <codeph>b</codeph>.</p>
+                </info>
+            </step>
+            <step id="set-reading-order">
+                <cmd>Move one child in the reading order</cmd>
+                <info>
+                    <p>Give a child of a container with a <codeph>reading-flow</codeph> other than <codeph>normal</codeph> a <codeph>reading-order</codeph>. The children with a lower number are read first, whatever their place in the document.</p>
+                </info>
+            </step>
+            <step id="set-flow-tolerance">
+                <cmd>Set the tie threshold of a grid lanes container</cmd>
+                <info>
+                    <p>A grid lanes container puts each item in the shortest lane. <codeph>flow-tolerance</codeph> sets how close another lane must be to the shortest one to count as equal. In that case the item goes to the first of the lanes that tie. The default <codeph>normal</codeph> is <codeph>1em</codeph>, a length or a percentage of the size of the container sets another distance, and <codeph>infinite</codeph> places the items strictly in order.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">lanes {
+    display: grid-lanes;
+    grid-template-columns: 50px 50px 50px;
+    flow-tolerance: 0px;
+}
+</pre>
+                </stepxmp>
+            </step>
+        </steps>
+    </taskbody>
+</task>

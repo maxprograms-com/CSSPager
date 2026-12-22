@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="order-reference">
+    <title>Order and reading order</title>
+    <shortdesc>This reference lists the properties that CSSPager uses to change the order of the items of a flex, grid or grid lanes container, and the order in which the links of a container are read.</shortdesc>
+    <refbody>
+        <section id="order-properties">
+            <title>Order properties</title>
+            <table id="order-properties__table">
+                <tgroup cols="5">
+                    <thead conkeyref="ref-headers/head-properties"><row><entry/><entry/><entry/><entry/><entry/></row></thead>
+                    <tbody>
+                        <row id="row-order">
+                            <entry><codeph>order</codeph></entry>
+                            <entry>Sets the position of an item in its container. Items with a lower number come first, and items with the same number keep their order in the document.</entry>
+                            <entry>An integer</entry>
+                            <entry><codeph>0</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-display-4/#order-property" scope="external" format="html">CSS Display 4 §4</xref></entry>
+                        </row>
+                        <row id="row-reading-flow">
+                            <entry><codeph>reading-flow</codeph></entry>
+                            <entry>Sets the order in which the children of a container are read, which is the order of their links in the PDF. It does not change the layout or the painting.</entry>
+                            <entry><codeph>normal</codeph>, <codeph>source-order</codeph>, <codeph>flex-visual</codeph>, <codeph>flex-flow</codeph>, <codeph>grid-rows</codeph>, <codeph>grid-columns</codeph> or <codeph>grid-order</codeph></entry>
+                            <entry><codeph>normal</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-display-4/#reading-flow" scope="external" format="html">CSS Display 4 §5</xref></entry>
+                        </row>
+                        <row id="row-reading-order">
+                            <entry><codeph>reading-order</codeph></entry>
+                            <entry>Sets the place of a child in the reading order of its container. Children with a lower number are read first.</entry>
+                            <entry>An integer</entry>
+                            <entry><codeph>0</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-display-4/#reading-order" scope="external" format="html">CSS Display 4 §5.1</xref></entry>
+                        </row>
+                        <row id="row-flow-tolerance">
+                            <entry><codeph>flow-tolerance</codeph></entry>
+                            <entry>Sets the tie threshold of a grid lanes container. The positions that lie within that distance of the shortest one count as equally good, and the item goes to the first of them. <codeph>normal</codeph> is <codeph>1em</codeph>. <codeph>infinite</codeph> places the items strictly in order, without looking at how long the tracks are.</entry>
+                            <entry><codeph>normal</codeph>, a length or a percentage, or <codeph>infinite</codeph></entry>
+                            <entry><codeph>normal</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-grid-3/#placement-tolerance" scope="external" format="html">CSS Grid 3 §4.2</xref></entry>
+                        </row>
+                    </tbody>
+                </tgroup>
+            </table>
+        </section>
+    </refbody>
+</reference>

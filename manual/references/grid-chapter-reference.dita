@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="grid-chapter-reference">
+    <title>Grid layout reference</title>
+    <shortdesc>This reference lists the properties of grid containers and of their items.</shortdesc>
+    <refbody>
+        <section conkeyref="ref-grid/grid-container-properties"/>
+        <section conkeyref="ref-grid/grid-item-properties"/>
+    </refbody>
+</reference>

@@ -25,4 +25,10 @@
     <keydef keys="ref-vertical" href="references/vertical-reference.dita"/>
     <keydef keys="ref-columns" href="references/columns-reference.dita"/>
     <keydef keys="ref-floats" href="references/floats-reference.dita"/>
+    <keydef keys="ref-exclusions" href="references/exclusions-reference.dita"/>
+    <keydef keys="ref-regions" href="references/regions-reference.dita"/>
+    <keydef keys="ref-line-grid" href="references/line-grid-reference.dita"/>
+    <keydef keys="ref-order" href="references/order-reference.dita"/>
+    <keydef keys="ref-flex" href="references/flex-reference.dita"/>
+    <keydef keys="ref-grid" href="references/grid-reference.dita"/>
 </map>

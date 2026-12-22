@@ -50,6 +50,7 @@ const MATCH_TEXT_PREFIXES: ReadonlyArray<string> = ["text-decoration-", "text-em
 const DECORATION_PREFIX: string = "text-decoration-";
 const SHORTHAND_INITIAL: RegExp = /^see individual properties$/i;
 const PROPERTY_REFERENCE: RegExp = /<'([a-z-]+)'>/g;
+const UNPUBLISHED_SPECIFICATIONS: ReadonlyArray<readonly [string, string]> = [["css-shapes-2", "https://drafts.csswg.org/css-shapes-2/"]];
 
 interface ListEntry {
     name: string;
@@ -270,6 +271,16 @@ class CssDefinitionsGenerator {
             const url: string = TR_BASE + shortname + "/";
             const page: string = await (await this.fetchOk(url)).text();
             this.collect(this.definitionTables(page, url), this.sourceOf(url, publications), this.notReady(page, url));
+            console.log("Read the definition tables of " + url);
+        }
+        // CSS Shapes 2 defines shape-padding in its §9.6 and has no publication under /TR/ (it answers 404), so its editor's draft is the
+        // only text; with no publication date its definitions never win over a dated one.
+        for (const [shortname, url] of UNPUBLISHED_SPECIFICATIONS) {
+            if (extracted.some((known: Source) => known.shortname === shortname)) {
+                continue;
+            }
+            const page: string = await (await this.fetchOk(url)).text();
+            this.collect(this.definitionTables(page, url), this.sourceOf(TR_BASE + shortname + "/", publications), this.notReady(page, url));
             console.log("Read the definition tables of " + url);
         }
         // CSS UI 4 §6.1 makes -webkit-user-select an alias of user-select in its text, which webref does not record.

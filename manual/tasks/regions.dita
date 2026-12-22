@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="regions">
+    <title>Pour content into regions</title>
+    <shortdesc>A named flow takes content out of its place in the document and pours it into one or more regions that you place anywhere else. The <xref href="../references/regions-chapter-reference.dita#regions-chapter-reference">regions reference</xref> lists the properties used here.</shortdesc>
+    <taskbody>
+        <context>
+            <fig id="region-chain-figure">
+                <title>A flow poured into two regions</title>
+                <image href="../images/region-chain.svg" placement="break" scale="100">
+                    <alt>A source box with six lines of text on the left, and an arrow to a first region that holds three lines. A second arrow leads from the first region to a second region lower down and to the right, which holds the other three lines.</alt>
+                </image>
+            </fig>
+            <p>The element names in the examples, such as <codeph>source</codeph> and <codeph>r1</codeph>, are placeholders. Use the names that occur in your <xref href="../glossaries/XML.dita">XML</xref>.</p>
+        </context>
+        <steps>
+            <step id="flow-into">
+                <cmd>Send an element into a flow</cmd>
+                <info>
+                    <p>Give the element a <codeph>flow-into</codeph> with the name of the flow. The element no longer paints or takes space where it is.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">source {
+    flow-into: main;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>Add the keyword <codeph>content</codeph> to send only the content of the element. The element then stays in its place with its own box, border and padding, and only its content goes into the flow. The keyword <codeph>element</codeph> is the default. It sends the element with its box.</p>
+                    <p>When several elements name the same flow, the flow holds their content in document order.</p>
+                </info>
+            </step>
+            <step id="flow-from">
+                <cmd>Make a region</cmd>
+                <info>
+                    <p>Set <codeph>flow-from</codeph> to the name of the flow on a block container, and give the container a size. The container shows as much of the flow as it holds.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">r1, r2 {
+    flow-from: main;
+    width: 40px;
+    height: 20px;
+}
+r2 {
+    margin-top: 30px;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The regions that name one flow form a chain in document order. The flow fills the first region, and what does not fit goes on in the next one. A region that names a flow with no source stays empty.</p>
+                </info>
+            </step>
+            <step id="region-fragment">
+                <cmd>Choose what happens to the content that does not fit</cmd>
+                <info>
+                    <p>With <codeph>region-fragment: auto</codeph>, the default, the last region of the chain grows to hold what is left. With <codeph>region-fragment: break</codeph> the region shows the content up to the last break that fits, and what comes after it is not rendered.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">r1 {
+    flow-from: main;
+    width: 40px;
+    height: 20px;
+    region-fragment: break;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>With four words of one line each in the flow, the region shows the first two and drops the other two.</p>
+                </info>
+            </step>
+        </steps>
+    </taskbody>
+</task>

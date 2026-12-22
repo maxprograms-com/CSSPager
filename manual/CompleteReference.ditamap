@@ -15,6 +15,12 @@
     <topicref href="references/vertical-reference.dita"/>
     <topicref href="references/columns-reference.dita"/>
     <topicref href="references/floats-reference.dita"/>
+    <topicref href="references/exclusions-reference.dita"/>
+    <topicref href="references/regions-reference.dita"/>
+    <topicref href="references/line-grid-reference.dita"/>
+    <topicref href="references/order-reference.dita"/>
+    <topicref href="references/flex-reference.dita"/>
+    <topicref href="references/grid-reference.dita"/>
     <topicref href="references/page-reference.dita"/>
     <topicref href="references/content-reference.dita"/>
     <topicref href="references/named-strings-reference.dita"/>

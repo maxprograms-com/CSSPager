@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="200" viewBox="0 0 480 200">
+    <defs>
+        <marker id="tip" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto-start-reverse">
+            <path d="M0 0L10 5L0 10Z" fill="#4a2700"/>
+        </marker>
+    </defs>
+    <g font-family="Helvetica, Arial, sans-serif" font-size="11" text-anchor="middle" fill="#222222">
+        <rect x="20" y="30" width="120" height="110" fill="#fdf1d6" stroke="#7a4a10"/>
+        <text x="80" y="24">flow-into: main</text>
+        <g fill="#cfe3f5" stroke="#1d4f7a">
+            <rect x="30" y="42" width="100" height="8"/>
+            <rect x="30" y="56" width="100" height="8"/>
+            <rect x="30" y="70" width="100" height="8"/>
+            <rect x="30" y="84" width="100" height="8"/>
+            <rect x="30" y="98" width="100" height="8"/>
+            <rect x="30" y="112" width="60" height="8"/>
+        </g>
+        <path d="M145 85L205 85" stroke="#4a2700" stroke-width="1.5" marker-end="url(#tip)"/>
+        <rect x="210" y="30" width="110" height="60" fill="#e4f4e4" stroke="#2a6a2a"/>
+        <text x="265" y="24">flow-from: main</text>
+        <rect x="360" y="80" width="100" height="60" fill="#e4f4e4" stroke="#2a6a2a"/>
+        <text x="410" y="74">flow-from: main</text>
+        <g fill="#cfe3f5" stroke="#1d4f7a">
+            <rect x="218" y="40" width="94" height="8"/>
+            <rect x="218" y="54" width="94" height="8"/>
+            <rect x="218" y="68" width="94" height="8"/>
+            <rect x="368" y="90" width="84" height="8"/>
+            <rect x="368" y="104" width="84" height="8"/>
+            <rect x="368" y="118" width="40" height="8"/>
+        </g>
+        <path d="M325 70L355 100" stroke="#4a2700" stroke-width="1.5" marker-end="url(#tip)"/>
+        <text x="240" y="180">The flow fills the first region, then the next one.</text>
+    </g>
+</svg>

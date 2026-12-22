@@ -108,6 +108,7 @@ export interface BoxFragment {
     joined?: WholeBox;
     glued?: readonly [number, number];
     children?: Array<BoxFragment | LineFragment>;
+    reading?: ReadonlyArray<number>;
     rules?: Array<readonly [number, number, number, number, number, number]>;
     cells?: Array<ObjectArea>;
     unrendered?: boolean;

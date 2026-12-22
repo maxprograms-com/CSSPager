@@ -15,7 +15,7 @@ import { BoxBuilder } from "../pdf/BoxBuilder.js";
 import type { BoxNode, ElementBox, Placement } from "../pdf/BoxTree.js";
 import type { ComputedStyle } from "../pdf/ComputedStyle.js";
 import type { DisplayType } from "../pdf/DisplayTypes.js";
-import type { BlockLayout } from "./BlockLayout.js";
+import type { BlockLayout, Crossing } from "./BlockLayout.js";
 import type { UsedSizes } from "./BoxSizes.js";
 import { BoxSizes } from "./BoxSizes.js";
 import { ContentAlignment } from "./ContentAlignment.js";
@@ -168,7 +168,7 @@ export class TableLayout {
         return this.sizes.adjusted(sizes, BoxSizes.PREFERRED_INLINE, Math.min(Math.max(content[0], available), content[1]) - edges) + edges;
     }
 
-    layout(box: ElementBox, containerInline: number, containerBlock?: number, space?: number, incoming?: BreakToken): BoxFragment {
+    layout(box: ElementBox, containerInline: number, containerBlock?: number, space?: number, incoming?: BreakToken, origin: number = 0): BoxFragment {
         const grid: Grid = this.structure(box);
         const sizes: UsedSizes = this.sizes.of(box.style, containerInline, containerBlock);
         const collapse: boolean = this.collapses(box);
@@ -189,9 +189,13 @@ export class TableLayout {
             content[1] += tracks[1][column];
         }
         const given: number | undefined = this.preferred(sizes, content, inlineEdges, containerInline);
-        const outer: number = this.gridWidth ?? Math.max(content[0], given ?? this.automatic(sizes, content, inlineEdges, containerInline));
+        let outer: number = this.gridWidth ?? Math.max(content[0], given ?? this.automatic(sizes, content, inlineEdges, containerInline));
         delete this.gridWidth;
         const widths: Float64Array = this.isFixed(box) ?this.fixedWidths(box, grid, outer - inlineEdges - gaps) : this.distributed(box, tracks, outer - inlineEdges - gaps);
+        // CSS Line Grid 1 §3.2: "The resulting table must not exceed its original measure if it had a non-auto measure", and with an auto one
+        // it must not overflow its containing block any more than without box-snap.
+        outer += this.snapColumns(box, grid, widths, border[BoxSizes.INLINE_START] + padding[BoxSizes.INLINE_START] + spacing[0], spacing[0],
+            given === undefined, outer);
         const offsets: Float64Array = new Float64Array(grid.count + 1);
         for (let column: number = 0; column < grid.count; column++) {
             offsets[column + 1] = offsets[column] + widths[column] + spacing[0];
@@ -256,6 +260,14 @@ export class TableLayout {
                 }
                 best = point[2];
             }
+            if (rows.length > 0 && this.snapsEdge(grid, index, false)) {
+                // CSS Line Grid 1 §3.2: "To snap a before edge on a table row or row group, the preceding row's height is increased."
+                const lift: number = this.host.snapEdge(origin + startEdge + block, false);
+                if (lift > TOLERANCE) {
+                    this.stretch(grid, rows[rows.length - 1], lift);
+                    block += lift;
+                }
+            }
             previous = index;
             let fragment: BoxFragment = resuming === undefined ? whole(index)
                 : this.row(grid, index, offsets, rowsInline, collapse, spacing[0], Math.max(0, limit - block), resuming);
@@ -279,6 +291,14 @@ export class TableLayout {
                     this.host.contentOverflows();
                 }
                 fragment = spaced ?? this.row(grid, index, offsets, rowsInline, collapse, spacing[0], Math.max(0, limit - block));
+            }
+            if (fragment.token === undefined && this.snapsEdge(grid, index, true) && this.followed(grid, index)) {
+                // §3.2: "To snap an after edge on a table row or row group, the affected row's height is increased", and only when the edge is not
+                // at the end of the table.
+                const lift: number = this.host.snapEdge(origin + startEdge + block + fragment.blockSize, true);
+                if (lift > TOLERANCE) {
+                    this.stretch(grid, fragment, lift);
+                }
             }
             place(fragment, index);
             if (fragment.token !== undefined) {
@@ -532,6 +552,71 @@ export class TableLayout {
     private isEmpty(cell: ElementBox): boolean {
         // CSS Tables 3 §5.2: an empty cell holds neither floating content nor in-flow content other than collapsed white space.
         return cell.children.every((node: BoxNode) => node.kind === "box" ? OUT_OF_FLOW.has(node.placement) : node.kind === "text" && BoxBuilder.collapsesAway(node));
+    }
+
+    private snapColumns(box: ElementBox, grid: Grid, widths: Float64Array, start: number, gap: number, auto: boolean, outer: number): number {
+        // §3.2: box-snap on columns affects only the start and end edges that are not at the table's ends; an edge that needs more than the
+        // room left stays unsnapped, as "some column edges may remain unsnapped".
+        const crossed: Crossing | undefined = this.host.crossedGrid(box);
+        if (crossed === undefined) {
+            return 0;
+        }
+        const room: number = auto ? Math.max(0, crossed.space - outer) : 0;
+        let position: number = start;
+        let added: number = 0;
+        for (let column: number = 0; column < grid.count; column++) {
+            if (column > 0 && this.snapsColumn(grid, column, false)) {
+                const lift: number = this.host.snapEdge(crossed.origin + position, false, crossed.grid);
+                if (lift > TOLERANCE && lift <= room - added + TOLERANCE) {
+                    widths[column - 1] += lift;
+                    position += lift;
+                    added += lift;
+                }
+            }
+            position += widths[column];
+            if (column < grid.count - 1 && this.snapsColumn(grid, column, true)) {
+                const lift: number = this.host.snapEdge(crossed.origin + position, true, crossed.grid);
+                if (lift > TOLERANCE && lift <= room - added + TOLERANCE) {
+                    widths[column] += lift;
+                    position += lift;
+                    added += lift;
+                }
+            }
+            position += gap;
+        }
+        return added;
+    }
+
+    private snapsColumn(grid: Grid, column: number, after: boolean): boolean {
+        const wanted: string = after ? "block-end" : "block-start";
+        const own: ElementBox | undefined = grid.columns?.get(column);
+        if (own !== undefined && this.keyword(own.style, "box-snap") === wanted) {
+            return true;
+        }
+        const group: ElementBox | undefined = grid.columnGroups?.get(column);
+        return group !== undefined && this.keyword(group.style, "box-snap") === wanted && grid.columnGroups?.get(column + (after ? 1 : -1)) !== group;
+    }
+
+    private snapsEdge(grid: Grid, index: number, after: boolean): boolean {
+        // CSS Line Grid 1 §3.2: on row group and row boxes box-snap "only affects the before and after edges"; the before edge of a group is that
+        // of its first row and its after edge that of its last.
+        const row: ElementBox = grid.rows[index];
+        const group: ElementBox | undefined = grid.groups?.get(row);
+        const wanted: string = after ? "block-end" : "block-start";
+        if (this.keyword(row.style, "box-snap") === wanted) {
+            return true;
+        }
+        const neighbour: ElementBox | undefined = grid.rows[index + (after ? 1 : -1)];
+        return group !== undefined && this.keyword(group.style, "box-snap") === wanted && (neighbour === undefined || grid.groups?.get(neighbour) !== group);
+    }
+
+    private followed(grid: Grid, index: number): boolean {
+        for (let next: number = index + 1; next < grid.rows.length; next++) {
+            if (!this.collapsed(grid.rows[next])) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private collapsed(row: ElementBox): boolean {

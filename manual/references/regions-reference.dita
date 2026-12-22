@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="regions-reference">
+    <title>Regions</title>
+    <shortdesc>This reference lists the properties that CSSPager uses to send content into a named flow and to pour that flow into a chain of regions.</shortdesc>
+    <refbody>
+        <section id="regions-properties">
+            <title>Region properties</title>
+            <table id="regions-properties__table">
+                <tgroup cols="5">
+                    <thead conkeyref="ref-headers/head-properties"><row><entry/><entry/><entry/><entry/><entry/></row></thead>
+                    <tbody>
+                        <row id="row-flow-into">
+                            <entry><codeph>flow-into</codeph></entry>
+                            <entry>Takes an element out of its place and sends it into a named flow. With <codeph>element</codeph> the element is one box of the flow. With <codeph>content</codeph> the content of the element goes into the flow, and the element keeps its own box. Several sources of one name merge in document order.</entry>
+                            <entry><codeph>none</codeph>, or a name followed by <codeph>element</codeph> or <codeph>content</codeph></entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-regions-1/#the-flow-into-property" scope="external" format="html">CSS Regions 1 §3.1</xref></entry>
+                        </row>
+                        <row id="row-flow-from">
+                            <entry><codeph>flow-from</codeph></entry>
+                            <entry>Makes a block container a region of the named flow. The regions that name the same flow form a chain in document order, and the flow fills them one after the other. A region that names a flow with no source stays empty.</entry>
+                            <entry><codeph>none</codeph> or a name</entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-regions-1/#flow-from" scope="external" format="html">CSS Regions 1 §3.2</xref></entry>
+                        </row>
+                        <row id="row-region-fragment">
+                            <entry><codeph>region-fragment</codeph></entry>
+                            <entry>What a region does with the content that does not fit. With <codeph>auto</codeph> the last region of the chain grows to hold it. With <codeph>break</codeph> the region shows the content up to the last line break that fits, and what does not fit is not rendered.</entry>
+                            <entry><codeph>auto</codeph> or <codeph>break</codeph></entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-regions-1/#the-region-fragment-property" scope="external" format="html">CSS Regions 1 §3.4</xref></entry>
+                        </row>
+                    </tbody>
+                </tgroup>
+            </table>
+        </section>
+    </refbody>
+</reference>

@@ -226,6 +226,7 @@ export class PagePainter {
     private readonly slicedStroke: Map<BoxFragment, Box | undefined> = new Map<BoxFragment, Box | undefined>();
     private pageRoots: ReadonlyArray<Layer> = [];
     private pageBoxes?: Map<ElementBox, Array<BoxFragment>>;
+    private readonly readingRanks: Map<BoxFragment, number> = new Map<BoxFragment, number>();
     private readonly placedAt: Map<BoxFragment, Transform> = new Map<BoxFragment, Transform>();
     private readonly framesAt: Map<BoxFragment, number> = new Map<BoxFragment, number>();
     private readonly linesAt: Map<BoxFragment, LineFragment> = new Map<BoxFragment, LineFragment>();
@@ -286,6 +287,7 @@ export class PagePainter {
         this.currentGlue = page.glue ?? [0, 0];
         const marginRoots: Array<Layer> = this.marginLayers(page.margins ?? []);
         this.pageRoots = [...roots, ...marginRoots];
+        this.rankRoots(this.pageRoots);
         delete this.pageBoxes;
         this.placedAt.clear();
         this.framesAt.clear();
@@ -402,6 +404,7 @@ export class PagePainter {
         delete this.lens;
         this.moved = false;
         const layers: Array<Layer> = this.marginLayers(fragments);
+        this.rankRoots(layers, false);
         this.anchorVisibility(layers);
         const empty: boolean = canvas.paintArea.width <= 0 || canvas.paintArea.height <= 0;
         if (empty) {
@@ -412,6 +415,35 @@ export class PagePainter {
             this.form(shown.filter((candidate: Layer) => candidate.z < 0), forms.below, document, canvas.paintArea);
         }
         this.form(shown.filter((candidate: Layer) => forms.below === undefined || candidate.z >= 0), forms.above, document, canvas.paintArea);
+    }
+
+    private rankRoots(roots: ReadonlyArray<Layer>, restart: boolean = true): void {
+        if (restart) {
+            this.readingRanks.clear();
+        }
+        for (const root of roots) {
+            this.rankFragment(root.fragment);
+        }
+    }
+
+    private rankFragment(fragment: BoxFragment): void {
+        // CSS Display 4 §reading-flow: the boxes are in reading order, which fragment.reading gives for the children of a flex or grid container,
+        // and the tab order of the links on the page follows it.
+        this.readingRanks.set(fragment, this.readingRanks.size);
+        const children: ReadonlyArray<BoxFragment | LineFragment> = fragment.children ?? [];
+        const order: ReadonlyArray<number> | undefined = fragment.reading !== undefined && fragment.reading.length === children.length ? fragment.reading : undefined;
+        for (let index: number = 0; index < children.length; index++) {
+            const child: BoxFragment | LineFragment = children[order === undefined ? index : order[index]];
+            if (child.kind === "box") {
+                this.rankFragment(child);
+                continue;
+            }
+            for (const piece of child.pieces) {
+                if (piece.kind === "box") {
+                    this.rankFragment(piece);
+                }
+            }
+        }
     }
 
     private unseen(layers: ReadonlyArray<Layer>): void {
@@ -3208,6 +3240,7 @@ export class PagePainter {
             x: (shown.x + this.pageOffset) * POINTS_PER_PIXEL, y: (shown.y + this.pageOffset) * POINTS_PER_PIXEL,
             width: shown.width * POINTS_PER_PIXEL, height: shown.height * POINTS_PER_PIXEL
         };
+        page.rank = this.readingRanks.get(fragment) ?? this.readingRanks.size;
         if (box.linkDestination !== undefined) {
             this.document.linkToDestination(page, area, box.linkDestination);
         } else if (box.linkUri !== undefined) {

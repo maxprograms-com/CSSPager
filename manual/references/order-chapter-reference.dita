@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="order-chapter-reference">
+    <title>Order reference</title>
+    <shortdesc>This reference lists the properties that change the order of items and the reading order of containers.</shortdesc>
+    <refbody>
+        <section conkeyref="ref-order/order-properties"/>
+    </refbody>
+</reference>

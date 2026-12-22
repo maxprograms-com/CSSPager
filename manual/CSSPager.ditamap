@@ -95,15 +95,33 @@
         <topicref href="references/floats-chapter-reference.dita"/>
     </chapter>
 
+    <chapter href="tasks/wrap-around-exclusions.dita">
+        <topicref href="references/exclusions-chapter-reference.dita"/>
+    </chapter>
+
+    <chapter href="tasks/regions.dita">
+        <topicref href="references/regions-chapter-reference.dita"/>
+    </chapter>
+
     <chapter href="tasks/positioning.dita">
         <topicref href="references/positioning-chapter-reference.dita"/>
+    </chapter>
+
+    <chapter href="tasks/line-grid.dita">
+        <topicref href="tasks/block-step.dita"/>
+        <topicref href="references/line-grid-chapter-reference.dita"/>
     </chapter>
 
     <chapter>
         <topicmeta>
             <navtitle>Flexbox and grid</navtitle>
         </topicmeta>
-        <!-- TODO: placeholder, write this chapter -->
+        <topicref href="tasks/flex-layout.dita"/>
+        <topicref href="references/flex-chapter-reference.dita"/>
+        <topicref href="tasks/grid-layout.dita"/>
+        <topicref href="references/grid-chapter-reference.dita"/>
+        <topicref href="tasks/order-and-reading-flow.dita"/>
+        <topicref href="references/order-chapter-reference.dita"/>
     </chapter>
 
     <chapter href="concepts/intro-effects.dita">

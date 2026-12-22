@@ -252,7 +252,6 @@
         </section>
         <section id="content-alignment">
             <title>Content alignment</title>
-            <!-- TODO: align-content and justify-content on flex and grid containers, when flex and grid layout are written -->
             <table id="content-alignment__table">
                 <tgroup cols="5">
                     <thead conkeyref="ref-headers/head-properties"><row><entry/><entry/><entry/><entry/><entry/></row></thead>

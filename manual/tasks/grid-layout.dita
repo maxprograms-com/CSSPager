@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="grid-layout">
+    <title>Lay out boxes in a grid</title>
+    <shortdesc>A grid container divides its area into rows and columns, and places its children in the cells. The <xref href="../references/grid-chapter-reference.dita#grid-chapter-reference">grid layout reference</xref> lists the properties used here.</shortdesc>
+    <taskbody>
+        <context>
+            <fig id="grid-lines-figure">
+                <title>The lines of a grid</title>
+                <image href="../images/grid-lines.svg" placement="break" scale="100">
+                    <alt>A grid of four columns and two rows, with the vertical lines numbered 1 to 5 above it and the horizontal lines numbered 1 to 3 at its left. One item fills the top left cell, and a wider item takes the second and third columns of the second row.</alt>
+                </image>
+            </fig>
+            <p>The element names in the examples, such as <codeph>box</codeph> and <codeph>a</codeph>, are placeholders. Use the names that occur in your <xref href="../glossaries/XML.dita">XML</xref>.</p>
+        </context>
+        <steps>
+            <step id="grid-columns">
+                <cmd>Define the columns</cmd>
+                <info>
+                    <p>Set <codeph>display: grid</codeph> and <codeph>grid-template-columns</codeph>. Each value is the width of a column. A length or a percentage is fixed, and a value in <codeph>fr</codeph> takes a share of the width that is left after the fixed columns. <codeph>repeat()</codeph> repeats a list of columns, and <codeph>minmax()</codeph> gives a minimum and a maximum.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    display: grid;
+    grid-template-columns: 50px 1fr 2fr;
+    width: 300px;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The 250px that are left go to the 3 fractions, so the second column is 83.33px wide and the third one 166.67px. The items go into the cells row by row: the fourth one starts the second row.</p>
+                    <p>With <codeph>minmax(100px, 1fr) 50px</codeph> in a container of 120px, the first column is 100px wide, as the 70px that are left are less than its minimum.</p>
+                </info>
+            </step>
+            <step id="grid-gaps">
+                <cmd>Add gaps between the cells</cmd>
+                <info>
+                    <p><codeph>column-gap</codeph> and <codeph>row-gap</codeph>, or <codeph>gap</codeph>, set the space between columns and between rows.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    display: grid;
+    grid-template-columns: 50px 50px;
+    column-gap: 10px;
+    row-gap: 5px;
+}
+box > * {
+    height: 20px;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The items are at 0 and 60px from the left, and at 0 and 25px from the top.</p>
+                </info>
+            </step>
+            <step id="grid-areas">
+                <cmd>Name areas</cmd>
+                <info>
+                    <p><codeph>grid-template-areas</codeph> has one string for each row, with one word for each column. A name that occurs in several cells is an area, and an item takes it with <codeph>grid-area</codeph>.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    display: grid;
+    grid-template-columns: 100px 200px;
+    grid-template-rows: 20px 30px;
+    grid-template-areas: "h h" "s m";
+}
+h { grid-area: h; }
+s { grid-area: s; }
+m { grid-area: m; }
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The item <codeph>h</codeph> spans both columns of the first row. <codeph>s</codeph> is under it at the left, and <codeph>m</codeph> is at 100px from the left, whatever their order in the document.</p>
+                </info>
+            </step>
+            <step id="grid-lines">
+                <cmd>Place an item by its lines</cmd>
+                <info>
+                    <p>The lines of a grid are numbered from 1 at the start. A negative number counts from the end, so <codeph>-1</codeph> is the last line. Give <codeph>grid-column</codeph> and <codeph>grid-row</codeph> a start line and an end line, or a start line and <codeph>span</codeph> with the number of tracks. The items without a position take the first cells that are free.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    display: grid;
+    grid-template-columns: repeat(4, 50px);
+    grid-template-rows: 20px 20px;
+}
+a { grid-column: 2 / span 2; grid-row: 2; }
+b { grid-column: -2; grid-row: 1; }
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The item <codeph>a</codeph> is at 50px from the left and 20px from the top, and is 100px wide. The item <codeph>b</codeph> is in the fourth column, at 150px. An item with no position is at the top left.</p>
+                </info>
+            </step>
+            <step id="grid-flow">
+                <cmd>Choose how the other items flow</cmd>
+                <info>
+                    <p><codeph>grid-auto-flow: column</codeph> fills the columns instead of the rows, and the columns that are added are as wide as <codeph>grid-auto-columns</codeph> says. <codeph>grid-auto-rows</codeph> does the same for rows. <codeph>dense</codeph> makes each item go back to the start of the grid and fill the first hole where it fits.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    display: grid;
+    grid-template-columns: repeat(3, 50px);
+    grid-auto-rows: 20px;
+    grid-auto-flow: row dense;
+}
+a, b { grid-column: span 2; }
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The first item takes the first two columns of the first row. The second one does not fit in the third column, so it goes to the second row. A third item of one column fills the hole at 100px in the first row. Without <codeph>dense</codeph> it would be in the second row.</p>
+                </info>
+            </step>
+            <step id="grid-align">
+                <cmd>Align the items in their cells</cmd>
+                <info>
+                    <p><codeph>justify-items</codeph> aligns the items in the inline direction of their cell, and <codeph>align-items</codeph> in the block direction. <codeph>justify-self</codeph> and <codeph>align-self</codeph> override them for one item.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    display: grid;
+    grid-template-columns: 100px 100px;
+    grid-template-rows: 60px;
+    justify-items: center;
+    align-items: end;
+}
+b { justify-self: end; align-self: start; }
+</pre>
+                </stepxmp>
+                <info>
+                    <p>An item of 40px by 20px is at 30px from the left and 40px from the top in the first cell. The item <codeph>b</codeph> is at the top right of the second cell, at 160px.</p>
+                </info>
+            </step>
+        </steps>
+    </taskbody>
+</task>

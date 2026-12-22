@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="wrap-around-exclusions">
+    <title>Wrap text around exclusions and pour it into shapes</title>
+    <shortdesc>An exclusion is a block that keeps the lines of the text of its container away from its area, without being a float. A shape pours the lines into an area instead. The <xref href="../references/exclusions-chapter-reference.dita#exclusions-chapter-reference">exclusions reference</xref> lists the properties used here.</shortdesc>
+    <taskbody>
+        <context>
+            <fig id="exclusion-wrap-figure">
+                <title>Text around an exclusion</title>
+                <image href="../images/exclusion-wrap.svg" placement="break" scale="100">
+                    <alt>A box with an exclusion in its top left corner. The first three lines of text start at the right of the exclusion, and the lines below it use the full width of the box.</alt>
+                </image>
+            </fig>
+            <p>The element names in the examples, such as <codeph>ex</codeph>, are placeholders. Use the names that occur in your <xref href="../glossaries/XML.dita">XML</xref>.</p>
+        </context>
+        <steps>
+            <step id="make-exclusion">
+                <cmd>Make a block an exclusion</cmd>
+                <info>
+                    <p>Set <codeph>wrap-flow</codeph> to a value other than <codeph>auto</codeph> on a block-level element that is not a float. The lines of the text in the containing block of the element, and in the blocks inside it, keep out of its border box. The exclusion itself is out of the flow when it is positioned, as in the example, and it starts a new block formatting context for its own content.</p>
+                    <p><codeph>wrap-flow</codeph> says on which sides of the exclusion the lines may run, in the writing mode of the text that wraps. <codeph>both</codeph> keeps the lines on both sides. <codeph>start</codeph> keeps them on the side where lines start and leaves the side where they end empty, and <codeph>end</codeph> does the opposite. <codeph>minimum</codeph> and <codeph>maximum</codeph> keep the lines on the side with the least or the most room and leave the other side empty. <codeph>clear</codeph> leaves both sides empty, so the lines continue below the exclusion.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    display: block;
+    position: relative;
+    width: 200px;
+}
+ex {
+    display: block;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100px;
+    height: 20px;
+    wrap-flow: end;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>With <codeph>wrap-flow: end</codeph> the first lines of a <codeph>box</codeph> with ten-letter words start at 100px, beside the exclusion, and the lines below it start at 0. With <codeph>clear</codeph> the first line starts below the exclusion.</p>
+                </info>
+            </step>
+            <step id="exclusion-order">
+                <cmd>Stack exclusions</cmd>
+                <info>
+                    <p>Exclusions follow the painting order. The last exclusion in the document is on top, and positioned exclusions take their place from <codeph>z-index</codeph>. An exclusion that is itself inside another one is subject to the exclusions that are on top of it only.</p>
+                </info>
+            </step>
+            <step id="stop-wrapping">
+                <cmd>Stop the lines from wrapping around an exclusion</cmd>
+                <info>
+                    <p>A block takes the exclusions of its containing block, and so does every block inside it. Set <codeph>wrap-through: none</codeph> on a block to cut that inheritance: its lines ignore the exclusions that are outside it. The exclusions that are inside the block still apply to the lines inside it.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">t { wrap-through: none; }
+</pre>
+                </stepxmp>
+            </step>
+            <step id="exclusion-shape">
+                <cmd>Give the exclusion a shape</cmd>
+                <info>
+                    <p>The area of an exclusion is its border box. Set <codeph>shape-outside</codeph> on it to use another outline, as for a float: a basic shape such as <codeph>circle()</codeph> or <codeph>polygon()</codeph>, a box, or an image, whose pixels with an alpha above <codeph>shape-image-threshold</codeph> make the shape. An image with no pixel above the threshold gives an empty area, and the lines do not wrap around it. <codeph>shape-margin</codeph> keeps the lines that far from the outline. A <codeph>wrap-flow</codeph> of <codeph>start</codeph> or <codeph>end</codeph> leaves empty what lies beyond the outline on that side of each line.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">ex {
+    display: block;
+    position: absolute;
+    left: 70px;
+    top: 0;
+    width: 60px;
+    height: 60px;
+    wrap-flow: both;
+    shape-outside: circle(30px at 30px 30px);
+}
+</pre>
+                </stepxmp>
+            </step>
+            <step id="pour-into-shape">
+                <cmd>Pour the lines of a block into a shape</cmd>
+                <info>
+                    <p>Set <codeph>shape-inside</codeph> on a block-level element to make its lines fit an area. A line is as long as the area is wide at its height, and a line that does not fit moves down until it does. The value is a basic shape such as <codeph>circle()</codeph>, <codeph>ellipse()</codeph>, <codeph>inset()</codeph> or <codeph>polygon()</codeph>, a box such as <codeph>content-box</codeph>, an image whose opaque pixels are the area, <codeph>outside-shape</codeph> to use the <codeph>shape-outside</codeph> of the element, or <codeph>display</codeph> for the whole page. <codeph>shape-padding</codeph> keeps the lines that far inside the shape. The coordinates of a shape are in the box of the element.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">t {
+    display: block;
+    width: 200px;
+    height: 100px;
+    shape-inside: circle(50px at 100px 50px);
+}
+</pre>
+                </stepxmp>
+            </step>
+        </steps>
+        <result>
+            <p>The lines of your text run around the exclusions or fill the shapes that you gave them.</p>
+        </result>
+    </taskbody>
+</task>

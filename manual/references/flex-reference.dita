@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="flex-reference">
+    <title>Flex layout</title>
+    <shortdesc>This reference lists the properties that CSSPager uses to lay out the items of a flex container along a line, and to size them.</shortdesc>
+    <refbody>
+        <section id="flex-container-properties">
+            <title>Flex container properties</title>
+            <table id="flex-container-properties__table">
+                <tgroup cols="5">
+                    <thead conkeyref="ref-headers/head-properties"><row><entry/><entry/><entry/><entry/><entry/></row></thead>
+                    <tbody>
+                        <row id="row-flex-direction">
+                            <entry><codeph>flex-direction</codeph></entry>
+                            <entry>Sets the main axis of a flex container, the axis along which its items are laid out. <codeph>row</codeph> follows the inline axis and <codeph>column</codeph> the block axis. The reverse values start at the end side of that axis.</entry>
+                            <entry><codeph>row</codeph>, <codeph>row-reverse</codeph>, <codeph>column</codeph> or <codeph>column-reverse</codeph></entry>
+                            <entry><codeph>row</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-flexbox-1/#propdef-flex-direction" scope="external" format="html">CSS Flexbox 1 §5.1</xref></entry>
+                        </row>
+                        <row id="row-flex-wrap">
+                            <entry><codeph>flex-wrap</codeph></entry>
+                            <entry>Tells whether the items stay on one line or wrap onto more lines when they do not fit. <codeph>wrap-reverse</codeph> stacks the lines from the end side of the cross axis.</entry>
+                            <entry><codeph>nowrap</codeph>, <codeph>wrap</codeph> or <codeph>wrap-reverse</codeph></entry>
+                            <entry><codeph>nowrap</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-flexbox-1/#propdef-flex-wrap" scope="external" format="html">CSS Flexbox 1 §5.2</xref></entry>
+                        </row>
+                        <row id="row-flex-flow">
+                            <entry><codeph>flex-flow</codeph></entry>
+                            <entry>Sets <codeph>flex-direction</codeph> and <codeph>flex-wrap</codeph>.</entry>
+                            <entry>A value of <codeph>flex-direction</codeph>, a value of <codeph>flex-wrap</codeph>, or both in any order</entry>
+                            <entry><codeph>row nowrap</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-flexbox-1/#propdef-flex-flow" scope="external" format="html">CSS Flexbox 1 §5.3</xref></entry>
+                        </row>
+                    </tbody>
+                </tgroup>
+            </table>
+        </section>
+        <section id="flex-item-properties">
+            <title>Flex item properties</title>
+            <table id="flex-item-properties__table">
+                <tgroup cols="5">
+                    <thead conkeyref="ref-headers/head-properties"><row><entry/><entry/><entry/><entry/><entry/></row></thead>
+                    <tbody>
+                        <row id="row-flex-grow">
+                            <entry><codeph>flex-grow</codeph></entry>
+                            <entry>Sets the share of the free space of the line that the item takes. The free space is divided among the items in the ratio of their numbers, and an item with <codeph>0</codeph> does not grow.</entry>
+                            <entry>A number that is not negative</entry>
+                            <entry><codeph>0</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-flexbox-1/#propdef-flex-grow" scope="external" format="html">CSS Flexbox 1 §7.2.1</xref></entry>
+                        </row>
+                        <row id="row-flex-shrink">
+                            <entry><codeph>flex-shrink</codeph></entry>
+                            <entry>Sets how much the item shrinks when the items are wider than the line. The number is multiplied by the base size of the item, so a larger item gives up more.</entry>
+                            <entry>A number that is not negative</entry>
+                            <entry><codeph>1</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-flexbox-1/#propdef-flex-shrink" scope="external" format="html">CSS Flexbox 1 §7.2.2</xref></entry>
+                        </row>
+                        <row id="row-flex-basis">
+                            <entry><codeph>flex-basis</codeph></entry>
+                            <entry>Sets the size of the item along the main axis before it grows or shrinks. It takes the place of <codeph>width</codeph> in a row container and of <codeph>height</codeph> in a column container. <codeph>auto</codeph> uses that property, and <codeph>content</codeph> uses the size of the content.</entry>
+                            <entry><codeph>auto</codeph>, <codeph>content</codeph>, a length or a percentage</entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-flexbox-1/#propdef-flex-basis" scope="external" format="html">CSS Flexbox 1 §7.2.3</xref></entry>
+                        </row>
+                        <row id="row-flex">
+                            <entry><codeph>flex</codeph></entry>
+                            <entry>Sets <codeph>flex-grow</codeph>, <codeph>flex-shrink</codeph> and <codeph>flex-basis</codeph>. <codeph>none</codeph> is <codeph>0 0 auto</codeph>. A single number is the growth factor, with a shrink factor of <codeph>1</codeph> and a basis of <codeph>0</codeph>, so <codeph>flex: 1</codeph> divides the line equally.</entry>
+                            <entry><codeph>none</codeph>, or a growth factor, a shrink factor and a basis, of which the shrink factor and the basis are optional</entry>
+                            <entry><codeph>0 1 auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-flexbox-1/#propdef-flex" scope="external" format="html">CSS Flexbox 1 §7.1</xref></entry>
+                        </row>
+                    </tbody>
+                </tgroup>
+            </table>
+        </section>
+    </refbody>
+</reference>

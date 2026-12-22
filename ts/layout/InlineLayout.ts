@@ -418,7 +418,18 @@ export class InlineLayout {
                 // edge", which "can force its originating line box (and subsequent content) to shift further away from that edge".
                 lineTop = -top - letter[1];
             }
+            // CSS Line Grid 1 §3.1: a line box shifts, usually downward, until it snaps to the line grid, and "subsequent line boxes will be laid
+            // out using the new shifted position as input to their line stacking rules".
+            const snapped: readonly [number, number] = this.host.snapLine(this.keyword("none", values["line-snap"]), origin + top + lineTop, parts[0].line.baseline,
+                last.line.blockSize, this.ascentSpread(parts[0].line));
+            lineTop += snapped[0];
             for (const part of parts) {
+                if (snapped[1] > 0 && part.line.initial === undefined) {
+                    this.liftContents(part.line, snapped[1]);
+                    if (part.line.plain !== undefined) {
+                        this.liftContents(part.line.plain.line, snapped[1]);
+                    }
+                }
                 part.line.block = lineTop;
                 if (part.offset !== 0) {
                     part.line.inline = part.offset;
@@ -467,6 +478,36 @@ export class InlineLayout {
             this.paintedLine(line, lined);
         }
         return lines;
+    }
+
+    private ascentSpread(line: LineFragment): number {
+        // CSS Line Grid 1 §3.1: the largest difference, among the sizes used on the line, between the smallest and the largest ascent of one size.
+        const smallest: Map<number, number> = new Map<number, number>();
+        const largest: Map<number, number> = new Map<number, number>();
+        for (const piece of line.pieces) {
+            if (piece.kind !== "text") {
+                continue;
+            }
+            const ascent: number = this.metrics.fontContent(piece.run.font, piece.run.size, piece.run.upright)[0];
+            smallest.set(piece.run.size, Math.min(smallest.get(piece.run.size) ?? ascent, ascent));
+            largest.set(piece.run.size, Math.max(largest.get(piece.run.size) ?? ascent, ascent));
+        }
+        let spread: number = 0;
+        for (const [size, high] of largest) {
+            spread = Math.max(spread, high - (smallest.get(size) ?? high));
+        }
+        return spread;
+    }
+
+    private liftContents(line: LineFragment, distance: number): void {
+        line.baseline -= distance;
+        for (const piece of line.pieces) {
+            if (piece.kind === "text") {
+                piece.baseline -= distance;
+            } else {
+                piece.block -= distance;
+            }
+        }
     }
 
     private paintedLine(line: LineFragment, lined: InlineSequence): void {
@@ -2931,7 +2972,8 @@ export class InlineLayout {
         return edges;
     }
 
-    marginShape(value: CssValue, style: ComputedStyle, sizes: UsedSizes, frame: number, inlineSize: number, blockSize: number): Array<number> | undefined {
+    marginShape(value: CssValue, style: ComputedStyle, sizes: UsedSizes, frame: number, inlineSize: number, blockSize: number, fill?: [boolean], defaultBox: string = "margin-box"):
+        Array<number> | undefined {
         // CSS Shapes 1 §6.1: a basic shape in its reference box (margin-box by default), the box alone, or an image's alpha above the threshold
         // (§6.2), drawn in the margin box's physical axes and returned along the line and down from its block-start edge, in the context's frame.
         const items: ReadonlyArray<CssValue> = value.kind === "list" ? value.items : [value];
@@ -2939,7 +2981,7 @@ export class InlineLayout {
         const vertical: boolean = (frame & BoxSizes.VERTICAL) !== 0;
         const width: number = vertical ? blockSize : inlineSize;
         const height: number = vertical ? inlineSize : blockSize;
-        const boxName: string = this.keywords(value)?.find((word: string) => word.endsWith("-box")) ?? "margin-box";
+        const boxName: string = this.keywords(value)?.find((word: string) => word.endsWith("-box")) ?? defaultBox;
         // The insets of the reference box from the margin box, on the physical sides that the box's own sides are.
         const insets: Array<number> = [0, 0, 0, 0];
         for (let side: number = 0; side < 4; side++) {
@@ -2947,7 +2989,7 @@ export class InlineLayout {
                 + (boxName === "padding-box" || boxName === "content-box" ? sizes.border?.[side] ?? 0 : 0) + (boxName === "content-box" ? sizes.padding?.[side] ?? 0 : 0);
         }
         const reference: readonly [number, number, number, number] = [insets[3], insets[0], Math.max(0, width - insets[3] - insets[1]), Math.max(0, height - insets[0] - insets[2])];
-        const physical: Array<number> | undefined = this.shapeEdges(items, style, reference);
+        const physical: Array<number> | undefined = this.shapeEdges(items, style, reference, fill);
         if (physical === undefined) {
             return undefined;
         }
@@ -2962,7 +3004,7 @@ export class InlineLayout {
         return edges;
     }
 
-    private shapeEdges(items: ReadonlyArray<CssValue>, style: ComputedStyle, reference: readonly [number, number, number, number]): Array<number> | undefined {
+    private shapeEdges(items: ReadonlyArray<CssValue>, style: ComputedStyle, reference: readonly [number, number, number, number], fill?: [boolean]): Array<number> | undefined {
         const values: Values = style.values;
         const shape: CssValue | undefined = items.find((item: CssValue) => item.kind === "function" && BASIC_SHAPES.has(item.name.toLowerCase()));
         const image: CssValue | undefined = items.find((item: CssValue) => item.kind === "url" || (item.kind === "function" && !BASIC_SHAPES.has(item.name.toLowerCase())));
@@ -2977,7 +3019,24 @@ export class InlineLayout {
         const path: readonly [SvgPath, boolean] | undefined = shape === undefined
             ? [this.shapes.rectangle(reference[0], reference[1], reference[2], reference[3], 0, 0), false]
             : this.shapes.basicShape(shape, reference, this.isRtl(values));
+        if (fill !== undefined && path !== undefined) {
+            fill[0] = path[1];
+        }
         return path === undefined ? [] : this.shapes.edges(path[0], IDENTITY_MATRIX, SHAPE_FLATNESS);
+    }
+
+    gridOf(values: Values): readonly [number, number, number] {
+        // CSS Line Grid 1 §2: the grid is where the baselines "would fall if the contents of this element consisted entirely of line boxes filled
+        // with text using the first available font": a pitch of one line box and the baseline after the half-leading and the ascent.
+        const ascent: number = this.metrics.ascent(values);
+        const height: number = this.metrics.lineHeight(values);
+        const leading: number = (height - ascent - this.metrics.descent(values)) / 2;
+        return [height, leading + ascent, leading];
+    }
+
+    grownEdges(edges: ReadonlyArray<number>, margin: number): Array<number> {
+        // CSS Shapes 1 §6.3: the points at the margin's distance from the shape.
+        return this.shapes.grown(edges, margin, SHAPE_FLATNESS);
     }
 
     private alphaEdges(image: ImageAlpha, threshold: number, reference: readonly [number, number, number, number]): Array<number> {

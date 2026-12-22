@@ -45,6 +45,14 @@ interface DeferredContent {
     style: ComputedStyle;
 }
 
+export interface RegionFlow {
+    name: string;
+    index: number;
+    last: boolean;
+    breaks: boolean;
+    container: ElementBox;
+}
+
 export interface ElementBox {
     kind: "box";
     element?: SourceElement;
@@ -72,6 +80,7 @@ export interface ElementBox {
     counterStart?: CounterSet;
     counterState?: CounterSet;
     targetContainer?: TextSequence;
+    region?: RegionFlow;
     children: Array<BoxNode>;
     inline?: Array<InlineSequence>;
 }

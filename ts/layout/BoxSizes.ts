@@ -141,6 +141,35 @@ export class BoxSizes {
         return ((first ^ second) & BoxSizes.VERTICAL) !== 0;
     }
 
+    contained(own: UsedSizes, containerFrame: number, frame: number): UsedSizes {
+        // The sizes of a box in an orthogonal flow, in the axes of its container: its inline and block sizes the other way round, and its sides
+        // those of the container.
+        const turned: UsedSizes = {};
+        const keys: ReadonlyArray<"margin" | "border" | "padding"> = ["margin", "border", "padding"];
+        for (const key of keys) {
+            const sides: [number, number, number, number] | undefined = own[key];
+            if (sides !== undefined) {
+                turned[key] = [0, 1, 2, 3].map((side: number): number => sides[this.side(containerFrame, frame, side)]) as [number, number, number, number];
+            }
+        }
+        const swap: ReadonlyArray<number> = [1, 0, 4, 5, 2, 3];
+        for (let slot: number = 0; slot < BoxSizes.FIELDS.length; slot++) {
+            const value: number | undefined = own[BoxSizes.FIELDS[swap[slot]]];
+            if (value !== undefined) {
+                turned[BoxSizes.FIELDS[slot]] = value;
+            }
+        }
+        if (own.keywords !== undefined) {
+            const keywords: Array<string> = own.keywords;
+            turned.keywords = swap.map((slot: number): string => keywords[slot]);
+        }
+        if (own.fits !== undefined) {
+            const fits: Array<number> = own.fits;
+            turned.fits = swap.map((slot: number): number => fits[slot]);
+        }
+        return turned;
+    }
+
     inside(piece: BoxFragment, frame: number): Transform {
         // The map from a point of the piece's content box, in its own writing mode, to its container, in the given one.
         const shift: Transform = [1, 0, 0, 1, this.sideOf(BoxSizes.INLINE_START, piece.border) + this.sideOf(BoxSizes.INLINE_START, piece.padding),

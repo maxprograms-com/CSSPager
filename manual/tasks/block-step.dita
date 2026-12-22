@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="block-step">
+    <title>Round the height of blocks to a step</title>
+    <shortdesc>Block stepping makes the block size of a box a multiple of a length, so that a sequence of boxes keeps a vertical rhythm. You choose the step, where the extra space goes and how the size rounds. The <xref href="../references/line-grid-chapter-reference.dita#line-grid-chapter-reference">line grid reference</xref> lists the properties used here.</shortdesc>
+    <taskbody>
+        <context>
+            <p>The element names in the examples, such as <codeph>a</codeph> and <codeph>b</codeph>, are placeholders. Use the names that occur in your <xref href="../glossaries/XML.dita">XML</xref>.</p>
+        </context>
+        <steps>
+            <step id="set-step">
+                <cmd>Set the step</cmd>
+                <info>
+                    <p>Give a block a <codeph>block-step-size</codeph>. The box takes up a whole number of steps in the block direction, and the extra space goes into its margin. The box starts a block formatting context.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">a {
+    height: 30px;
+    block-step-size: 20px;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The box of 30px takes up 40px, and the extra 10px is split between its top and bottom margins.</p>
+                </info>
+            </step>
+            <step id="step-insert">
+                <cmd>Choose where the extra space goes</cmd>
+                <info>
+                    <p><codeph>block-step-insert</codeph> says which part of the box grows. With <codeph>margin-box</codeph> it is the margin, with <codeph>padding-box</codeph> the padding, and with <codeph>content-box</codeph> the content.</p>
+                    <p><codeph>block-step-align</codeph> says on which side the extra space goes: <codeph>start</codeph> puts it after the box, <codeph>end</codeph> before it and <codeph>center</codeph> half on each side. With <codeph>auto</codeph> the box is centered, and with <codeph>margin-box</codeph> the value of <codeph>align-self</codeph> is used when it is <codeph>start</codeph>, <codeph>end</codeph> or <codeph>center</codeph>.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">a { align-self: start; block-step-size: 20px; }
+b { align-self: end;   block-step-size: 20px; }
+</pre>
+                </stepxmp>
+            </step>
+            <step id="step-round">
+                <cmd>Choose the rounding</cmd>
+                <info>
+                    <p><codeph>block-step-round</codeph> is <codeph>up</codeph> by default. <codeph>down</codeph> rounds to the lower multiple and <codeph>nearest</codeph> to the closer one.</p>
+                </info>
+            </step>
+            <step id="step-shorthand">
+                <cmd>Use the shorthand</cmd>
+                <info>
+                    <p><codeph>block-step</codeph> sets the four properties. The values come in any order, and the ones you leave out take their initial value.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">a { block-step: 20px padding-box center; }
+b { block-step: start margin-box 20px; }
+</pre>
+                </stepxmp>
+                <info>
+                    <p>With boxes of 30px, the first one has a padding box of 40px with 5px of padding above and below. The second one has 10px of margin after it.</p>
+                </info>
+            </step>
+            <step id="step-pages">
+                <cmd>Break a stepped box over pages</cmd>
+                <info>
+                    <p>The step is applied to each fragment of a box that breaks over pages or columns. A margin that a break cuts gets no extra space. With <codeph>margin-box</codeph> all of the extra space goes on the other side of the fragment, whatever <codeph>block-step-align</codeph> says.</p>
+                </info>
+            </step>
+        </steps>
+    </taskbody>
+</task>

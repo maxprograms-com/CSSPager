@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="grid-reference">
+    <title>Grid layout</title>
+    <shortdesc>This reference lists the properties that CSSPager uses to lay out boxes in the rows and columns of a grid container, and to place items in them.</shortdesc>
+    <refbody>
+        <section id="grid-container-properties">
+            <title>Grid container properties</title>
+            <table id="grid-container-properties__table">
+                <tgroup cols="5">
+                    <thead conkeyref="ref-headers/head-properties"><row><entry/><entry/><entry/><entry/><entry/></row></thead>
+                    <tbody>
+                        <row id="row-grid-template-columns">
+                            <entry><codeph>grid-template-columns</codeph></entry>
+                            <entry>Sets the columns of the grid. Each value is the width of one column: a length, a percentage, a flexible length in <codeph>fr</codeph> that takes a share of the space that is left, <codeph>auto</codeph>, or <codeph>minmax()</codeph> with a minimum and a maximum. <codeph>repeat()</codeph> repeats a list of columns.</entry>
+                            <entry><codeph>none</codeph>, or a list of column sizes</entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-grid-2/#propdef-grid-template-columns" scope="external" format="html">CSS Grid 2 §7.2</xref></entry>
+                        </row>
+                        <row id="row-grid-template-rows">
+                            <entry><codeph>grid-template-rows</codeph></entry>
+                            <entry>Sets the rows of the grid, with the same values as <codeph>grid-template-columns</codeph>.</entry>
+                            <entry><codeph>none</codeph>, or a list of row sizes</entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-grid-2/#propdef-grid-template-rows" scope="external" format="html">CSS Grid 2 §7.2</xref></entry>
+                        </row>
+                        <row id="row-grid-template-areas">
+                            <entry><codeph>grid-template-areas</codeph></entry>
+                            <entry>Names the areas of the grid. Each string is a row, and each word in it names the cell of a column. A name that is repeated forms one rectangular area, which an item takes with <codeph>grid-area</codeph>. A dot is an empty cell.</entry>
+                            <entry><codeph>none</codeph>, or one string for each row</entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-grid-2/#propdef-grid-template-areas" scope="external" format="html">CSS Grid 2 §7.3</xref></entry>
+                        </row>
+                        <row id="row-grid-template">
+                            <entry><codeph>grid-template</codeph></entry>
+                            <entry>Sets <codeph>grid-template-rows</codeph>, <codeph>grid-template-columns</codeph> and <codeph>grid-template-areas</codeph> together. In the form with rows, each string is a row of areas and may be followed by the height of the row, and the sizes of the columns come after a slash.</entry>
+                            <entry><codeph>none</codeph>, a list of row sizes, a slash and a list of column sizes, or strings with optional row sizes, optionally followed by a slash and a list of column sizes</entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-grid-2/#propdef-grid-template" scope="external" format="html">CSS Grid 2 §7.4</xref></entry>
+                        </row>
+                        <row id="row-grid">
+                            <entry><codeph>grid</codeph></entry>
+                            <entry>Sets the template of the grid, or the template of one axis and the automatic flow of the other. <codeph>auto-flow</codeph> before the slash makes the items fill rows, and the sizes that follow it are those of <codeph>grid-auto-rows</codeph>. <codeph>auto-flow</codeph> after the slash makes them fill columns, and the sizes that follow it are those of <codeph>grid-auto-columns</codeph>. Add <codeph>dense</codeph> for dense packing.</entry>
+                            <entry>A value of <codeph>grid-template</codeph>, or <codeph>auto-flow</codeph> on one side of a slash and a list of sizes on the other side</entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-grid-2/#propdef-grid" scope="external" format="html">CSS Grid 2 §7.8</xref></entry>
+                        </row>
+                        <row id="row-grid-auto-columns">
+                            <entry><codeph>grid-auto-columns</codeph></entry>
+                            <entry>Sets the size of the columns that the grid adds when items need more columns than <codeph>grid-template-columns</codeph> gives.</entry>
+                            <entry>One or more column sizes</entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-grid-2/#propdef-grid-auto-columns" scope="external" format="html">CSS Grid 2 §7.6</xref></entry>
+                        </row>
+                        <row id="row-grid-auto-rows">
+                            <entry><codeph>grid-auto-rows</codeph></entry>
+                            <entry>Sets the size of the rows that the grid adds when items need more rows than <codeph>grid-template-rows</codeph> gives.</entry>
+                            <entry>One or more row sizes</entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-grid-2/#propdef-grid-auto-rows" scope="external" format="html">CSS Grid 2 §7.6</xref></entry>
+                        </row>
+                        <row id="row-grid-auto-flow">
+                            <entry><codeph>grid-auto-flow</codeph></entry>
+                            <entry>Sets how items without a position are placed. <codeph>row</codeph> fills a row and then goes to the next one, and <codeph>column</codeph> fills a column and then goes to the next one. <codeph>dense</codeph> goes back to the start of the grid for each item, so that it fills the holes that earlier items left.</entry>
+                            <entry><codeph>row</codeph> or <codeph>column</codeph>, and <codeph>dense</codeph></entry>
+                            <entry><codeph>row</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-grid-2/#propdef-grid-auto-flow" scope="external" format="html">CSS Grid 2 §8.5</xref></entry>
+                        </row>
+                    </tbody>
+                </tgroup>
+            </table>
+        </section>
+        <section id="grid-item-properties">
+            <title>Grid item properties</title>
+            <table id="grid-item-properties__table">
+                <tgroup cols="5">
+                    <thead conkeyref="ref-headers/head-properties"><row><entry/><entry/><entry/><entry/><entry/></row></thead>
+                    <tbody>
+                        <row id="row-grid-column">
+                            <entry><codeph>grid-column</codeph></entry>
+                            <entry>Places the item in the columns of the grid by its start line and its end line, separated by a slash. A line is a number, a negative number that counts from the end of the grid, the name of a line, or <codeph>span</codeph> with the number of columns that the item takes. <codeph>auto</codeph> leaves the choice to the placement of the grid.</entry>
+                            <entry>One line, or a start line and an end line</entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-grid-2/#propdef-grid-column" scope="external" format="html">CSS Grid 2 §8.3</xref></entry>
+                        </row>
+                        <row id="row-grid-row">
+                            <entry><codeph>grid-row</codeph></entry>
+                            <entry>Places the item in the rows of the grid, with the same values as <codeph>grid-column</codeph>.</entry>
+                            <entry>One line, or a start line and an end line</entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-grid-2/#propdef-grid-row" scope="external" format="html">CSS Grid 2 §8.3</xref></entry>
+                        </row>
+                        <row id="row-grid-line-longhands">
+                            <entry><codeph>grid-column-start</codeph>, <codeph>grid-column-end</codeph>, <codeph>grid-row-start</codeph>, <codeph>grid-row-end</codeph></entry>
+                            <entry>Set one line of the placement of the item. <codeph>grid-column</codeph> and <codeph>grid-row</codeph> set the start and the end together. A <codeph>span</codeph> at one end counts the tracks from the line at the other end, so a start of <codeph>span 2</codeph> with an end at line 3 starts at line 1.</entry>
+                            <entry>A line number, a negative line number, a line name, or <codeph>span</codeph> with a number</entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-grid-2/#line-placement" scope="external" format="html">CSS Grid 2 §8.3</xref></entry>
+                        </row>
+                        <row id="row-grid-area">
+                            <entry><codeph>grid-area</codeph></entry>
+                            <entry>Puts the item in the area of <codeph>grid-template-areas</codeph> that has the given name.</entry>
+                            <entry>The name of an area</entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-grid-2/#propdef-grid-area" scope="external" format="html">CSS Grid 2 §8.4</xref></entry>
+                        </row>
+                    </tbody>
+                </tgroup>
+            </table>
+        </section>
+    </refbody>
+</reference>

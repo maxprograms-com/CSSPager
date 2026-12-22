@@ -46,6 +46,8 @@ export class PdfPage {
     private readonly patterns: Map<string, number> = new Map<string, number>();
     private readonly states: Map<string, string> = new Map<string, string>();
     private readonly annotations: Array<number> = [];
+    private readonly ranks: Array<number> = [];
+    rank: number = 0;
     private readonly boxes: Map<string, PageRectangle> = new Map<string, PageRectangle>();
     private annotationArray?: number;
     private turn: number = 0;
@@ -125,10 +127,14 @@ export class PdfPage {
 
     annotate(annotation: number): void {
         this.annotations.push(annotation);
+        this.ranks.push(this.rank);
     }
 
     get annotationObjects(): ReadonlyArray<number> {
-        return this.annotations;
+        // ISO 32000-2 §12.5.1: the order of the Annots array is the tab order, which CSS Display 4 §reading-flow makes the reading order of the page.
+        return this.annotations.map((object: number, index: number): readonly [number, number, number] => [object, this.ranks[index], index])
+            .sort((first: readonly [number, number, number], second: readonly [number, number, number]): number => first[1] - second[1] || first[2] - second[2])
+            .map((entry: readonly [number, number, number]): number => entry[0]);
     }
 
     deferAnnotations(array: number): void {
@@ -156,7 +162,7 @@ export class PdfPage {
         for (const [name, rectangle] of this.boxes) {
             boxes += " /" + name + " " + this.rectangle(rectangle);
         }
-        let annotations: string = this.annotations.length === 0 ? "" : " /Annots [" + this.annotations.map((object: number) => this.syntax.reference(object)).join(" ") + "]";
+        let annotations: string = this.annotations.length === 0 ? "" : " /Annots [" + this.annotationObjects.map((object: number) => this.syntax.reference(object)).join(" ") + "]";
         if (this.annotationArray !== undefined) {
             annotations = " /Annots " + this.syntax.reference(this.annotationArray);
         }

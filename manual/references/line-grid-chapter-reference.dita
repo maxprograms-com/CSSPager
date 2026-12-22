@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="line-grid-chapter-reference">
+    <title>Line grid reference</title>
+    <shortdesc>This reference lists the properties that snap lines and boxes to a grid and that round the height of blocks to a step.</shortdesc>
+    <refbody>
+        <section conkeyref="ref-line-grid/line-grid-properties"/>
+        <section conkeyref="ref-line-grid/block-step-properties"/>
+    </refbody>
+</reference>

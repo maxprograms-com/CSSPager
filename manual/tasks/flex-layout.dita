@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="flex-layout">
+    <title>Lay out items with flexbox</title>
+    <shortdesc>A flex container lays its children out in a row or in a column, divides the free space among them and aligns them. The <xref href="../references/flex-chapter-reference.dita#flex-chapter-reference">flex layout reference</xref> lists the properties used here.</shortdesc>
+    <taskbody>
+        <context>
+            <fig id="flex-axes-figure">
+                <title>The axes of a flex container</title>
+                <image href="../images/flex-axes.svg" placement="break" scale="100">
+                    <alt>A box with three items of different sizes side by side. An arrow under them points to the right and is labeled main axis. An arrow at the right edge points down and is labeled cross axis.</alt>
+                </image>
+            </fig>
+            <p>The element names in the examples, such as <codeph>box</codeph> and <codeph>a</codeph>, are placeholders. Use the names that occur in your <xref href="../glossaries/XML.dita">XML</xref>.</p>
+        </context>
+        <steps>
+            <step id="make-flex">
+                <cmd>Make a flex container</cmd>
+                <info>
+                    <p>Set <codeph>display: flex</codeph> on an element. Its children become flex items. <codeph>flex-direction</codeph> chooses the main axis: <codeph>row</codeph> is the inline axis, and <codeph>column</codeph> is the block axis. <codeph>row-reverse</codeph> and <codeph>column-reverse</codeph> start from the end side.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    display: flex;
+    flex-direction: row-reverse;
+    width: 300px;
+}
+box > * {
+    width: 50px;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>With three items of 50px, the first one is at 250px from the left, the second at 200px and the third at 150px. With <codeph>flex-direction: column</codeph> and items of 30px, the items are at 0, 30px and 60px from the top. The <codeph>order</codeph> property changes the order of the items, see <xref href="order-and-reading-flow.dita">Reorder items and set the reading order</xref>.</p>
+                </info>
+            </step>
+            <step id="flex-sizes">
+                <cmd>Grow and shrink the items</cmd>
+                <info>
+                    <p><codeph>flex-basis</codeph> is the size of an item before it changes; it takes the place of <codeph>width</codeph> in a row. If the items are smaller than the container, <codeph>flex-grow</codeph> divides the free space among them in the ratio of their numbers. If they are larger, <codeph>flex-shrink</codeph> takes the excess from them in the ratio of their numbers multiplied by their basis.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">a { flex-grow: 1; }
+b { flex-grow: 2; }
+</pre>
+                </stepxmp>
+                <info>
+                    <p>With a container of 300px and three items of 50px, the 150px that are free go 50px to the first item and 100px to the second one. The items end up 100px, 150px and 50px wide. With a container of 100px and two items of 60px with <codeph>flex-shrink</codeph> 1 and 3, the first one gives up 5px and the second one 15px.</p>
+                    <p>The shorthand <codeph>flex</codeph> sets the three properties. <codeph>flex: 1</codeph> gives every item a basis of 0 and an equal share of the line, and <codeph>flex-basis</codeph> wins over <codeph>width</codeph>.</p>
+                </info>
+            </step>
+            <step id="flex-wrap">
+                <cmd>Wrap the items onto several lines</cmd>
+                <info>
+                    <p>Set <codeph>flex-wrap: wrap</codeph>, or <codeph>flex-flow: row wrap</codeph>, so that items that do not fit go onto a new line. <codeph>wrap-reverse</codeph> stacks the lines from the end side of the cross axis.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    display: flex;
+    flex-flow: row wrap;
+    width: 100px;
+}
+box > * {
+    width: 40px;
+    height: 20px;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>Two items fit on a line, so the third one starts the second line, 20px lower.</p>
+                </info>
+            </step>
+            <step id="flex-justify">
+                <cmd>Distribute the items along the main axis</cmd>
+                <info>
+                    <p>Use <codeph>justify-content</codeph> to place the items on a line. <codeph>center</codeph> puts the free space on both sides, <codeph>space-between</codeph> puts it between the items, and <codeph>space-around</codeph> puts it around each item, half on each side. <codeph>column-gap</codeph> and <codeph>row-gap</codeph> set the space that stays between the items.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    display: flex;
+    justify-content: space-between;
+    width: 300px;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>Three items of 50px are at 0, 125px and 250px. With <codeph>space-around</codeph> they are at 25px, 125px and 225px.</p>
+                </info>
+            </step>
+            <step id="flex-align">
+                <cmd>Align the items on the cross axis</cmd>
+                <info>
+                    <p><codeph>align-items</codeph> aligns the items of the container on the cross axis, and <codeph>align-self</codeph> overrides it for one item. With <codeph>stretch</codeph> an item without a size on that axis fills the line. <codeph>align-content</codeph> places the lines of a container that wraps.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">box {
+    display: flex;
+    align-items: center;
+    height: 100px;
+}
+c { align-self: stretch; }
+d { align-self: flex-end; }
+</pre>
+                </stepxmp>
+                <info>
+                    <p>Items of 20px and 40px are centered at 40px and 30px from the top. The item <codeph>c</codeph> has no height, so it fills the 100px, and the 20px item <codeph>d</codeph> is at 80px.</p>
+                </info>
+            </step>
+        </steps>
+    </taskbody>
+</task>

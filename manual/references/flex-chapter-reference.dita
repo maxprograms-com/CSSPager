@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="flex-chapter-reference">
+    <title>Flex layout reference</title>
+    <shortdesc>This reference lists the properties of flex containers and of their items.</shortdesc>
+    <refbody>
+        <section conkeyref="ref-flex/flex-container-properties"/>
+        <section conkeyref="ref-flex/flex-item-properties"/>
+    </refbody>
+</reference>

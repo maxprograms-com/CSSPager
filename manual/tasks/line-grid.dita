@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="line-grid">
+    <title>Snap lines and boxes to a baseline grid</title>
+    <shortdesc>A line grid is a set of baselines that the lines of text in a block share. Snapping moves the lines and the boxes of the block down to those baselines, so the lines of neighboring columns and pages line up. The <xref href="../references/line-grid-chapter-reference.dita#line-grid-chapter-reference">line grid reference</xref> lists the properties used here.</shortdesc>
+    <taskbody>
+        <context>
+            <fig id="line-grid-snap-figure">
+                <title>Lines before and after snapping</title>
+                <image href="../images/line-grid-snap.svg" placement="break" scale="100">
+                    <alt>Two columns of lines. In the left one, the lines are 20 pixels apart and do not match the red rules of the grid. In the right one, each line sits on a red rule, and the lines are 40 pixels apart.</alt>
+                </image>
+            </fig>
+            <p>The element names in the examples, such as <codeph>g</codeph> and <codeph>p</codeph>, are placeholders. Use the names that occur in your <xref href="../glossaries/XML.dita">XML</xref>.</p>
+        </context>
+        <steps>
+            <step id="create-grid">
+                <cmd>Create the grid</cmd>
+                <info>
+                    <p>Set <codeph>line-grid: create</codeph> on a block container. The baselines of its own lines, with its <codeph>line-height</codeph>, are the rules of the grid. Its descendants use that grid, and a descendant with <codeph>line-grid: create</codeph> makes a grid of its own. The grid starts again on each page.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">g {
+    line-grid: create;
+    font-size: 10px;
+    line-height: 30px;
+}
+</pre>
+                </stepxmp>
+            </step>
+            <step id="snap-lines">
+                <cmd>Snap the lines</cmd>
+                <info>
+                    <p>Set <codeph>line-snap</codeph> on the blocks whose lines must follow the grid. The property is inherited. With <codeph>baseline</codeph> the baseline of each line goes to the next rule of the grid. With <codeph>contain</codeph> the line also moves down until its whole line box lies between two rules.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">p {
+    line-height: 20px;
+    line-snap: baseline;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>With lines of 20px in a grid of 30px, the first line moves down 5px, and the lines are then 30px apart, as the rules are.</p>
+                    <p>When a line holds several fonts of one size, and moving its contents up inside the line box is enough to reach the rule, the contents move up and the line box stays.</p>
+                </info>
+            </step>
+            <step id="snap-boxes">
+                <cmd>Snap the boxes</cmd>
+                <info>
+                    <p>Set <codeph>box-snap</codeph> on a block. <codeph>block-start</codeph> and <codeph>block-end</codeph> move the box down until that edge lies on a rule. <codeph>center</codeph> puts its center on a rule. <codeph>first-baseline</codeph> and <codeph>last-baseline</codeph> put the first or the last baseline of its text on a rule. The following content moves down with the box.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">x, y {
+    height: 15px;
+    box-snap: block-start;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>An empty block that collapses through is not moved.</p>
+                </info>
+            </step>
+            <step id="snap-tables">
+                <cmd>Snap table rows</cmd>
+                <info>
+                    <p>In a table, <codeph>box-snap</codeph> applies to rows and row groups. A row snaps its start edge, and a row that is followed by another snaps its end edge, so the first edge and the last edge of the table do not move. In a table in another writing mode than the grid, such as a <codeph>vertical-rl</codeph> table in a horizontal grid, it applies to columns as well.</p>
+                </info>
+            </step>
+        </steps>
+    </taskbody>
+</task>
