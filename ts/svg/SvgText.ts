@@ -15,6 +15,7 @@ import type { CssValue } from "../css/values/CssValue.js";
 import type { OutlineBounds } from "../fonts/CompactOutlines.js";
 import { GlyphOutlines } from "../fonts/GlyphOutlines.js";
 import type { FontInstance } from "../fonts/Typeface.js";
+import { PathGeometry } from "../geometry/PathGeometry.js";
 import type { ImageAlpha, ImageFormats } from "../images/ImageFormats.js";
 import type { PaletteRule } from "../paint/ColorGlyphPainter.js";
 import { ColorGlyphPainter } from "../paint/ColorGlyphPainter.js";
@@ -51,8 +52,19 @@ const BASIC_SHAPES: ReadonlySet<string> = new Set<string>(["inset", "xywh", "rec
 const CLIP: number = 0;
 const STROKE: number = 1;
 const INVISIBLE: number = 3;
+const EDGE: number = 0.001;
+const ELLIPSIS: string = "\u2026";
+const UNBOUNDED: number = 1e6;
+const DASH: number = 3;
+const KAPPA: number = 4 / 3 * (Math.SQRT2 - 1);
 
+const DECORATION_PAINT: ReadonlyArray<readonly [string, string]> = [["fill-color", "fill"], ["fill-opacity", "fill-opacity"], ["stroke-color", "stroke"], ["stroke-width", "stroke-width"],
+    ["stroke-opacity", "stroke-opacity"], ["stroke-linecap", "stroke-linecap"], ["stroke-linejoin", "stroke-linejoin"], ["stroke-miterlimit", "stroke-miterlimit"],
+    ["stroke-dasharray", "stroke-dasharray"], ["stroke-dashoffset", "stroke-dashoffset"]];
+
+type Span = readonly [Matrix, number, number, number, number, number, number];
 type Outline = readonly [Array<number>, Array<boolean>, boolean];
+type Track = readonly [Float64Array, number, boolean];
 
 export class SvgText {
 
@@ -83,6 +95,19 @@ export class SvgText {
     private stretch: Float64Array = new Float64Array(0);
     private combined: Float64Array = new Float64Array(0);
     private dominant: number = 0;
+    private dominants: Float64Array = new Float64Array(0);
+    private overflow: readonly [number, number, number] | undefined;
+    private truncated: boolean = false;
+    private shapeOutline: Outline | undefined;
+    private shapeMatrix: Matrix = [1, 0, 0, 1, 0, 0];
+    private wrapArea: WrappingArea | undefined;
+    private wrapSize: number = 0;
+    private area: readonly [number, number] | undefined;
+    private warped: Uint8Array = new Uint8Array(0);
+    private tracks: Array<Track | undefined> = [];
+    private begins: Float64Array = new Float64Array(0);
+    private unders: Float64Array = new Float64Array(0);
+    private spins: Float64Array = new Float64Array(0);
     private inline: readonly [number, number] = [1, 0];
     private over: readonly [number, number] = [0, -1];
     private forward: number = 1;
@@ -145,6 +170,24 @@ export class SvgText {
             return;
         }
         const count: number = this.owner.length;
+        // §11.10.2.10: with clip, "any text that overflows the wrapping area is clipped"; glyphs may be partly drawn.
+        const area: readonly [number, number] | undefined = clipping ? undefined : this.area;
+        const shaped: SvgPath | undefined = clipping || !this.shaped || this.overflowMode(style) !== "clip" ? undefined : this.shapeClip();
+        if (shaped !== undefined) {
+            this.painter.pdf.content.save();
+            if (this.painter.outline(shaped)) {
+                this.painter.pdf.content.clip(this.shapeOutline?.[1].some((rule: boolean) => rule) === true);
+            }
+        }
+        if (area !== undefined) {
+            const origin: readonly [number, number] = this.initialPosition();
+            const corner: (along: number, across: number) => readonly [number, number] = (along: number, across: number): readonly [number, number] =>
+                [origin[0] + this.inline[0] * along + this.over[0] * across, origin[1] + this.inline[1] * along + this.over[1] * across];
+            this.painter.pdf.content.save();
+            if (this.painter.outline(this.geometry.polygonPath([corner(area[0], -UNBOUNDED), corner(area[1], -UNBOUNDED), corner(area[1], UNBOUNDED), corner(area[0], UNBOUNDED)]))) {
+                this.painter.pdf.content.clip(false);
+            }
+        }
         for (let from: number = 0, to: number = 0; from < count; from = to) {
             to = from + 1;
             while (to < count && this.owner[to] === this.owner[from]) {
@@ -153,6 +196,7 @@ export class SvgText {
             const ownerStyle: ComputedStyle = this.nodeStyles.get(this.owner[from]) as ComputedStyle;
             if (clipping) {
                 this.glyphs(from, to, CLIP, false, false);
+                this.paintWarped(from, to, false, ownerStyle);
                 continue;
             }
             if (this.invisible(this.owner[from])) {
@@ -175,6 +219,7 @@ export class SvgText {
                         this.painter.strokeStyle(ownerStyle, undefined);
                     }
                     this.glyphs(from, to, stroking ? 1 : 0, !stroking, !stroking || unfilled);
+                    this.paintWarped(from, to, stroking, ownerStyle);
                 };
                 if (painting && !this.painter.masked(draw)) {
                     draw();
@@ -185,6 +230,12 @@ export class SvgText {
                 }
             }
             this.decorate(from, to, node, style, true);
+        }
+        if (area !== undefined) {
+            this.painter.pdf.content.restore();
+        }
+        if (shaped !== undefined) {
+            this.painter.pdf.content.restore();
         }
     }
 
@@ -239,16 +290,48 @@ export class SvgText {
         // one; CSS Writing Modes 4 §5.1: upright glyphs are centred on the central baseline, sideways ones turned.
         const frame: Matrix = this.geometry.concat(this.geometry.translation(this.x[index], this.y[index]), this.geometry.rotation(this.angle[index]));
         if (!this.upright(index)) {
-            return this.geometry.concat(this.geometry.concat(frame, this.geometry.rotation(this.turn)), this.geometry.translation(0, this.dominant));
+            return this.geometry.concat(this.geometry.concat(frame, this.geometry.rotation(this.turn)), this.geometry.translation(0, this.dominants[index]));
         }
-        const centre: number = this.metrics.baseline((this.nodeStyles.get(this.owner[index]) as ComputedStyle).values, "central") - this.dominant;
+        const centre: number = this.metrics.baseline((this.nodeStyles.get(this.owner[index]) as ComputedStyle).values, "central") - this.dominants[index];
         return this.geometry.concat(frame, this.geometry.translation(this.over[0] * centre, this.over[1] * centre));
     }
 
     private lineFrame(index: number): Matrix {
         // The frame of the line at a character, along the inline axis with the alphabetic baseline at zero, for decorations.
         const frame: Matrix = this.geometry.concat(this.geometry.translation(this.x[index], this.y[index]), this.geometry.rotation(this.angle[index]));
-        return this.geometry.concat(this.geometry.concat(frame, this.geometry.rotation(this.turn)), this.geometry.translation(0, this.dominant));
+        return this.geometry.concat(this.geometry.concat(frame, this.geometry.rotation(this.turn)), this.geometry.translation(0, this.dominants[index]));
+    }
+
+    private baselines(count: number): void {
+        // CSS Inline 3 §4.2.2: in SVG text layout alignment-baseline names the baseline of its box that is aligned to the current
+        // text position, and without one the glyphs go by their own dominant-baseline (SVG 2 §11.10.2.5).
+        this.dominants = new Float64Array(count);
+        const known: Map<SvgNode, number> = new Map<SvgNode, number>();
+        for (let index: number = 0; index < count; index++) {
+            let offset: number | undefined = known.get(this.owner[index]);
+            if (offset === undefined) {
+                offset = this.baselineOf(this.owner[index]);
+                known.set(this.owner[index], offset);
+            }
+            this.dominants[index] = offset;
+        }
+    }
+
+    private baselineOf(owner: SvgNode): number {
+        for (let current: SvgNode | undefined = owner; current !== undefined && this.nodeStyles.has(current); current = current.parent) {
+            const values: Readonly<Record<string, CssValue>> = (this.nodeStyles.get(current) as ComputedStyle).values;
+            const alignment: string | undefined = this.keyword(values["alignment-baseline"]);
+            if (alignment !== undefined && alignment !== "baseline") {
+                return this.baselineNamed(values, alignment);
+            }
+        }
+        const values: Readonly<Record<string, CssValue>> = (this.nodeStyles.get(owner) as ComputedStyle).values;
+        return this.baselineNamed(values, this.keyword(values["dominant-baseline"]) ?? "auto");
+    }
+
+    private baselineNamed(values: Readonly<Record<string, CssValue>>, name: string): number {
+        // CSS Inline 3 §4.1: auto is central in vertical writing modes with mixed or upright text, and alphabetic otherwise.
+        return this.metrics.baseline(values, name === "auto" && this.centralBaseline(values) ? "central" : BASELINES[name] ?? name);
     }
 
     private upright(index: number): boolean {
@@ -284,14 +367,14 @@ export class SvgText {
         // SVG 2 §11.5: the text laid out on one line by CSS, then each character moved by the positioning attributes, by
         // textLength, by the anchoring of its chunk and by its text path.
         this.axes(this.keyword(style.values["writing-mode"]) ?? "horizontal-tb");
-        // CSS Inline 3 §4.1: auto is central in vertical writing modes with mixed or upright text, and alphabetic otherwise.
-        const dominant: string = this.keyword(style.values["dominant-baseline"]) ?? "auto";
-        this.dominant = this.metrics.baseline(style.values, dominant === "auto" && this.centralBaseline(style.values) ? "central" : BASELINES[dominant] ?? dominant);
+        this.dominant = this.baselineNamed(style.values, this.keyword(style.values["dominant-baseline"]) ?? "auto");
         const mirror: number = this.rightToLeft(style.values) ? -1 : 1;
         this.user = node.element;
-        const shape: Outline | undefined = this.insideShape(style, [mirror * this.inline[0], -this.forward * this.over[0], mirror * this.inline[1],
-            -this.forward * this.over[1], 0, 0]);
+        const matrix: Matrix = [mirror * this.inline[0], -this.forward * this.over[0], mirror * this.inline[1], -this.forward * this.over[1], 0, 0];
+        const shape: Outline | undefined = this.insideShape(style, matrix);
         this.shaped = shape !== undefined;
+        this.shapeOutline = shape;
+        this.shapeMatrix = matrix;
         this.items = [];
         this.owners = [];
         this.paths = [];
@@ -303,26 +386,41 @@ export class SvgText {
         if (this.items.length === 0) {
             return false;
         }
-        const sequence: InlineSequence = { style: this.used(style), items: this.items };
+        let sequence: InlineSequence = { style: this.used(style), items: this.items };
         this.builder.prepare([sequence]);
-        const text: InlineText = sequence.text as InlineText;
+        let text: InlineText = sequence.text as InlineText;
         this.text = text;
-        const count: number = text.codepoints.length;
+        let count: number = text.codepoints.length;
         if (count === 0) {
             return false;
         }
-        this.characters(text, count);
         // SVG 2 §11.4.1: inline-size refers to the viewport's width, or its height for vertical text; zero wraps nothing.
         const inlineSize: CssValue | undefined = style.values["inline-size"];
         const wrap: number = inlineSize === undefined || this.keyword(inlineSize) === "auto" ? 0
             : this.painter.styles.pixels(inlineSize, this.turn === 0 ? this.painter.width : this.painter.height);
         this.wrapped = wrap > 0 || this.shaped;
-        this.hyphens = new Map<number, readonly [Hyphen, number]>();
-        if (this.wrapped) {
-            this.wrap(sequence, text, count, wrap, style, shape);
-        } else {
-            this.cssPositions(text, count);
+        this.truncated = false;
+        for (;;) {
+            this.characters(text, count);
+            this.baselines(count);
+            this.hyphens = new Map<number, readonly [Hyphen, number]>();
+            this.overflow = undefined;
+            if (this.wrapped) {
+                this.wrap(sequence, text, count, wrap, style, shape);
+            } else {
+                this.cssPositions(text, count);
+            }
+            const overflow: readonly [number, number, number] | undefined = this.overflow;
+            if (overflow === undefined || !this.truncate(text, overflow)) {
+                break;
+            }
+            sequence = { style: this.used(style), items: this.items };
+            this.builder.prepare([sequence]);
+            text = sequence.text as InlineText;
+            this.text = text;
+            count = text.codepoints.length;
         }
+        this.area = wrap > 0 && !this.shaped && this.overflowMode(style) === "clip" ? this.overflowArea(wrap, style) : undefined;
         this.positioning(node, text, count);
         if (!this.wrapped) {
             this.textLength(node, text);
@@ -330,6 +428,127 @@ export class SvgText {
         }
         this.textPaths(text, count);
         return true;
+    }
+
+    private overflowMode(style: ComputedStyle): string | undefined {
+        // SVG 2 §11.10.2.10: ellipsis and clip count, any other value is as if text-overflow was not specified; of two values
+        // the one for the end side is the one that matters here.
+        const value: CssValue | undefined = style.values["text-overflow"];
+        const items: ReadonlyArray<CssValue> = value === undefined ? [] : (value.kind === "list" ? value.items : [value]);
+        const mode: string | undefined = this.keyword(items[items.length - 1]);
+        return mode === "ellipsis" || mode === "clip" ? mode : undefined;
+    }
+
+    private overflowArea(size: number, style: ComputedStyle): readonly [number, number] {
+        // The wrapping area along the line, from the initial text position as text-anchor places it (§11.10.1.1).
+        const anchor: string = this.keyword(style.values["text-anchor"]) ?? "start";
+        if (anchor === "middle") {
+            return [-size / 2, size / 2];
+        }
+        return (anchor === "end") !== this.rightToLeft(style.values) ? [-size, 0] : [0, size];
+    }
+
+    private shapeClip(): SvgPath | undefined {
+        // §11.10.2.10: with clip, text outside the wrapping area is clipped; for text in a shape that is the shape, whose edges the
+        // layout holds in the axes of the text, so the inverse of that rotation, its transpose, takes them back to the user space.
+        const edges: ReadonlyArray<number> | undefined = this.shapeOutline?.[0];
+        if (edges === undefined || edges.length === 0) {
+            return undefined;
+        }
+        const back: Matrix = [this.shapeMatrix[0], this.shapeMatrix[2], this.shapeMatrix[1], this.shapeMatrix[3], 0, 0];
+        const path: SvgPath = { verbs: [], points: [] };
+        let open: boolean = false;
+        let endX: number = Number.NaN;
+        let endY: number = Number.NaN;
+        for (let index: number = 0; index < edges.length; index += BlockLayout.EDGE_FIELDS) {
+            if (!(Math.abs(edges[index] - endX) <= EDGE && Math.abs(edges[index + 1] - endY) <= EDGE)) {
+                if (open) {
+                    path.verbs.push(PathGeometry.CLOSE);
+                }
+                const start: readonly [number, number] = this.geometry.point(back, edges[index], edges[index + 1]);
+                path.verbs.push(PathGeometry.MOVE);
+                path.points.push(start[0], start[1]);
+                open = true;
+            }
+            const end: readonly [number, number] = this.geometry.point(back, edges[index + 2], edges[index + 3]);
+            path.verbs.push(PathGeometry.LINE);
+            path.points.push(end[0], end[1]);
+            endX = edges[index + 2];
+            endY = edges[index + 3];
+        }
+        path.verbs.push(PathGeometry.CLOSE);
+        return path;
+    }
+
+    private room(line: LineFragment, origin: number, rtl: boolean): readonly [number, number] | undefined {
+        // CSS Shapes 2 §9.2: shape-inside makes the content area "a possibly non-rectangular wrapping area"; the room of a line is
+        // what is free across its whole line box (CSS 2 §9.5), and the line starts in one of the stretches.
+        const area: WrappingArea | undefined = this.wrapArea;
+        const host: BlockLayout | undefined = this.host;
+        if (area === undefined || host === undefined) {
+            return undefined;
+        }
+        host.wrapIn(area);
+        let stretches: Array<readonly [number, number]>;
+        try {
+            stretches = host.segments(0, this.wrapSize, line.block, line.blockSize);
+        } finally {
+            host.wrapIn();
+        }
+        const start: number = line.inline ?? 0;
+        for (const [offset, width] of stretches) {
+            if (start + EDGE >= offset && start <= offset + width + EDGE) {
+                return rtl ? [-(origin + offset + width), -(origin + offset)] : [origin + offset, origin + offset + width];
+            }
+        }
+        return undefined;
+    }
+
+    private outside(characters: ReadonlyArray<number>, along: Float64Array, area: readonly [number, number]): readonly [number, number, number] | undefined {
+        // The first character of the line, in logical order, that is not within the area, with the end and the start of the line.
+        let first: number = Number.POSITIVE_INFINITY;
+        let begin: number = Number.POSITIVE_INFINITY;
+        let end: number = 0;
+        for (const position of characters) {
+            if (this.forced[position] === 1) {
+                continue;
+            }
+            begin = Math.min(begin, position);
+            end = Math.max(end, position + 1);
+            const near: number = Math.min(along[position], along[position] + this.advance[position]);
+            const far: number = Math.max(along[position], along[position] + this.advance[position]);
+            if (near < area[0] - EDGE || far > area[1] + EDGE) {
+                first = Math.min(first, position);
+            }
+        }
+        return first === Number.POSITIVE_INFINITY ? undefined : [first, end, begin];
+    }
+
+    private truncate(text: InlineText, overflow: readonly [number, number, number]): boolean {
+        // §11.10.2.10: the ellipsis is "rendered such that it fits within the given area" and "treated as if it replaced the
+        // characters at the point where it is inserted"; here that is the rest of the line, and one that does not fit goes one back.
+        const [first, end, begin]: readonly [number, number, number] = overflow;
+        let from: number = first;
+        if (this.truncated && first === end - 1 && text.codepoints[first] === ELLIPSIS.codePointAt(0)) {
+            from = first - 1;
+            if (from < begin) {
+                return false;
+            }
+        }
+        let placed: boolean = false;
+        for (let item: number = 0; item < this.items.length; item++) {
+            const low: number = Math.max(text.starts[item], from);
+            const high: number = Math.min(text.starts[item + 1], end);
+            if (low >= high) {
+                continue;
+            }
+            const sequence: TextSequence = this.items[item].node as TextSequence;
+            const units: Array<string> = Array.from(sequence.text);
+            sequence.text = units.slice(0, low - text.starts[item]).join("") + (placed ? "" : ELLIPSIS) + units.slice(high - text.starts[item]).join("");
+            placed = true;
+        }
+        this.truncated = true;
+        return placed;
     }
 
     private wrap(sequence: InlineSequence, text: InlineText, count: number, size: number, style: ComputedStyle, shape?: Outline): void {
@@ -392,6 +611,10 @@ export class SvgText {
             for (const position of characters) {
                 along[position] -= shift;
             }
+            if (this.overflow === undefined && this.overflowMode(style) === "ellipsis") {
+                const room: readonly [number, number] | undefined = shape === undefined ? this.overflowArea(size, style) : this.room(line, origin, rtl);
+                this.overflow = room === undefined ? undefined : this.outside(characters, along, room);
+            }
         }
         for (let index: number = 0; index < count; index++) {
             this.hidden[index] = placed[index] === 1 ? 0 : 1;
@@ -445,6 +668,8 @@ export class SvgText {
         });
         const host: BlockLayout = this.host as BlockLayout;
         const area: WrappingArea = { edges: shifted, rules, crossing, area: [start - low, Number.NEGATIVE_INFINITY, end - low, Number.POSITIVE_INFINITY] };
+        this.wrapArea = area;
+        this.wrapSize = high - low;
         host.wrapIn(area);
         try {
             return [(this.wrapper as InlineLayout).layout(sequence, high - low, 0, 0, 0, []) ?? [], low, top];
@@ -1062,6 +1287,15 @@ export class SvgText {
         let closed: boolean = false;
         let after: boolean = false;
         let endShift: readonly [number, number] = [0, 0];
+        let table: Float64Array = new Float64Array(0);
+        let stretching: boolean = false;
+        let spaced: boolean = false;
+        let chain: readonly [number, number] | undefined;
+        this.warped = new Uint8Array(count);
+        this.tracks = new Array<Track | undefined>(count).fill(undefined);
+        this.begins = new Float64Array(count);
+        this.unders = new Float64Array(count);
+        this.spins = new Float64Array(count);
         const tolerance: number = this.painter.tolerance();
         for (let index: number = 0, item: number = 0; index < count; index++) {
             while (text.starts[item + 1] <= index) {
@@ -1087,6 +1321,10 @@ export class SvgText {
                 [path, offset] = this.pathOf(current);
                 length = path === undefined ? 0 : this.geometry.length(path, tolerance);
                 closed = path !== undefined && this.geometry.closed(path);
+                stretching = path !== undefined && length > 0 && this.painter.styles.attribute(current.element, "method") === "stretch";
+                spaced = path !== undefined && length > 0 && this.painter.styles.attribute(current.element, "spacing") === "auto";
+                chain = undefined;
+                table = stretching || spaced ? this.trackTable(path as SvgPath, tolerance) : table;
             }
             if (this.middle[index] === 1) {
                 this.x[index] = this.x[index - 1];
@@ -1097,6 +1335,11 @@ export class SvgText {
             }
             const distance: number = this.along(index) + this.advance[index] / 2;
             let middle: number = distance + offset;
+            if (spaced && table.length > 0) {
+                const natural: number = middle;
+                middle = chain === undefined ? middle : this.spaced(table, chain[0], natural - chain[1]);
+                chain = [middle, natural];
+            }
             let outside: boolean = middle < 0 || middle > length;
             if (closed && length > 0) {
                 // §11.5: "the special wrapping criteria for single closed subpaths".
@@ -1115,9 +1358,215 @@ export class SvgText {
             const tangent: readonly [number, number] = [Math.cos(point[2]), Math.sin(point[2])];
             const centre: number = this.advance[index] / 2;
             const under: number = -(this.x[index] * this.over[0] + this.y[index] * this.over[1]);
+            if (stretching && table.length > 0 && this.stretchable(index)) {
+                // §11.8.2, method="stretch": the glyph outlines, not the glyph, follow the path from where the character starts on it.
+                this.warped[index] = 1;
+                this.tracks[index] = [table, length, closed];
+                this.begins[index] = this.along(index) + offset + middle - (distance + offset);
+                this.unders[index] = under;
+                this.spins[index] = this.angle[index];
+            }
             this.x[index] = point[0] - centre * tangent[0] - under * tangent[1];
             this.y[index] = point[1] - centre * tangent[1] + under * tangent[0];
             this.angle[index] += (point[2] - Math.atan2(this.inline[1], this.inline[0])) * 180 / Math.PI;
+        }
+    }
+
+    private trackTable(path: SvgPath, tolerance: number): Float64Array {
+        // The pieces of the flattened path as x0, y0, x1, y1, the distance at the start and the length, with the same lengths
+        // that SvgGeometry.length and SvgGeometry.along give; a moveto has no length.
+        const lines: SvgPath = this.geometry.projectedLines(path, SvgGeometry.IDENTITY3, tolerance);
+        const table: Array<number> = [];
+        let travelled: number = 0;
+        let at: number = 0;
+        let x: number = 0;
+        let y: number = 0;
+        for (const verb of lines.verbs) {
+            if (verb === PathGeometry.CLOSE) {
+                continue;
+            }
+            const toX: number = lines.points[at];
+            const toY: number = lines.points[at + 1];
+            at += 2;
+            if (verb === PathGeometry.LINE) {
+                const piece: number = Math.hypot(toX - x, toY - y);
+                if (piece > 0) {
+                    table.push(x, y, toX, toY, travelled, piece);
+                }
+                travelled += piece;
+            }
+            x = toX;
+            y = toY;
+        }
+        return Float64Array.from(table);
+    }
+
+    private spaced(table: Float64Array, previous: number, delta: number): number {
+        // §11.8.2, spacing="auto": the middle of a character is as far from the middle of the one before it, in a straight line, as
+        // the two are along the path in the exact layout, so that a curve neither crowds nor spreads the characters.
+        if (!(delta > 0)) {
+            return previous + delta;
+        }
+        const track: Track = [table, table[table.length - 2] + table[table.length - 1], false];
+        const origin: readonly [number, number] = this.onTrack(track, previous, 0);
+        let low: number = previous;
+        let high: number = previous + 2 * delta;
+        for (let step: number = 0; step < 24; step++) {
+            const middle: number = (low + high) / 2;
+            const point: readonly [number, number] = this.onTrack(track, middle, 0);
+            if (Math.hypot(point[0] - origin[0], point[1] - origin[1]) < delta) {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        return (low + high) / 2;
+    }
+
+    private stretchable(index: number): boolean {
+        // A glyph that has no outline cannot be warped, and combined text is one upright character.
+        const text: InlineText = this.text as InlineText;
+        if (this.glyphCount[index] === 0 || this.combined[index] > 0 || this.hyphens.has(index)) {
+            return false;
+        }
+        for (let glyph: number = this.firstGlyph[index]; glyph < this.firstGlyph[index] + this.glyphCount[index]; glyph++) {
+            if (this.outlines.path(this.runOf[index].font, text.glyphs[glyph]) === undefined) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private warpedPath(from: number, to: number): SvgPath | undefined {
+        // SVG 2 §11.8.2: the outlines of the characters that follow the path by their shapes, in the user space.
+        const text: InlineText = this.text as InlineText;
+        const result: SvgPath = { verbs: [], points: [] };
+        const tolerance: number = this.painter.tolerance();
+        for (let index: number = from; index < to; index++) {
+            if (this.warped[index] === 0 || this.hidden[index] === 1 || this.invisible(this.owner[index])) {
+                continue;
+            }
+            const run: TextRun = this.runOf[index];
+            const reversed: boolean = (run.level & 1) === 1;
+            const stretch: number = this.stretch[index];
+            const upright: boolean = this.upright(index);
+            const count: number = this.glyphCount[index];
+            const scale: number = run.size / run.font.metrics.unitsPerEm;
+            let pen: number = reversed ? this.advance[index] + text.spacingAfter[index] * stretch : text.spacingBefore[index] * stretch;
+            for (let order: number = 0; order < count; order++) {
+                const glyph: number = this.firstGlyph[index] + (reversed ? count - 1 - order : order);
+                const xOffset: number = text.xOffsets?.[glyph] ?? 0;
+                const yOffset: number = text.yOffsets?.[glyph] ?? 0;
+                const outline: SvgPath | undefined = this.outlines.path(run.font, text.glyphs[glyph]);
+                if (outline !== undefined) {
+                    const placement: Matrix = upright ? [1, 0, 0, -stretch, xOffset, pen - yOffset * stretch] : [stretch, 0, 0, -1, pen + xOffset * stretch, -yOffset];
+                    const local: SvgPath = this.geometry.transformPath(outline, this.geometry.concat(this.sheared(placement, run.font, upright), [scale, 0, 0, scale, 0, 0]));
+                    this.warp(index, this.geometry.projectedLines(local, SvgGeometry.IDENTITY3, tolerance), Math.max(run.size / 16, tolerance), result);
+                }
+                pen += text.advances[glyph] * stretch;
+            }
+        }
+        return result.verbs.length === 0 ? undefined : result;
+    }
+
+    private warp(index: number, lines: SvgPath, step: number, result: SvgPath): void {
+        // Each point of the outline goes to the perpendicular of the path at its distance along the line, as far from the path as
+        // it is from the line; long pieces get points of their own, so that a straight piece bends with the path.
+        const track: Track = this.tracks[index] as Track;
+        const spin: Matrix = this.geometry.rotation(this.spins[index]);
+        const upright: boolean = this.upright(index);
+        const centre: number = upright ? this.metrics.baseline((this.nodeStyles.get(this.owner[index]) as ComputedStyle).values, "central") - this.dominants[index] : 0;
+        const map: (x: number, y: number) => readonly [number, number] = (x: number, y: number): readonly [number, number] => {
+            const turned: readonly [number, number] = upright ? this.geometry.point(spin, x + this.over[0] * centre, y + this.over[1] * centre)
+                : this.geometry.point(spin, x, y + this.dominants[index]);
+            const along: number = upright ? turned[0] * this.inline[0] + turned[1] * this.inline[1] : turned[0];
+            const under: number = upright ? -(turned[0] * this.over[0] + turned[1] * this.over[1]) : turned[1];
+            return this.onTrack(track, this.begins[index] + along, this.unders[index] + under);
+        };
+        const to: (verb: number, x: number, y: number) => void = (verb: number, x: number, y: number): void => {
+            const point: readonly [number, number] = map(x, y);
+            result.verbs.push(verb);
+            result.points.push(point[0], point[1]);
+        };
+        const between: (fromX: number, fromY: number, toX: number, toY: number) => void = (fromX: number, fromY: number, toX: number, toY: number): void => {
+            const pieces: number = Math.ceil(Math.hypot(toX - fromX, toY - fromY) / step);
+            for (let piece: number = 1; piece < pieces; piece++) {
+                to(PathGeometry.LINE, fromX + (toX - fromX) * piece / pieces, fromY + (toY - fromY) * piece / pieces);
+            }
+        };
+        let at: number = 0;
+        let startX: number = 0;
+        let startY: number = 0;
+        let x: number = 0;
+        let y: number = 0;
+        for (const verb of lines.verbs) {
+            if (verb === PathGeometry.CLOSE) {
+                between(x, y, startX, startY);
+                result.verbs.push(PathGeometry.CLOSE);
+                x = startX;
+                y = startY;
+                continue;
+            }
+            const nextX: number = lines.points[at];
+            const nextY: number = lines.points[at + 1];
+            at += 2;
+            if (verb === PathGeometry.MOVE) {
+                startX = nextX;
+                startY = nextY;
+            } else {
+                between(x, y, nextX, nextY);
+            }
+            to(verb, nextX, nextY);
+            x = nextX;
+            y = nextY;
+        }
+    }
+
+    private onTrack(track: Track, distance: number, under: number): readonly [number, number] {
+        // The point at a distance along the path, past its ends on the straight line of the first or last piece, and the
+        // point under it by the normal that turns from the tangent as under turns from inline.
+        const [table, length, closed]: Track = track;
+        const along: number = closed && length > 0 ? ((distance % length) + length) % length : distance;
+        const clamped: number = Math.min(Math.max(along, 0), length);
+        let low: number = 0;
+        let high: number = table.length / 6 - 1;
+        while (low < high) {
+            const middle: number = (low + high) >> 1;
+            if (table[middle * 6 + 4] + table[middle * 6 + 5] >= clamped) {
+                high = middle;
+            } else {
+                low = middle + 1;
+            }
+        }
+        const base: number = low * 6;
+        const dx: number = table[base + 2] - table[base];
+        const dy: number = table[base + 3] - table[base + 1];
+        const ratio: number = (clamped - table[base + 4]) / table[base + 5];
+        const angle: number = Math.atan2(dy, dx);
+        const ahead: number = along - clamped;
+        return [table[base] + dx * ratio + Math.cos(angle) * ahead - Math.sin(angle) * under, table[base + 1] + dy * ratio + Math.sin(angle) * ahead + Math.cos(angle) * under];
+    }
+
+    private paintWarped(from: number, to: number, stroking: boolean, style: ComputedStyle): void {
+        const path: SvgPath | undefined = this.warpedPath(from, to);
+        if (path === undefined) {
+            return;
+        }
+        if (!stroking) {
+            if (this.painter.outline(path)) {
+                this.painter.painted(false);
+            }
+            return;
+        }
+        const placed: readonly [Matrix, number] | undefined = this.painter.placed(SvgGeometry.IDENTITY);
+        if (placed === undefined) {
+            return;
+        }
+        if (this.painter.isProjected()) {
+            this.painter.scaledStroke(style, placed[1]);
+        }
+        if (this.painter.outline(path)) {
+            this.painter.pdf.content.stroke();
         }
     }
 
@@ -1281,6 +1730,10 @@ export class SvgText {
                     (bounds.xMax - bounds.xMin) * scale, (bounds.yMax - bounds.yMin) * scale]));
             }
         });
+        const warped: SvgPath | undefined = this.warpedPath(0, this.owner.length);
+        if (warped !== undefined) {
+            box = this.geometry.union(box, this.geometry.bounds(warped, SvgGeometry.IDENTITY));
+        }
         for (const through of [false, true]) {
             for (const [, path] of this.decorations(0, this.owner.length, through)) {
                 box = this.geometry.union(box, this.geometry.bounds(path, SvgGeometry.IDENTITY));
@@ -1312,6 +1765,10 @@ export class SvgText {
                 paths.push(this.geometry.transformPath(this.geometry.rectangle(bounds.xMin, bounds.yMin, bounds.xMax - bounds.xMin, bounds.yMax - bounds.yMin, 0, 0), placed));
             }
         });
+        const warped: SvgPath | undefined = this.warpedPath(0, this.owner.length);
+        if (warped !== undefined) {
+            paths.push(warped);
+        }
         return paths;
     }
 
@@ -1321,7 +1778,8 @@ export class SvgText {
         const text: InlineText = this.text as InlineText;
         for (let index: number = from; index < to; index++) {
             const ownerStyle: ComputedStyle = this.nodeStyles.get(this.owner[index]) as ComputedStyle;
-            if (this.middle[index] === 1 || this.hidden[index] === 1 || this.forced[index] === 1 || this.glyphCount[index] === 0 || this.invisible(this.owner[index])) {
+            if (this.middle[index] === 1 || this.hidden[index] === 1 || this.forced[index] === 1 || this.glyphCount[index] === 0 || this.warped[index] === 1
+                || this.invisible(this.owner[index])) {
                 continue;
             }
             const run: TextRun = this.runOf[index];
@@ -1413,7 +1871,7 @@ export class SvgText {
     private decorate(from: number, to: number, node: SvgNode, style: ComputedStyle, through: boolean): void {
         // SVG 2 §11.11: the decorations of an element are painted with its own fill and stroke across its characters.
         for (const [owner, path] of this.decorations(from, to, through)) {
-            const ownerStyle: ComputedStyle = this.nodeStyles.get(owner) as ComputedStyle;
+            const ownerStyle: ComputedStyle = this.decorationStyle(this.nodeStyles.get(owner) as ComputedStyle);
             // Decorations are paths, so through a projection a stroked one is its stroke's shape filled.
             const projected: boolean = this.painter.isProjected();
             for (const operation of this.painter.paintOrder(ownerStyle).filter((name: string) => name !== "markers")) {
@@ -1441,9 +1899,11 @@ export class SvgText {
 
     private decorations(from: number, to: number, through: boolean): Array<readonly [SvgNode, SvgPath]> {
         // CSS Text Decoration 4 §2: underlines and overlines are below the text, and a line-through above it; each element
-        // that has them gets the rectangles across its characters.
+        // that has them gets one line across all its characters, of which only the part under the characters from to to is drawn here,
+        // so that a dotted, dashed or wavy pattern goes on across the elements inside it.
         const decorated: Map<SvgNode, Array<number>> = new Map<SvgNode, Array<number>>();
-        for (let index: number = from; index < to; index++) {
+        const inside: (index: number) => boolean = (index: number): boolean => index >= from && index < to;
+        for (let index: number = 0; index < this.owner.length; index++) {
             for (let current: SvgNode | undefined = this.owner[index]; current !== undefined && this.nodeStyles.has(current) && this.middle[index] === 0 && this.hidden[index] === 0
                 && this.forced[index] === 0 && !this.invisible(this.owner[index]);
                 current = current.parent) {
@@ -1455,31 +1915,212 @@ export class SvgText {
         }
         const result: Array<readonly [SvgNode, SvgPath]> = [];
         for (const [owner, indexes] of decorated) {
-            const ownerStyle: ComputedStyle = this.nodeStyles.get(owner) as ComputedStyle;
-            const lines: CssValue = ownerStyle.values["text-decoration-line"];
-            const kinds: Array<string> = (lines.kind === "list" ? lines.items : [lines]).map((item: CssValue) => this.keyword(item) ?? "");
-            const [underline, thickness]: readonly [number, number] = this.metrics.underline(ownerStyle.values);
-            const tops: Array<number> = through ? [] : [...kinds.includes("underline") ? [underline] : [], ...kinds.includes("overline") ? [-this.metrics.ascent(ownerStyle.values) - thickness] : []];
-            if (tops.length === 0 && !(through && kinds.includes("line-through"))) {
+            if (!indexes.some(inside)) {
                 continue;
             }
-            const path: SvgPath = { verbs: [], points: [] };
-            for (const index of indexes) {
-                const run: TextRun = this.runOf[index];
-                for (const top of through ? [-this.metrics.strikeout(run.font, run.size)[0]] : tops) {
-                    this.rectangle(path, this.lineFrame(index), Math.min(0, this.advance[index]), top, Math.abs(this.advance[index]), thickness);
+            const ownerStyle: ComputedStyle = this.nodeStyles.get(owner) as ComputedStyle;
+            const values: Readonly<Record<string, CssValue>> = ownerStyle.values;
+            const lines: CssValue = values["text-decoration-line"];
+            const kinds: Array<string> = (lines.kind === "list" ? lines.items : [lines]).map((item: CssValue) => this.keyword(item) ?? "");
+            const thickness: number = this.decorationThickness(values);
+            const spans: Array<Span> = [];
+            if (through) {
+                if (kinds.includes("line-through")) {
+                    // §2.5: a line-through goes through each run at the position its font gives.
+                    spans.push(...this.spans(indexes, (index: number): number => -this.metrics.strikeout(this.runOf[index].font, this.runOf[index].size)[0], 0, inside));
                 }
+            } else {
+                const [underline, overline, switched]: readonly [number, number, boolean] = this.lineTops(values, indexes, thickness);
+                if (kinds.includes("underline")) {
+                    spans.push(...this.spans(indexes, (): number => underline, switched ? -1 : 1, inside));
+                }
+                if (kinds.includes("overline")) {
+                    spans.push(...this.spans(indexes, (): number => overline, switched ? 1 : -1, inside));
+                }
+            }
+            if (spans.length === 0) {
+                continue;
+            }
+            const style: string = this.keyword(values["text-decoration-style"]) ?? "solid";
+            const path: SvgPath = { verbs: [], points: [] };
+            for (const span of spans) {
+                this.lineShape(path, span, style, thickness);
             }
             result.push([owner, path]);
         }
         return result;
     }
 
-    private rectangle(path: SvgPath, frame: Matrix, x: number, y: number, width: number, height: number): void {
-        const corners: ReadonlyArray<readonly [number, number]> = [[x, y], [x + width, y], [x + width, y + height], [x, y + height]];
-        const polygon: SvgPath = this.geometry.polygonPath(corners.map((corner: readonly [number, number]) => this.geometry.point(frame, corner[0], corner[1])));
-        path.verbs.push(...polygon.verbs);
-        path.points.push(...polygon.points);
+    private decorationStyle(style: ComputedStyle): ComputedStyle {
+        // SVG 2 §11.11 gives the lines the fill and stroke of the element; the properties of CSS Fill and Stroke 3 §6 and CSS Text
+        // Decoration 4 §2.3 replace them where they are not match-text, and text-decoration-color, unless currentcolor, colors the fill.
+        // The inherited values of a style are on its prototype chain, which a copy would lose.
+        const values: Record<string, CssValue> = Object.create(style.values) as Record<string, CssValue>;
+        const matches: (value: CssValue | undefined) => boolean = (value: CssValue | undefined): boolean => value === undefined || (value.kind === "ident" && value.lower === "match-text");
+        const color: CssValue | undefined = style.values["text-decoration-color"];
+        if (color !== undefined && !(color.kind === "ident" && color.lower === "currentcolor")) {
+            values["fill"] = color;
+        }
+        for (const [name, target] of DECORATION_PAINT) {
+            const own: CssValue | undefined = style.values["text-decoration-" + name];
+            if (!matches(own)) {
+                values[target] = own as CssValue;
+            }
+        }
+        return { ...style, values };
+    }
+
+    private decorationThickness(values: Readonly<Record<string, CssValue>>): number {
+        // §2.4: a length or a percentage of 1em sets the thickness; auto and from-font take the thickness that the font gives.
+        const value: CssValue | undefined = values["text-decoration-thickness"];
+        if (value !== undefined && value.kind !== "ident") {
+            return this.painter.styles.pixels(value, this.metrics.fontSize(values));
+        }
+        return this.metrics.underline(values)[1];
+    }
+
+    private lineTops(values: Readonly<Record<string, CssValue>>, indexes: ReadonlyArray<number>, thickness: number): readonly [number, number, boolean] {
+        // The top of the underline and of the overline in the line frame, and whether the underline is on the over side. §2.7:
+        // left and right name a physical side of vertical text, and the under side of the line is on the left for a clockwise turn.
+        const sided: boolean = this.turn !== 0;
+        const position: Array<string> = this.words(values["text-underline-position"]);
+        const underOnLeft: boolean = this.turn > 0;
+        const over: boolean = sided && ((position.includes("left") && !underOnLeft) || (position.includes("right") && underOnLeft));
+        let lowest: number = Number.NEGATIVE_INFINITY;
+        let highest: number = Number.POSITIVE_INFINITY;
+        let boxLowest: number = Number.NEGATIVE_INFINITY;
+        let boxHighest: number = Number.POSITIVE_INFINITY;
+        const ideals: Array<number> = [];
+        let previous: TextRun | undefined;
+        for (const index of indexes) {
+            const run: TextRun = this.runOf[index];
+            const content: readonly [number, number] = this.metrics.fontContent(run.font, run.size, this.upright(index));
+            const box: readonly [number, number] = this.metrics.fontEmBox(run.font, run.size, sided, this.upright(index));
+            lowest = Math.max(lowest, content[1]);
+            highest = Math.min(highest, -content[0]);
+            boxLowest = Math.max(boxLowest, box[1]);
+            boxHighest = Math.min(boxHighest, -box[0]);
+            // §2.5: the ideal offset is averaged over the runs of considered text, a run being one font at one size.
+            if (previous === undefined || previous.font !== run.font || previous.size !== run.size) {
+                ideals.push(this.metrics.runUnderline(run.font, run.size));
+            }
+            previous = run;
+        }
+        const ideal: number = ideals.reduce((total: number, each: number) => total + each, 0) / ideals.length;
+        const offset: CssValue | undefined = values["text-underline-offset"];
+        const given: number | undefined = offset !== undefined && offset.kind !== "ident" ? this.painter.styles.pixels(offset, this.metrics.fontSize(values)) : undefined;
+        let underline: number;
+        if (over) {
+            underline = highest - thickness - (given ?? 0);
+        } else if (position.includes("under") || (sided && (position.includes("left") || position.includes("right")))) {
+            underline = lowest + (given ?? 0);
+        } else {
+            underline = position.includes("from-font") ? ideal + (given ?? 0) : given ?? ideal;
+        }
+        // §2.7: when the underline is on the over side the overline "switches sides and is drawn on the under side".
+        return [underline, over ? boxLowest : boxHighest - thickness, over];
+    }
+
+    private spans(indexes: ReadonlyArray<number>, top: (index: number) => number, outward: number, inside: (index: number) => boolean): Array<Span> {
+        // Characters that follow each other on one line at one height are one piece, so that a dotted or wavy line runs through them;
+        // the last two numbers of a piece are the part of it that lies under the characters that are drawn now.
+        const result: Array<[Matrix, number, number, number, number, number, number]> = [];
+        for (const index of indexes) {
+            const frame: Matrix = this.lineFrame(index);
+            const left: number = Math.min(0, this.advance[index]);
+            const right: number = left + Math.abs(this.advance[index]);
+            const height: number = top(index);
+            let last: [Matrix, number, number, number, number, number, number] | undefined = result[result.length - 1];
+            let from: number = left;
+            let to: number = right;
+            if (last !== undefined) {
+                const moveX: number = frame[4] - last[0][4];
+                const moveY: number = frame[5] - last[0][5];
+                const along: number = last[0][0] * moveX + last[0][1] * moveY;
+                const across: number = last[0][2] * moveX + last[0][3] * moveY;
+                if (Math.abs(frame[0] - last[0][0]) < EDGE && Math.abs(frame[1] - last[0][1]) < EDGE && Math.abs(across) < EDGE && Math.abs(along + left - last[2]) < EDGE
+                    && Math.abs(height - last[3]) < EDGE) {
+                    from = along + left;
+                    to = along + right;
+                    last[2] = to;
+                } else {
+                    last = undefined;
+                }
+            }
+            if (last === undefined) {
+                last = [frame, left, right, height, outward, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
+                result.push(last);
+            }
+            if (inside(index)) {
+                last[5] = Math.min(last[5], from);
+                last[6] = Math.max(last[6], to);
+            }
+        }
+        return result.filter((span: readonly [Matrix, number, number, number, number, number, number]) => span[5] <= span[6]);
+    }
+
+    private lineShape(path: SvgPath, span: Span, kind: string, thickness: number): void {
+        // CSS Text Decoration 4 §2.2 leaves the dots, dashes and the gap of a double line to the user agent; each is a closed
+        // subpath, so that the decoration can be filled and stroked like a shape.
+        const [frame, left, right, top, outward, begin, end]: Span = span;
+        const local: SvgPath = { verbs: [], points: [] };
+        const bar: (x: number, y: number, width: number) => void = (x: number, y: number, width: number): void => {
+            local.verbs.push(PathGeometry.MOVE, PathGeometry.LINE, PathGeometry.LINE, PathGeometry.LINE, PathGeometry.CLOSE);
+            local.points.push(x, y, x + width, y, x + width, y + thickness, x, y + thickness);
+        };
+        const middle: number = top + thickness / 2;
+        if (kind === "wavy") {
+            // A cubic curve with both control points at 4/3 of the amplitude reaches the amplitude at its middle.
+            const half: number = 2 * thickness;
+            const reach: number = thickness * 4 / 3;
+            const first: number = Math.ceil((begin - left) / half - EDGE);
+            const curve: SvgPath = { verbs: [PathGeometry.MOVE], points: [left + first * half, middle] };
+            for (let step: number = first; left + step * half < Math.min(end, right) - EDGE; step++) {
+                const x: number = left + step * half;
+                const peak: number = step % 2 === 0 ? middle - reach : middle + reach;
+                curve.verbs.push(PathGeometry.CURVE);
+                curve.points.push(x + half / 3, peak, x + 2 * half / 3, peak, x + half, middle);
+            }
+            const band: SvgPath = this.geometry.outline(curve, thickness, this.painter.tolerance());
+            local.verbs.push(...band.verbs);
+            for (const coordinate of band.points) {
+                local.points.push(coordinate);
+            }
+        } else if (kind === "dotted") {
+            const radius: number = thickness / 2;
+            const handle: number = KAPPA * radius;
+            const dots: number = Math.ceil((begin - left - radius) / (2 * thickness) - EDGE);
+            for (let x: number = left + radius + dots * 2 * thickness; x + radius <= right + EDGE && x < end - EDGE; x += 2 * thickness) {
+                local.verbs.push(PathGeometry.MOVE, PathGeometry.CURVE, PathGeometry.CURVE, PathGeometry.CURVE, PathGeometry.CURVE, PathGeometry.CLOSE);
+                local.points.push(x + radius, middle, x + radius, middle + handle, x + handle, middle + radius, x, middle + radius,
+                    x - handle, middle + radius, x - radius, middle + handle, x - radius, middle, x - radius, middle - handle, x - handle, middle - radius, x, middle - radius,
+                    x + handle, middle - radius, x + radius, middle - handle, x + radius, middle);
+            }
+        } else if (kind === "dashed") {
+            const period: number = 2 * DASH * thickness;
+            for (let x: number = left + Math.floor((begin - left) / period) * period; x < Math.min(end, right); x += period) {
+                const from: number = Math.max(x, begin);
+                const width: number = Math.min(x + DASH * thickness, end, right) - from;
+                if (width > EDGE) {
+                    bar(from, top, width);
+                }
+            }
+        } else {
+            bar(begin, top, end - begin);
+            if (kind === "double") {
+                bar(begin, outward === 0 ? top - 2 * thickness : top + 2 * outward * thickness, end - begin);
+            }
+        }
+        const placed: SvgPath = this.geometry.transformPath(local, frame);
+        path.verbs.push(...placed.verbs);
+        for (const coordinate of placed.points) {
+            path.points.push(coordinate);
+        }
+    }
+
+    private words(value: CssValue | undefined): Array<string> {
+        const items: ReadonlyArray<CssValue> = value === undefined ? [] : (value.kind === "list" ? value.items : [value]);
+        return items.map((item: CssValue) => this.keyword(item) ?? "");
     }
 
     private keyword(value: CssValue | undefined): string | undefined {
