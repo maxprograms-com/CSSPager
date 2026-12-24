@@ -1075,7 +1075,6 @@ export class TextPainter {
             return;
         }
         const imaged: boolean = this.imaged(images);
-        const evenodd: boolean = this.keywords(this.paintValue(owner, DECORATION, "fill-rule"))[0] === "evenodd";
         pdf.content.save();
         if (kind === "wavy") {
             if (!imaged && this.colors.stroke(color, owner, pdf, opacity)) {
@@ -1085,12 +1084,12 @@ export class TextPainter {
             }
         } else if (!imaged && this.colors.fill(color, owner, pdf, opacity)) {
             this.geometry.trace(path, pdf.content);
-            pdf.content.fill(evenodd);
+            pdf.content.fill(false);
         }
         pdf.content.restore();
         this.paintImages((target: PdfPage): void => {
             this.geometry.trace(kind === "wavy" ? this.geometry.outline(path, thickness, FLATNESS) : path, target.content);
-            target.content.clip(evenodd);
+            target.content.clip(false);
         }, bounds, images, 0, "fill", DECORATION, owner, opacity, pdf);
         // A wavy line is a band filled by stroking its curve, so its own stroke goes along the edge of that band.
         this.strokeShape(owner, DECORATION, (): PathData => kind === "wavy" ? this.geometry.outline(path, thickness, FLATNESS) : path, bounds, pdf);
@@ -1357,18 +1356,17 @@ export class TextPainter {
         } else {
             round(0.11 * size, 0.3 * size, Math.PI / 7, !mark.filled);
         }
-        const evenodd: boolean = this.keywords(this.paintValue(style, EMPHASIS, "fill-rule"))[0] === "evenodd";
         const images: Array<CssValue | undefined> = this.layerImages(style, EMPHASIS, "fill");
         pdf.content.save();
         if (!this.imaged(images) && this.colors.fill(color, style, pdf, opacity)) {
             this.geometry.trace(path, pdf.content);
-            pdf.content.fill(evenodd);
+            pdf.content.fill(false);
         }
         pdf.content.restore();
         const bounds: Box = [x - size / 2, y - size / 2, size, size];
         this.paintImages((target: PdfPage): void => {
             this.geometry.trace(path, target.content);
-            target.content.clip(evenodd);
+            target.content.clip(false);
         }, bounds, images, 0, "fill", EMPHASIS, style, opacity, pdf);
         this.strokeShape(style, EMPHASIS, (): PathData => path, bounds, pdf);
     }

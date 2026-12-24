@@ -879,18 +879,18 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] stroke-size
 - [x] stroke-width
 - [x] text-decoration-fill
-- [ ] text-decoration-fill-break
+- [x] text-decoration-fill-break
 - [x] text-decoration-fill-color
 - [x] text-decoration-fill-image
 - [x] text-decoration-fill-opacity
-- [ ] text-decoration-fill-origin
-- [ ] text-decoration-fill-position
-- [ ] text-decoration-fill-repeat
-- [ ] text-decoration-fill-rule
-- [ ] text-decoration-fill-size
+- [x] text-decoration-fill-origin
+- [x] text-decoration-fill-position
+- [x] text-decoration-fill-repeat
+- [x] text-decoration-fill-rule
+- [x] text-decoration-fill-size
 - [x] text-decoration-stroke
 - [x] text-decoration-stroke-align
-- [ ] text-decoration-stroke-break
+- [x] text-decoration-stroke-break
 - [x] text-decoration-stroke-color
 - [x] text-decoration-stroke-dash-corner
 - [x] text-decoration-stroke-dash-justify
@@ -901,38 +901,38 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] text-decoration-stroke-linejoin
 - [x] text-decoration-stroke-miterlimit
 - [x] text-decoration-stroke-opacity
-- [ ] text-decoration-stroke-origin
-- [ ] text-decoration-stroke-position
-- [ ] text-decoration-stroke-repeat
-- [ ] text-decoration-stroke-size
+- [x] text-decoration-stroke-origin
+- [x] text-decoration-stroke-position
+- [x] text-decoration-stroke-repeat
+- [x] text-decoration-stroke-size
 - [x] text-decoration-stroke-width
 - [x] text-emphasis-fill
-- [ ] text-emphasis-fill-break
+- [x] text-emphasis-fill-break
 - [x] text-emphasis-fill-color
-- [ ] text-emphasis-fill-image
+- [x] text-emphasis-fill-image
 - [x] text-emphasis-fill-opacity
-- [ ] text-emphasis-fill-origin
-- [ ] text-emphasis-fill-position
-- [ ] text-emphasis-fill-repeat
-- [ ] text-emphasis-fill-rule
-- [ ] text-emphasis-fill-size
+- [x] text-emphasis-fill-origin
+- [x] text-emphasis-fill-position
+- [x] text-emphasis-fill-repeat
+- [x] text-emphasis-fill-rule
+- [x] text-emphasis-fill-size
 - [x] text-emphasis-stroke
 - [x] text-emphasis-stroke-align
-- [ ] text-emphasis-stroke-break
+- [x] text-emphasis-stroke-break
 - [x] text-emphasis-stroke-color
 - [x] text-emphasis-stroke-dash-corner
 - [x] text-emphasis-stroke-dash-justify
 - [x] text-emphasis-stroke-dasharray
 - [x] text-emphasis-stroke-dashoffset
-- [ ] text-emphasis-stroke-image
+- [x] text-emphasis-stroke-image
 - [x] text-emphasis-stroke-linecap
 - [x] text-emphasis-stroke-linejoin
 - [x] text-emphasis-stroke-miterlimit
 - [x] text-emphasis-stroke-opacity
-- [ ] text-emphasis-stroke-origin
-- [ ] text-emphasis-stroke-position
-- [ ] text-emphasis-stroke-repeat
-- [ ] text-emphasis-stroke-size
+- [x] text-emphasis-stroke-origin
+- [x] text-emphasis-stroke-position
+- [x] text-emphasis-stroke-repeat
+- [x] text-emphasis-stroke-size
 - [x] text-emphasis-stroke-width
 
 ### MathML Core (mathml-core)
@@ -955,7 +955,7 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] border-collapse
 - [x] border-spacing
 - [x] caption-side
-- [ ] empty-cells
+- [x] empty-cells
 - [x] table-layout
 
 ### CSS Multi-column 2 (css-multicol-2)

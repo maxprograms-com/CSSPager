@@ -189,6 +189,55 @@
                             <entry><codeph>match-text</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
                         </row>
+                        <row id="row-text-emphasis-fill-image">
+                            <entry><codeph>text-emphasis-fill-image</codeph>, <codeph>text-emphasis-stroke-image</codeph></entry>
+                            <entry>Fill the marks, or paint their outline, with images, the first on top. With <codeph>match-text</codeph> they are the <codeph>fill-image</codeph> and the <codeph>stroke-image</codeph> of the text.</entry>
+                            <entry><codeph>match-text</codeph>, or a comma-separated list of <codeph>none</codeph>, <codeph>url()</codeph> or a gradient</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row id="row-text-emphasis-fill-origin">
+                            <entry><codeph>text-emphasis-fill-origin</codeph>, <codeph>text-emphasis-stroke-origin</codeph></entry>
+                            <entry>Choose the box that the images of the marks cover.</entry>
+                            <entry><codeph>match-text</codeph>, <codeph>match-parent</codeph>, <codeph>fill-box</codeph>, <codeph>stroke-box</codeph>, <codeph>content-box</codeph>, <codeph>padding-box</codeph> or <codeph>border-box</codeph></entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row id="row-text-emphasis-fill-position">
+                            <entry><codeph>text-emphasis-fill-position</codeph>, <codeph>text-emphasis-stroke-position</codeph></entry>
+                            <entry>Place the images of the marks in their box.</entry>
+                            <entry><codeph>match-text</codeph>, or a comma-separated list of positions</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row id="row-text-emphasis-fill-size">
+                            <entry><codeph>text-emphasis-fill-size</codeph>, <codeph>text-emphasis-stroke-size</codeph></entry>
+                            <entry>Set the size of the images of the marks.</entry>
+                            <entry><codeph>match-text</codeph>, or a comma-separated list of the values of <codeph>fill-size</codeph></entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row id="row-text-emphasis-fill-repeat">
+                            <entry><codeph>text-emphasis-fill-repeat</codeph>, <codeph>text-emphasis-stroke-repeat</codeph></entry>
+                            <entry>Set how the images of the marks are repeated.</entry>
+                            <entry><codeph>match-text</codeph>, or a comma-separated list of the values of <codeph>fill-repeat</codeph></entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row id="row-text-emphasis-fill-break">
+                            <entry><codeph>text-emphasis-fill-break</codeph>, <codeph>text-emphasis-stroke-break</codeph></entry>
+                            <entry>Say how the images of the marks are shared among the lines, pages or columns that an element breaks into.</entry>
+                            <entry><codeph>match-text</codeph>, <codeph>bounding-box</codeph>, <codeph>slice</codeph> or <codeph>clone</codeph></entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row id="row-text-emphasis-fill-rule">
+                            <entry><codeph>text-emphasis-fill-rule</codeph></entry>
+                            <entry>The specification gives <codeph>fill-rule</codeph> to SVG shapes only, so the marks are filled the same with every value.</entry>
+                            <entry><codeph>match-text</codeph>, <codeph>nonzero</codeph> or <codeph>evenodd</codeph></entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#fill-rule" scope="external" format="html">CSS Fill and Stroke 3 §3.2.1</xref></entry>
+                        </row>
                         <row id="row-text-emphasis-stroke-color">
                             <entry><codeph>text-emphasis-stroke-color</codeph></entry>
                             <entry>Draws an outline around the marks. With <codeph>match-text</codeph> the outline has the <codeph>stroke-color</codeph> of the text. It is inherited.</entry>

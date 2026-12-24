@@ -75,7 +75,9 @@ row:nth-child(even) {
 }
 </pre>
                 </stepxmp>
-                <!-- TODO: empty-cells: hide does not stop the borders and the background of an empty cell from being painted -->
+                <info>
+                    <p>With separate borders, the property <codeph>empty-cells</codeph> decides what happens to the cells that have no content. The value <codeph>show</codeph>, which is the initial one, paints their borders and backgrounds. The value <codeph>hide</codeph> leaves out both, so what is behind those cells shows.</p>
+                </info>
             </step>
         </steps>
     </taskbody>

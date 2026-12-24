@@ -577,6 +577,48 @@
                             <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
                         </row>
                         <row>
+                            <entry><codeph>text-decoration-fill-origin</codeph>, <codeph>text-decoration-stroke-origin</codeph></entry>
+                            <entry>Choose the box that the images of the lines cover. With <codeph>match-text</codeph> they are the <codeph>fill-origin</codeph> and the <codeph>stroke-origin</codeph> of the text.</entry>
+                            <entry><codeph>match-text</codeph>, <codeph>match-parent</codeph>, <codeph>fill-box</codeph>, <codeph>stroke-box</codeph>, <codeph>content-box</codeph>, <codeph>padding-box</codeph> or <codeph>border-box</codeph></entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-fill-position</codeph>, <codeph>text-decoration-stroke-position</codeph></entry>
+                            <entry>Place the images of the lines in their box.</entry>
+                            <entry><codeph>match-text</codeph>, or a comma-separated list of positions</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-fill-size</codeph>, <codeph>text-decoration-stroke-size</codeph></entry>
+                            <entry>Set the size of the images of the lines.</entry>
+                            <entry><codeph>match-text</codeph>, or a comma-separated list of the values of <codeph>fill-size</codeph></entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-fill-repeat</codeph>, <codeph>text-decoration-stroke-repeat</codeph></entry>
+                            <entry>Set how the images of the lines are repeated.</entry>
+                            <entry><codeph>match-text</codeph>, or a comma-separated list of the values of <codeph>fill-repeat</codeph></entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-fill-break</codeph>, <codeph>text-decoration-stroke-break</codeph></entry>
+                            <entry>Say how the images of the lines are shared among the lines of text, pages or columns that an element breaks into.</entry>
+                            <entry><codeph>match-text</codeph>, <codeph>bounding-box</codeph>, <codeph>slice</codeph> or <codeph>clone</codeph></entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-fill-rule</codeph></entry>
+                            <entry>The specification gives <codeph>fill-rule</codeph> to SVG shapes only, so the lines are filled the same with every value.</entry>
+                            <entry><codeph>match-text</codeph>, <codeph>nonzero</codeph> or <codeph>evenodd</codeph></entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#fill-rule" scope="external" format="html">CSS Fill and Stroke 3 §3.2.1</xref></entry>
+                        </row>
+                        <row>
                             <entry><codeph>text-decoration-stroke-color</codeph></entry>
                             <entry>Draws an outline around the lines. With <codeph>match-text</codeph> the outline has the <codeph>stroke-color</codeph> of the text.</entry>
                             <entry><codeph>match-text</codeph> or one or more colors</entry>

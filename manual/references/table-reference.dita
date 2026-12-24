@@ -108,6 +108,13 @@
                             <entry><xref href="https://www.w3.org/TR/css-tables-3/#caption-side-property" scope="external" format="html">CSS Tables 3 §3.5.3</xref></entry>
                         </row>
                         <row>
+                            <entry><codeph>empty-cells</codeph></entry>
+                            <entry>With <codeph>hide</codeph>, an empty cell has no borders and no background when the borders are separate. It is inherited.</entry>
+                            <entry><codeph>show</codeph> or <codeph>hide</codeph></entry>
+                            <entry><codeph>show</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-tables-3/#empty-cells-property" scope="external" format="html">CSS Tables 3 §5.2</xref></entry>
+                        </row>
+                        <row>
                             <entry><codeph>vertical-align</codeph></entry>
                             <entry>On a cell whose <codeph>align-content</codeph> is <codeph>normal</codeph>, sets where its content goes when the row is taller than the content.</entry>
                             <entry><codeph>baseline</codeph>, <codeph>top</codeph>, <codeph>middle</codeph> or <codeph>bottom</codeph></entry>

@@ -59,7 +59,7 @@ const UNFRAGMENTED: readonly [number, number, boolean] = [Number.POSITIVE_INFINI
 const TOLERANCE: number = 0.001;
 const MISSING_CELL: DisplayType = { internal: "table-cell", outer: "block", inner: "flow-root", listItem: false };
 const HIDDEN: ReadonlySet<string> = new Set<string>(["hidden", "collapse", "force-hidden"]);
-const OUT_OF_FLOW: ReadonlySet<Placement> = new Set<Placement>(["absolute", "fixed", "running", "footnote", "page-float"]);
+const OUT_OF_FLOW: ReadonlySet<Placement> = new Set<Placement>(["absolute", "fixed", "running"]);
 
 export class TableLayout {
 
