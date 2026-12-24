@@ -665,12 +665,20 @@ export class FlexLayout {
         if (size !== undefined) {
             return size;
         }
-        const ratio: number | undefined = item.sizes.ratio;
-        const crossSpecified: number | undefined = this.inner(item, context, context.row ? BoxSizes.PREFERRED_BLOCK : BoxSizes.PREFERRED_INLINE);
-        if (ratio !== undefined && crossSpecified !== undefined && !item.orthogonal) {
-            return this.sizes.transferred(item.sizes, crossSpecified, context.row);
+        const cross: number | undefined = item.sizes.ratio === undefined || item.orthogonal ? undefined : this.definiteCross(item, context);
+        return cross === undefined ? this.contentMain(item, context) : this.sizes.transferred(item.sizes, cross, context.row);
+    }
+
+    private definiteCross(item: FlexItem, context: FlexContext): number | undefined {
+        // CSS Flexbox 1 §9.8 rule 1: in a single-line container of definite cross size, the size of a stretched item is definite.
+        const specified: number | undefined = this.inner(item, context, context.row ? BoxSizes.PREFERRED_BLOCK : BoxSizes.PREFERRED_INLINE);
+        if (specified !== undefined || context.wraps || context.crossSize === undefined || !this.stretches(item, context)) {
+            return specified;
         }
-        return this.contentMain(item, context);
+        const minimum: number | undefined = this.inner(item, context, context.row ? BoxSizes.MINIMUM_BLOCK : BoxSizes.MINIMUM_INLINE);
+        const maximum: number | undefined = this.inner(item, context, context.row ? BoxSizes.MAXIMUM_BLOCK : BoxSizes.MAXIMUM_INLINE);
+        const size: number = context.crossSize - item.crossMargins[0] - item.crossMargins[1] - item.crossEdges;
+        return Math.max(0, this.clamped(size, minimum, maximum));
     }
 
     private basisSize(item: FlexItem, context: FlexContext, value: CssValue): number | undefined {
@@ -757,7 +765,7 @@ export class FlexLayout {
             const high: number | undefined = this.inner(item, context, context.row ? BoxSizes.MAXIMUM_BLOCK : BoxSizes.MAXIMUM_INLINE);
             suggestion = this.clamped(suggestion, low === undefined ? undefined : this.sizes.transferred(item.sizes, low, context.row),
                 high === undefined ? undefined : this.sizes.transferred(item.sizes, high, context.row));
-            const cross: number | undefined = this.inner(item, context, context.row ? BoxSizes.PREFERRED_BLOCK : BoxSizes.PREFERRED_INLINE);
+            const cross: number | undefined = this.definiteCross(item, context);
             if (cross !== undefined) {
                 const transferred: number = this.sizes.transferred(item.sizes, this.clamped(cross, low, high), context.row);
                 suggestion = item.box.replaced ? Math.min(suggestion, transferred) : Math.max(suggestion, transferred);

@@ -54,11 +54,14 @@ export class FontCatalog {
     private readonly common: FontCatalog;
     private readonly faces: Map<string, Typeface | null> = new Map<string, Typeface | null>();
     readonly diagnostics: Array<string>;
+    private readonly ignored: ReadonlySet<string>;
+    private skips: number = 0;
 
-    constructor(fontFaces: ReadonlyArray<FontFaceRule>, fontFolder?: string, common?: FontCatalog) {
+    constructor(fontFaces: ReadonlyArray<FontFaceRule>, fontFolder?: string, common?: FontCatalog, ignored: ReadonlySet<string> = new Set<string>()) {
         // The installed fonts are those of the folder of the command line, never the fonts of the machine.
         this.common = common ?? this;
         this.diagnostics = common?.diagnostics ?? [];
+        this.ignored = common?.ignored ?? ignored;
         if (fontFolder !== undefined) {
             this.installed = new InstalledFonts([fontFolder], this.diagnostics);
         }
@@ -193,13 +196,17 @@ export class FontCatalog {
 
     private declaredTypeface(rule: FontFaceRule): Typeface | undefined {
         // CSS Fonts 4 §4.3: the first source that can be activated; invalid data or a missing local face moves on to the next one.
+        const skipped: number = this.common.skips;
         for (const source of rule.sources) {
             const typeface: Typeface | undefined = source.kind === "local" ? this.localTypeface(source) : this.urlTypeface(source);
             if (typeface !== undefined) {
                 return typeface;
             }
         }
-        this.diagnostics.push("No source of the @font-face rule for the family " + rule.family + " could be loaded, so the family has no face from that rule");
+        // An ignored font has its own diagnostic, and it was loaded.
+        if (this.common.skips === skipped) {
+            this.diagnostics.push("No source of the @font-face rule for the family " + rule.family + " could be loaded, so the family has no face from that rule");
+        }
         return undefined;
     }
 
@@ -278,6 +285,10 @@ export class FontCatalog {
     private face(source: string, index: number, font: () => SfntFont): Typeface | undefined {
         // One typeface for each face of a file, since the PDF has one font for a typeface and several documents can name it.
         const key: string = source + "#" + index;
+        if (this.ignored.has(key)) {
+            this.skips++;
+            return undefined;
+        }
         let typeface: Typeface | null | undefined = this.faces.get(key);
         if (typeface === undefined) {
             try {

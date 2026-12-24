@@ -108,7 +108,8 @@ export class ItemBreaks {
             }
             const unfinished: boolean = flow.some((line: ReadonlyArray<Breakable>): boolean => line.some((item: Breakable): boolean => tokens[item.key]?.ended !== true));
             broken = broken || unfinished;
-            extent = Math.max(extent, bottom, unfinished ? 0 : result.extent + shift);
+            // What overflows the container takes no room in the flow; only what breaking added makes it longer.
+            extent = Math.max(extent, unfinished ? bottom : result.extent + shift);
         }
         const children: Array<BoxFragment> = [];
         for (const child of result.children) {

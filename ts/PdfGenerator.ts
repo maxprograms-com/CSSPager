@@ -64,6 +64,7 @@ import { UserAgentRules } from "./pdf/UserAgentRules.js";
 import { ValueSubstitution } from "./pdf/ValueSubstitution.js";
 import { WhiteSpaceProcessor } from "./pdf/WhiteSpaceProcessor.js";
 import { SvgImage } from "./svg/SvgImage.js";
+import { FontExhausted } from "./writer/FontExhausted.js";
 import { PdfDocument } from "./writer/PdfDocument.js";
 
 export interface PageSetup {
@@ -145,6 +146,7 @@ export class PdfGenerator {
     private readonly catalog?: string;
     private readonly linearize: boolean;
     private readonly contents: BoxContents = new BoxContents();
+    private readonly ignoredFonts: Set<string> = new Set<string>();
 
     constructor(fontFolder?: string, catalog?: string, linearize: boolean = false) {
         this.linearize = linearize;
@@ -157,8 +159,27 @@ export class PdfGenerator {
     }
 
     generate(xmlPath: string, cssPath: string, pdfPath: string): void {
-        // One generator can make several documents, and the warnings it shows are those of the last one.
-        this.warnings.length = 0;
+        this.ignoredFonts.clear();
+        const dropped: Array<string> = [];
+        for (;;) {
+            // One generator can make several documents, and the warnings it shows are those of the last one.
+            this.warnings.length = 0;
+            this.warnings.push(...dropped);
+            try {
+                this.compose(xmlPath, cssPath, pdfPath);
+                return;
+            } catch (error) {
+                if (!(error instanceof FontExhausted) || this.ignoredFonts.has(error.face)) {
+                    throw error;
+                }
+                // The text is already measured with the font, so the document is laid out again without it.
+                this.ignoredFonts.add(error.face);
+                dropped.push(error.message);
+            }
+        }
+    }
+
+    private compose(xmlPath: string, cssPath: string, pdfPath: string): void {
         const input: Input = this.read(xmlPath, cssPath);
         const document: PdfDocument = new PdfDocument(pdfPath, this.linearize);
         // ISO 32000-2 §14.9.2.2: the catalog's Lang is the default language of the document, which is that of its root element.
@@ -303,7 +324,7 @@ export class PdfGenerator {
         const root: SourceElement = treeBuilder.buildFromFile(xmlPath, catalog);
         const documentUri: string = pathToFileURL(resolvePath(xmlPath)).href;
         const stylesheet: Stylesheet = new StylesheetReader().read(cssPath);
-        const fonts: FontCatalog = new FontCatalog(stylesheet.fontFaces, this.fontFolder);
+        const fonts: FontCatalog = new FontCatalog(stylesheet.fontFaces, this.fontFolder, undefined, this.ignoredFonts);
         const table: PropertyTable = new PropertyTable();
         const substitution: ValueSubstitution = new ValueSubstitution(table, stylesheet, treeBuilder.getPrefixes(), documentUri);
         // CSS Properties and Values 1 §3: the last valid @property rule for a name is the registration.

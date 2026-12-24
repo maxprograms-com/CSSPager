@@ -16,6 +16,7 @@ import { GlyphOutlines } from "../fonts/GlyphOutlines.js";
 import type { FaceMetrics, FontInstance, LineMetrics, Typeface, VerticalOrigins } from "../fonts/Typeface.js";
 import type { FontResource, FontRun } from "./PdfFont.js";
 import { CffSubsetter } from "./CffSubsetter.js";
+import { FontExhausted } from "./FontExhausted.js";
 import { GlyphInstancer } from "./GlyphInstancer.js";
 import { PdfFont } from "./PdfFont.js";
 import type { PdfFile } from "./PdfFile.js";
@@ -105,7 +106,7 @@ export class EmbeddedPdfFont extends PdfFont {
     private allocate(glyph: number, text: string): number {
         const code: number = this.targets.length;
         if (code > LAST_CODE) {
-            throw new Error("The font " + this.instance.typeface.names.postScriptName + " has no code left for another glyph or another text of a glyph");
+            throw new FontExhausted(this.instance.typeface);
         }
         this.targets.push(this.code(glyph));
         this.glyphs.push(glyph);
