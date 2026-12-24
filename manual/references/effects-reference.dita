@@ -25,6 +25,13 @@
                             <entry><xref href="https://www.w3.org/TR/css-masking-1/#the-clip-path" scope="external" format="html">CSS Masking 1 §5.1</xref></entry>
                         </row>
                         <row>
+                            <entry><codeph>clip</codeph></entry>
+                            <entry>Shows only a rectangle of an absolutely positioned or fixed box, with its borders, content and descendants. <codeph>rect()</codeph> takes the top, right, bottom and left edges of the rectangle. Top and bottom are measured from the top border edge, right and left from the left border edge. An edge set to <codeph>auto</codeph> is the edge of the border box. Lengths can be negative. In SVG it applies to the elements that establish a viewport, to <codeph>pattern</codeph> and to <codeph>mask</codeph>, also as an attribute, where numbers need no unit. The specification deprecates it in favor of <codeph>clip-path</codeph>.</entry>
+                            <entry><codeph>auto</codeph>, or <codeph>rect()</codeph> with four lengths or <codeph>auto</codeph>, with or without commas</entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-masking-1/#clip-property" scope="external" format="html">CSS Masking 1, appendix A</xref></entry>
+                        </row>
+                        <row>
                             <entry><codeph>clip-rule</codeph></entry>
                             <entry>Chooses which areas of a shape inside a <codeph>clipPath</codeph> are inside it.</entry>
                             <entry><codeph>nonzero</codeph> or <codeph>evenodd</codeph></entry>

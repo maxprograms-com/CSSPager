@@ -165,6 +165,21 @@
                                 <xref href="https://www.w3.org/TR/css-will-change-1/#will-change" scope="external" format="html">CSS Will Change 1 §2</xref>
                             </entry>
                         </row>
+                        <row valign="middle">
+                            <entry>
+                                <codeph>overlay</codeph>
+                            </entry>
+                            <entry>Says whether an element is in the top layer. Only the user agent style sheet can set it, so a declaration in your stylesheet has no effect.</entry>
+                            <entry>
+                                <codeph>none</codeph> or <codeph>auto</codeph>
+                            </entry>
+                            <entry>
+                                <codeph>none</codeph>
+                            </entry>
+                            <entry>
+                                <xref href="https://www.w3.org/TR/css-position-4/#overlay" scope="external" format="html">CSS Positioned Layout 4 §3.4</xref>
+                            </entry>
+                        </row>
                     </tbody>
                 </tgroup>
             </table>

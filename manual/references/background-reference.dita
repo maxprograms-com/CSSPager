@@ -194,6 +194,20 @@
                             <entry><codeph>economy</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-color-adjust-1/#color-adjust" scope="external" format="html">CSS Color Adjust 1 §4.2</xref></entry>
                         </row>
+                        <row>
+                            <entry><codeph>forced-color-adjust</codeph></entry>
+                            <entry>Says how an element reacts to forced colors mode. A PDF page is not in that mode, so your colors stay as they are with every value. A style query can read the value. The property is inherited, and an <codeph>svg</codeph> element starts with <codeph>preserve-parent-color</codeph>.</entry>
+                            <entry><codeph>auto</codeph>, <codeph>none</codeph> or <codeph>preserve-parent-color</codeph></entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-color-adjust-1/#forced-color-adjust-prop" scope="external" format="html">CSS Color Adjust 1 §3.2</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>dynamic-range-limit</codeph></entry>
+                            <entry>Limits how bright high dynamic range colors can be. Print has no range above its white, so the page is the same with every value. A style query reads the computed value, in which <codeph>dynamic-range-limit-mix()</codeph> becomes one keyword or the shares of the keywords. The property is inherited.</entry>
+                            <entry><codeph>standard</codeph>, <codeph>no-limit</codeph>, <codeph>constrained</codeph> or <codeph>dynamic-range-limit-mix()</codeph></entry>
+                            <entry><codeph>no-limit</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-color-hdr-1/#propdef-dynamic-range-limit" scope="external" format="html">CSS Color HDR 1 §3</xref></entry>
+                        </row>
                     </tbody>
                 </tgroup>
             </table>

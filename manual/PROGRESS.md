@@ -10,7 +10,7 @@ An item is documented when a table row in a DITA topic of the manual ([CSSPager.
 
 Features that do not apply to PDF output (those that need time, interaction, scrolling or speech) are not listed.
 
-The inventory has 113 selectors, 648 properties, 37 at-rules, and 94 descriptors.
+The inventory has 113 selectors, 636 properties, 37 at-rules, and 94 descriptors.
 
 The inventory follows the code. When a selector, property, at-rule, or descriptor is added to or removed from the code, its line is added to or removed from this file.
 
@@ -368,16 +368,13 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 
 - [x] border
 - [x] border-block
-- [ ] border-block-clip
 - [x] border-block-color
 - [x] border-block-end
-- [ ] border-block-end-clip
 - [x] border-block-end-color
 - [x] border-block-end-radius
 - [x] border-block-end-style
 - [x] border-block-end-width
 - [x] border-block-start
-- [ ] border-block-start-clip
 - [x] border-block-start-color
 - [x] border-block-start-radius
 - [x] border-block-start-style
@@ -385,14 +382,12 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] border-block-style
 - [x] border-block-width
 - [x] border-bottom
-- [ ] border-bottom-clip
 - [x] border-bottom-color
 - [x] border-bottom-left-radius
 - [x] border-bottom-radius
 - [x] border-bottom-right-radius
 - [x] border-bottom-style
 - [x] border-bottom-width
-- [ ] border-clip
 - [x] border-color
 - [x] border-end-end-radius
 - [x] border-end-start-radius
@@ -403,16 +398,13 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] border-image-source
 - [x] border-image-width
 - [x] border-inline
-- [ ] border-inline-clip
 - [x] border-inline-color
 - [x] border-inline-end
-- [ ] border-inline-end-clip
 - [x] border-inline-end-color
 - [x] border-inline-end-radius
 - [x] border-inline-end-style
 - [x] border-inline-end-width
 - [x] border-inline-start
-- [ ] border-inline-start-clip
 - [x] border-inline-start-color
 - [x] border-inline-start-radius
 - [x] border-inline-start-style
@@ -420,15 +412,12 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] border-inline-style
 - [x] border-inline-width
 - [x] border-left
-- [ ] border-left-clip
 - [x] border-left-color
 - [x] border-left-radius
 - [x] border-left-style
 - [x] border-left-width
-- [ ] border-limit
 - [x] border-radius
 - [x] border-right
-- [ ] border-right-clip
 - [x] border-right-color
 - [x] border-right-radius
 - [x] border-right-style
@@ -438,7 +427,6 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] border-start-start-radius
 - [x] border-style
 - [x] border-top
-- [ ] border-top-clip
 - [x] border-top-color
 - [x] border-top-left-radius
 - [x] border-top-radius
@@ -489,7 +477,7 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 
 ### CSS Round Display 1 (css-round-display-1)
 
-- [ ] border-boundary
+- [x] border-boundary
 - [x] shape-inside
 
 ### CSS Box Sizing 3 (css-sizing-3)
@@ -578,7 +566,7 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 
 ### CSS Positioned Layout 4 (css-position-4)
 
-- [ ] overlay
+- [x] overlay
 
 ### CSS 2 (CSS2)
 
@@ -795,12 +783,12 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 
 - [x] color-adjust
 - [x] color-scheme
-- [ ] forced-color-adjust
+- [x] forced-color-adjust
 - [x] print-color-adjust
 
 ### CSS Color HDR 1 (css-color-hdr-1)
 
-- [ ] dynamic-range-limit
+- [x] dynamic-range-limit
 
 ### CSS Images 3 (css-images-3)
 
@@ -815,7 +803,7 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 
 ### CSS Masking 1 (css-masking-1)
 
-- [ ] clip
+- [x] clip
 - [x] clip-path
 - [x] clip-rule
 - [x] mask

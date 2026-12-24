@@ -100,6 +100,30 @@
 </pre>
                 </stepxmp>
             </step>
+            <step id="clip-a-positioned-box">
+                <cmd>Clip a positioned box with clip</cmd>
+                <info>
+                    <p>The older <codeph>clip</codeph> property cuts a box with <codeph>position: absolute</codeph> or <codeph>position: fixed</codeph> to a rectangle. Write the top, right, bottom and left edges in <codeph>rect()</codeph>. Top and bottom are distances from the top of the box, and right and left are distances from its left side:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">photo {
+    position: absolute;
+    width: 200px;
+    height: 140px;
+    clip: rect(20px, 170px, 110px, 40px);
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <fig id="clip-rect-edges">
+                        <title>The four edges of rect()</title>
+                        <image href="../images/effects-clip-rect.svg" placement="break" scale="100">
+                            <alt>A dashed rectangle marks a box. A dark blue rectangle inside it is the part that stays. Arrows measure its top and bottom edges from the top of the box, and its left and right edges from the left side.</alt>
+                        </image>
+                    </fig>
+                    <p>The clip cuts the borders, the content and the descendants of the box. Use <codeph>clip-path</codeph> in new stylesheets, as the specification deprecates <codeph>clip</codeph>.</p>
+                </info>
+            </step>
             <step id="choose-the-clip-box">
                 <cmd>Choose the reference box</cmd>
                 <info>

@@ -46,6 +46,7 @@ import { CornerContour } from "./CornerContour.js";
 import { LuminanceMasks } from "../raster/LuminanceMasks.js";
 import { GapDecorations } from "./GapDecorations.js";
 import type { ColorOutput } from "./ColorOutput.js";
+import { ClipRectangle } from "./ClipRectangle.js";
 import type { ImageMarks } from "./ImagePainter.js";
 import { ImagePainter } from "./ImagePainter.js";
 import type { Shadow } from "./ShadowPainter.js";
@@ -56,6 +57,7 @@ interface Clip {
     rectangle: Rectangle;
     corners: Corners;
     shape?: ReadonlyArray<Clipping>;
+    empty?: boolean;
 }
 
 export interface ClipArea {
@@ -237,6 +239,7 @@ export class PagePainter {
     private readonly framesAt: Map<BoxFragment, number> = new Map<BoxFragment, number>();
     private readonly linesAt: Map<BoxFragment, LineFragment> = new Map<BoxFragment, LineFragment>();
     private readonly holdersAt: Map<BoxFragment, Transform> = new Map<BoxFragment, Transform>();
+    private readonly parentsAt: Map<BoxFragment, BoxFragment> = new Map<BoxFragment, BoxFragment>();
     private readonly walkedFragments: Array<BoxFragment> = [];
     private readonly walkedTransforms: Array<Transform> = [];
     private readonly walkedFrames: Array<number> = [];
@@ -302,6 +305,7 @@ export class PagePainter {
         this.framesAt.clear();
         this.linesAt.clear();
         this.holdersAt.clear();
+        this.parentsAt.clear();
         this.anchorVisibility(roots);
         this.anchorVisibility(marginRoots);
         // CSS Paged Media 3 §7.3: rendering is clipped at the bleed area, and an empty one cannot be a clip, since ISO 32000-2 §10.7.4 makes a clip
@@ -1286,8 +1290,8 @@ export class PagePainter {
     }
 
     private clipped(entry: Layer, pdf: PdfPage, paint: (target: PdfPage) => void): void {
-        const draw: (target: PdfPage) => void = (target: PdfPage): void => this.imageMasked(entry, target,
-            (inner: PdfPage): void => this.borderMasked(entry, inner, (effect: PdfPage): void => this.effected(entry, effect, paint)));
+        const draw: (target: PdfPage) => void = (target: PdfPage): void => this.rectClipped(entry, target, (within: PdfPage): void =>
+            this.imageMasked(entry, within, (inner: PdfPage): void => this.borderMasked(entry, inner, (effect: PdfPage): void => this.effected(entry, effect, paint))));
         // CSS Masking 1 §5.1: the clipping region restricts all that the box and its descendants paint, in the box's own space and before the
         // opacity of its group; a clipPath is a soft mask, put on a group of its own so that the masks inside cannot replace it.
         const fragment: BoxFragment = entry.fragment;
@@ -1686,8 +1690,10 @@ export class PagePainter {
             return;
         }
         this.enter(entry.clips, pdf);
-        this.outlines(entry.fragment, entry.transform, entry.frame, pdf, true);
-        this.sliceOutlines(entry, pdf);
+        this.rectClipped(entry, pdf, (target: PdfPage): void => {
+            this.outlines(entry.fragment, entry.transform, entry.frame, target, true);
+            this.sliceOutlines(entry, target);
+        });
         this.leave(entry.clips, pdf);
     }
 
@@ -1863,9 +1869,44 @@ export class PagePainter {
             return;
         }
         this.enter(entry.clips, pdf);
-        this.box(entry.fragment, entry.transform, entry.frame, pdf, false);
-        this.content(entry, pdf);
+        this.rectClipped(entry, pdf, (target: PdfPage): void => {
+            this.box(entry.fragment, entry.transform, entry.frame, target, false);
+            this.content(entry, target);
+        });
         this.leave(entry.clips, pdf);
+    }
+
+    private rectClipped(entry: Layer, pdf: PdfPage, draw: (target: PdfPage) => void): void {
+        const rectangle: Rectangle | undefined = this.clipRectangle(entry.fragment, entry.transform);
+        if (rectangle === undefined) {
+            draw(pdf);
+            return;
+        }
+        pdf.content.save();
+        this.cutTo(this.rectangleClip(rectangle), pdf);
+        draw(pdf);
+        pdf.content.restore();
+    }
+
+    private clipRectangle(fragment: BoxFragment, transform: Transform): Rectangle | undefined {
+        // CSS Masking 1 appendix A: clip applies only to absolutely positioned elements, within their border box.
+        const values: Readonly<Record<string, CssValue>> = fragment.box.style.values;
+        const position: string = this.keyword(values["position"]);
+        if (values["clip"] === undefined || (position !== "absolute" && position !== "fixed")) {
+            return undefined;
+        }
+        const [border]: readonly [Rectangle, Corners] = this.shapeBox(fragment, transform, "border-box");
+        const found: [number, number, number, number] | undefined = ClipRectangle.of(values["clip"], border.width, border.height,
+            (length: CssValue): number => this.sizes.pixels(length, 0));
+        return found === undefined ? undefined : { x: border.x + found[0], y: border.y + found[1], width: found[2], height: found[3] };
+    }
+
+    private rectangleClip(rectangle: Rectangle): Clip {
+        const clip: Clip = { rectangle, corners: CornerContour.NONE };
+        if (rectangle.width <= 0 || rectangle.height <= 0) {
+            clip.empty = true;
+        }
+        return clip;
     }
 
     private enter(clips: ReadonlyArray<Clip>, pdf: PdfPage): void {
@@ -1879,7 +1920,13 @@ export class PagePainter {
     }
 
     private cutTo(clip: Clip, pdf: PdfPage): void {
-        if (clip.shape === undefined) {
+        if (clip.empty === true) {
+            // ISO 32000-2 §10.7.4: a rectangle of no area still holds pixels, so nothing is left only where two disjoint clips meet.
+            pdf.content.rectangle(0, 0, 1, 1);
+            pdf.content.clip(false);
+            pdf.content.rectangle(2, 2, 1, 1);
+            pdf.content.clip(false);
+        } else if (clip.shape === undefined) {
             this.borders.shape(clip.rectangle, clip.corners, pdf);
             pdf.content.clip(false);
         } else {
@@ -2107,6 +2154,13 @@ export class PagePainter {
             boxes.set(fragment.box, [fragment]);
         } else {
             known.push(fragment);
+        }
+        for (const child of this.contents(fragment)) {
+            for (const inside of child.kind === "box" ? [child] : child.pieces) {
+                if (inside.kind === "box") {
+                    this.parentsAt.set(inside, fragment);
+                }
+            }
         }
         this.placedAt.set(fragment, transform);
         this.framesAt.set(fragment, frame);
@@ -2516,7 +2570,9 @@ export class PagePainter {
             const between: Placed = chain[index];
             const clip: ClipArea | undefined = this.clipArea(between.fragment, between.transform);
             const region: Array<Array<readonly [SvgPath, boolean]>> | null | undefined = this.clipRegion(between.fragment, between.transform);
+            const rectangle: Rectangle | undefined = this.clipRectangle(between.fragment, between.transform);
             if ((clip !== undefined && (!PagePainter.touches(ink, clip, solid) || (clip.shape !== undefined && !this.inRegion(ink, [clip.shape], solid))))
+                || (rectangle !== undefined && !PagePainter.touches(ink, PagePainter.area([rectangle.x, rectangle.y, rectangle.width, rectangle.height]), solid))
                 || region === null || (region !== undefined && !this.inRegion(ink, region, solid))) {
                 return false;
             }
@@ -2570,6 +2626,10 @@ export class PagePainter {
             ink = bounds;
         } else {
             ink = this.geometry.union(ink, this.outlineInk(fragment, transform));
+        }
+        const rectangle: Rectangle | undefined = this.clipRectangle(fragment, transform);
+        if (rectangle !== undefined && ink !== undefined) {
+            ink = PagePainter.cut(ink, PagePainter.area([rectangle.x, rectangle.y, rectangle.width, rectangle.height]));
         }
         const matrix: Matrix4 | undefined = this.matrixOf(fragment, transform, view);
         return ink === undefined || matrix === undefined ? ink : this.projectedBox(ink, matrix);
@@ -2839,6 +2899,11 @@ export class PagePainter {
         const clip: Clip | undefined = this.clipOf(fragment, transform);
         if (clip !== undefined) {
             passed = [...passed, { clip, positioned: holds, fixed: containing }];
+        }
+        // clip cuts all that the element paints, so it holds every descendant whatever contains it.
+        const rectangle: Rectangle | undefined = this.clipRectangle(fragment, transform);
+        if (rectangle !== undefined) {
+            passed = [...passed, { clip: this.rectangleClip(rectangle), positioned: true, fixed: true }];
         }
         const inner: Transform = this.sizes.compose(transform, this.sizes.inside(fragment, frame));
         const own: number = this.sizes.frame(fragment.box.style);
@@ -3172,6 +3237,15 @@ export class PagePainter {
         } else if (image === undefined && !(box.display.inner === "table" && box.display.internal === undefined && this.keyword(style.values["border-collapse"]) === "collapse")) {
             // CSS 2 §17.6.2: in the collapsing model the borders of the table are those of its cells at its edges.
             this.borders.paint(shape, borders, styles, colors, style, pdf, corners);
+            const boundary: readonly [Rectangle, Corners] | undefined = styles.every((line: string) => line === "none") ? undefined : this.boundary(fragment);
+            if (boundary !== undefined) {
+                // CSS Round Display 1 §6.1: the borders are drawn inward from the boundary where the element's area meets it.
+                pdf.content.save();
+                this.borders.shape(shape, corners, pdf);
+                pdf.content.clip(false);
+                this.borders.paint(boundary[0], borders, styles, colors, style, pdf, boundary[1]);
+                pdf.content.restore();
+            }
         }
         if (whole !== undefined) {
             pdf.content.restore();
@@ -3190,6 +3264,25 @@ export class PagePainter {
             this.columnRules(fragment, transform, frame, pdf, rowsFirst);
             this.columnRules(fragment, transform, frame, pdf, !rowsFirst);
         }
+    }
+
+    private boundary(fragment: BoxFragment): readonly [Rectangle, Corners] | undefined {
+        // CSS Round Display 1 §6.1: display is the edge of the screen, which in print is that of the page.
+        const value: string = this.keyword(fragment.box.style.values["border-boundary"]);
+        if (value === "display") {
+            return [this.page, CornerContour.NONE];
+        }
+        if (value !== "parent") {
+            return undefined;
+        }
+        this.fragmentsOf(fragment.box);
+        let parent: BoxFragment | undefined = this.parentsAt.get(fragment);
+        // An anonymous box is not the parent of the element.
+        while (parent !== undefined && parent.box.element === undefined) {
+            parent = this.parentsAt.get(parent);
+        }
+        const transform: Transform | undefined = parent === undefined ? undefined : this.placedAt.get(parent);
+        return parent === undefined || transform === undefined ? undefined : this.shapeBox(parent, transform, "padding-box");
     }
 
     private paintingShape(shape: BorderShape, border: Rectangle, borders: PhysicalSides, padding: PhysicalSides): BackgroundShape {

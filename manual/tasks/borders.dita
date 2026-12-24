@@ -289,6 +289,35 @@
                     <p>The <codeph>border</codeph> property removes a border image, so write <codeph>border-image</codeph> after it.</p>
                 </info>
             </step>
+            <step id="border-along-the-parent">
+                <cmd>Repeat a border along the parent</cmd>
+                <info>
+                    <p>With <codeph>border-boundary: parent</codeph>, an element draws its border a second time where its area meets the borders of its parent. Here a square sits inside a round box, so the second border is a circle:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">dial {
+    width: 100px;
+    height: 100px;
+    border-radius: 50%;
+}
+face {
+    width: 80px;
+    height: 80px;
+    border: 10px solid #1d4f7a;
+    border-boundary: parent;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <fig id="border-boundary-samples">
+                        <title>A border without and with a boundary</title>
+                        <image href="../images/border-boundary.svg" placement="break" scale="100">
+                            <alt>On the left, a square border inside a dashed circle. On the right, the same square border with a second circular border inside it.</alt>
+                        </image>
+                    </fig>
+                    <p>With <codeph>display</codeph>, the second border follows the edges of the page.</p>
+                </info>
+            </step>
             <step id="outline-a-box">
                 <cmd>Outline a box</cmd>
                 <info>

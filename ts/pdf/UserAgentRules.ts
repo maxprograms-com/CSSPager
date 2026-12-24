@@ -20,6 +20,7 @@ import type { Declaration, StyleRule } from "../css/Stylesheet.js";
 import { SourceDOMBuilder } from "../parse/SourceDOMBuilder.js";
 
 const BASE_URL: string = "about:blank";
+const SVG_NAMESPACE: string = "http://www.w3.org/2000/svg";
 const NAMESPACES: ReadonlyMap<string, string> = new Map<string, string>([["xml", SourceDOMBuilder.XML_NAMESPACE]]);
 
 export class UserAgentRules {
@@ -49,6 +50,12 @@ export class UserAgentRules {
         rules.push(this.rule("[xml|lang]:lang(hi, mr, ne, pi, kok, brx, mai, sd, sa)", "initial-letter-align: hanging", 6));
         rules.push(this.rule("[xml|lang]:lang('*-Latn', '*-Cyrl')", "initial-letter-align: alphabetic", 7));
         rules.push(this.rule("[xml|lang]:lang('*-Hani', '*-Hant', '*-Hans')", "initial-letter-align: ideographic", 8));
+        // CSS Positioned Layout 4 §3.4: overlay "cannot be set by authors or users".
+        rules.push(this.rule("*, ::before, ::after, ::marker", "overlay: none !important", 9));
+        // CSS Color Adjust 1 §3.2: the rules that keep SVG content from breaking in forced colors mode.
+        const svg: ReadonlyMap<string, string> = new Map<string, string>([["svg", SVG_NAMESPACE]]);
+        rules.push(this.rule("svg|svg", "forced-color-adjust: preserve-parent-color", 10, svg));
+        rules.push(this.rule("svg|foreignObject", "forced-color-adjust: auto", 11, svg));
         return rules;
     }
 

@@ -34,6 +34,7 @@ import type { BaseType, CalcNode, CssValue } from "../css/values/CssValue.js";
 import { CssUnits } from "../css/values/CssUnits.js";
 import { CssValueParser } from "../css/values/CssValueParser.js";
 import { CssValueSerializer } from "../css/values/CssValueSerializer.js";
+import { DynamicRangeLimit } from "../css/values/DynamicRangeLimit.js";
 import type { SourceElement } from "../parse/SourceElement.js";
 import { BaseUrls } from "./BaseUrls.js";
 import type { ComputedStyle } from "./ComputedStyle.js";
@@ -1291,6 +1292,8 @@ export class StyleComputer {
                 return this.computeFloat(value, resolution);
             case "size":
                 return this.computeSize(value, units);
+            case "dynamic-range-limit":
+                return DynamicRangeLimit.computed(this.computeGeneric(value, units, false));
             case "outline-width":
                 // CSS UI 4 §3.2: an absolute length, whatever the outline style.
                 return this.lineWidth(value, units);

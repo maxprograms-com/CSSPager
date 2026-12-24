@@ -513,6 +513,13 @@
                             <entry><codeph>slice</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-break-4/#break-decoration" scope="external" format="html">CSS Fragmentation 4 §5.4</xref></entry>
                         </row>
+                        <row>
+                            <entry><codeph>border-boundary</codeph></entry>
+                            <entry>Draws the borders of an element a second time along a boundary. With <codeph>parent</codeph>, the boundary is the inside of the borders of its parent, such as a rounded one. With <codeph>display</codeph>, it is the edges of the page. The added border shows only inside the area of the element, and uses its border styles, widths and colors. The property is inherited.</entry>
+                            <entry><codeph>none</codeph>, <codeph>parent</codeph> or <codeph>display</codeph></entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-round-display-1/#border-boundary-property" scope="external" format="html">CSS Round Display 1 §6.1</xref></entry>
+                        </row>
                     </tbody>
                 </tgroup>
             </table>

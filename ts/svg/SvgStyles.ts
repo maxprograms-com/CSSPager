@@ -33,6 +33,7 @@ import { ColorKeywords } from "../css/values/ColorKeywords.js";
 import type { ParsedColor } from "../css/values/ColorParser.js";
 import { ColorParser } from "../css/values/ColorParser.js";
 import { CssUnits } from "../css/values/CssUnits.js";
+import { DynamicRangeLimit } from "../css/values/DynamicRangeLimit.js";
 import type { BaseType, CssValue } from "../css/values/CssValue.js";
 import { CssValueParser } from "../css/values/CssValueParser.js";
 import type { PaletteRule } from "../paint/ColorGlyphPainter.js";
@@ -87,9 +88,11 @@ const USER_AGENT_SHEET: string = "@namespace url(" + SVG_NAMESPACE + "); @namesp
     + " svg:not(:root), image, marker, pattern, symbol { overflow: hidden }"
     + " *:not(svg), *:not(foreignObject) > svg { transform-origin: 0 0 }"
     + " *[xml|space=preserve] { white-space-collapse: preserve-spaces }"
-    + " style, defs, symbol, marker { display: none !important }";
+    + " style, defs, symbol, marker { display: none !important }"
+    + " svg { forced-color-adjust: preserve-parent-color } foreignObject { forced-color-adjust: auto }"
+    + " * { overlay: none !important }";
 const PRESENTATION: ReadonlySet<string> = new Set<string>([
-    "alignment-baseline", "baseline-shift", "clip-path", "clip-rule", "color", "color-interpolation", "color-interpolation-filters", "cursor", "direction",
+    "alignment-baseline", "baseline-shift", "clip", "clip-path", "clip-rule", "color", "color-interpolation", "color-interpolation-filters", "cursor", "direction",
     "display", "dominant-baseline", "fill", "fill-opacity", "fill-rule", "filter", "flood-color", "flood-opacity", "font-family", "font-size",
     "font-size-adjust", "font-stretch", "font-style", "font-variant", "font-weight", "glyph-orientation-vertical", "image-rendering", "inline-size", "letter-spacing",
     "lighting-color", "marker-end", "marker-mid", "marker-pattern", "marker-segment", "marker-start", "mask", "mask-type", "opacity", "overflow", "paint-order", "pointer-events",
@@ -910,7 +913,8 @@ export class SvgStyles {
             if (parsed.length > 0) {
                 return parsed;
             }
-            const unitless: Array<Declaration> = this.declarations(property + ":" + this.withUnits(value));
+            // The offsets of the rect() of clip take user units too.
+            const unitless: Array<Declaration> = this.declarations(property + ":" + this.withUnits(value, property === "clip" ? 1 : 0));
             if (unitless.length > 0) {
                 return unitless;
             }
@@ -918,7 +922,7 @@ export class SvgStyles {
         return this.declarations(property + ":initial");
     }
 
-    private withUnits(value: string): string {
+    private withUnits(value: string, nesting: number): string {
         let text: string = "";
         let depth: number = 0;
         tokenize(value, (type: number, start: number, end: number) => {
@@ -927,7 +931,7 @@ export class SvgStyles {
             } else if (type === tokenTypes.RightParenthesis) {
                 depth--;
             }
-            text += value.substring(start, end) + (type === tokenTypes.Number && depth === 0 ? "px" : "");
+            text += value.substring(start, end) + (type === tokenTypes.Number && depth <= nesting ? "px" : "");
         });
         return text;
     }
@@ -1608,6 +1612,9 @@ export class SvgStyles {
         }
         const lineHeight: Readonly<Record<string, CssValue>> = property === "line-height" ? parent.values : values;
         const computed: CssValue = this.absolute(value, this.units(values, lineHeight, root ? values : this.rootValues ?? values));
+        if (property === "dynamic-range-limit") {
+            return DynamicRangeLimit.computed(computed);
+        }
         return this.takesColor(property) ? this.colored(computed) : computed;
     }
 

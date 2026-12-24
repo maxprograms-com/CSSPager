@@ -42,7 +42,10 @@ interface SharedTables {
     lexer: Lexer;
 }
 
-const URL_TYPES: Readonly<Record<string, string>> = { "url": "<url-token> | <src()>" };
+const CLIP_EDGE: string = "[ <length> | auto ]";
+const CLIP_GRAMMAR: string = "rect( " + CLIP_EDGE + " , " + CLIP_EDGE + " , " + CLIP_EDGE + " , " + CLIP_EDGE + " ) | rect( " + CLIP_EDGE + "{4} ) | auto";
+
+const URL_TYPES:Readonly<Record<string, string>> = { "url": "<url-token> | <src()>" };
 
 const LEGACY_TYPES: Readonly<Record<string, string>> = { "uri": "<url>" };
 
@@ -409,6 +412,8 @@ export class PropertyTable {
                 properties[property.name] = MAXIMUM_SIZES.has(property.name) ? value.replace("<box-size>", "<maximum-box-size>") : value;
             }
         }
+        // CSS Masking 1 appendix A: the grammar line names rect() without the brackets of a type; the commas may be left out.
+        properties["clip"] = CLIP_GRAMMAR;
         const atrules: Record<string, { prelude?: string | null; descriptors?: Record<string, string> | null }> = {};
         for (const [atRuleName, prelude] of CSS_AT_RULES) {
             const name: string = atRuleName.replace(/^@/, "");

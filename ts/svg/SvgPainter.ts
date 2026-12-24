@@ -23,6 +23,7 @@ import type { Coverage } from "../raster/AlphaRenderer.js";
 import { AlphaRenderer } from "../raster/AlphaRenderer.js";
 import { LuminanceMasks } from "../raster/LuminanceMasks.js";
 import type { PhysicalSides } from "../paint/BorderPainter.js";
+import { ClipRectangle } from "../paint/ClipRectangle.js";
 import { BorderImagePainter, type BorderImage } from "../paint/BorderImagePainter.js";
 import type { ColorOutput, PdfColor } from "../paint/ColorOutput.js";
 import type { ImageMarks, TileLayer } from "../paint/ImagePainter.js";
@@ -344,7 +345,22 @@ export class SvgPainter {
         }
         this.pdf.content.save();
         if (!this.clips(style) || this.clipTo(this.geometry.rectangle(x, y, width, height, 0, 0))) {
-            this.transformed([1, 0, 0, 1, x, y], () => this.foreignBoxes(laid));
+            this.withinClip(style, [x, y, width, height], () => this.transformed([1, 0, 0, 1, x, y], () => this.foreignBoxes(laid)));
+        }
+        this.pdf.content.restore();
+    }
+
+    private withinClip(style: ComputedStyle, viewport: Box, draw: () => void): void {
+        // CSS Masking 1 appendix A: in SVG clip applies to the elements that establish a viewport, to pattern and to mask.
+        const found: [number, number, number, number] | undefined = ClipRectangle.of(style.values["clip"], viewport[2], viewport[3],
+            (length: CssValue): number => this.styles.pixels(length, 0));
+        if (found === undefined) {
+            draw();
+            return;
+        }
+        this.pdf.content.save();
+        if (found[2] > 0 && found[3] > 0 && this.clipTo(this.geometry.rectangle(viewport[0] + found[0], viewport[1] + found[1], found[2], found[3], 0, 0))) {
+            draw();
         }
         this.pdf.content.restore();
     }
@@ -958,8 +974,14 @@ export class SvgPainter {
         }
         this.pdf.content.save();
         if (!this.clips(style) || this.clipTo(this.geometry.rectangle(box[0], box[1], box[2], box[3], 0, 0))) {
-            this.transformed(placement[0], () => this.inDocument(this.styles, placement[1], placement[2], this.context, this.contextBox,
+            const content: () => void = (): void => this.transformed(placement[0], () => this.inDocument(this.styles, placement[1], placement[2], this.context, this.contextBox,
                 () => this.children(node, style, false)));
+            // The outermost svg element of a document is a CSS box, whose own clip the page applies.
+            if (node.element === this.styles.root && this.styles.isEmbedded()) {
+                content();
+            } else {
+                this.withinClip(style, box, content);
+            }
         }
         this.pdf.content.restore();
     }
@@ -2598,17 +2620,18 @@ export class SvgPainter {
         // §14.1.1: the content is that of the first in the chain with "child elements other than descriptive elements".
         const source: readonly [XMLElement, SvgStyles] | undefined = chain.find((link: readonly [XMLElement, SvgStyles]) =>
             link[0].getChildren().some((child: XMLElement) => link[1].isSvg(child) && !DESCRIPTIVE.has(link[1].localName(child))));
+        const own: ComputedStyle = styles.placed(element)[1];
         if (this.projection !== undefined) {
             const user: Matrix = this.geometry.concat(this.transform(place[0], place[1]), this.geometry.translation(tile[0], tile[1]));
-            this.tiling = (): void => this.tiles(user, tile, content, source, opacity, region);
+            this.tiling = (): void => this.tiles(user, tile, content, source, own, opacity, region);
             return true;
         }
         const form: PdfPage = this.document.startForm(tile[2], tile[3], false);
         if (source !== undefined) {
             const [sourceNode, sourceStyle]: readonly [SvgNode, ComputedStyle] = source[1].placed(source[0]);
-            this.drawIn(form, SvgGeometry.IDENTITY, [0, 0, tile[2], tile[3]], () => this.transformed(content, () =>
+            this.drawIn(form, SvgGeometry.IDENTITY, [0, 0, tile[2], tile[3]], () => this.withinClip(own, [0, 0, tile[2], tile[3]], () => this.transformed(content, () =>
                 this.inDocument(source[1], this.width, this.height, undefined, undefined, () => this.guarded(source[0], () =>
-                    this.quietly(() => this.children(sourceNode, sourceStyle, false))))),
+                    this.quietly(() => this.children(sourceNode, sourceStyle, false)))))),
             this.geometry.concat(this.base, placement));
         }
         this.usePattern(this.pdf.usePattern(this.document.finishPattern(form, [0, 0, tile[2], tile[3]], placement)), stroking);
@@ -2616,7 +2639,8 @@ export class SvgPainter {
         return true;
     }
 
-    private tiles(placement: Matrix, tile: Box, content: Matrix, source: readonly [XMLElement, SvgStyles] | undefined, opacity: number, region: Box | undefined): void {
+    private tiles(placement: Matrix, tile: Box, content: Matrix, source: readonly [XMLElement, SvgStyles] | undefined, own: ComputedStyle, opacity: number,
+        region: Box | undefined): void {
         // The opacity of the paint goes to the tiles as one group, since the content of a tile sets its own.
         const inverse: Matrix | undefined = this.geometry.invert(placement);
         if (inverse === undefined || region === undefined || source === undefined) {
@@ -2630,8 +2654,8 @@ export class SvgPainter {
                     this.transformed(this.geometry.concat(placement, this.geometry.translation(column * tile[2], row * tile[3])), () => {
                         this.pdf.content.save();
                         if (this.clipTo(this.geometry.rectangle(0, 0, tile[2], tile[3], 0, 0))) {
-                            this.transformed(content, () => this.inDocument(source[1], this.width, this.height, undefined, undefined,
-                                () => this.guarded(source[0], () => this.quietly(() => this.children(sourceNode, sourceStyle, false)))));
+                            this.withinClip(own, [0, 0, tile[2], tile[3]], () => this.transformed(content, () => this.inDocument(source[1], this.width, this.height, undefined, undefined,
+                                () => this.guarded(source[0], () => this.quietly(() => this.children(sourceNode, sourceStyle, false))))));
                         }
                         this.pdf.content.restore();
                     });
@@ -2863,7 +2887,8 @@ export class SvgPainter {
         this.pdf.content.save();
         this.transformed(matrix, () => {
             if (!this.clips(markerStyle) || this.clipTo(this.geometry.rectangle(0, 0, width, height, 0, 0))) {
-                this.transformed(fit, () => this.inDocument(styles, this.width, this.height, context, box, () => this.guarded(element, () => this.quietly(() => this.children(markerNode, markerStyle, false)))));
+                this.withinClip(markerStyle, [0, 0, width, height], () => this.transformed(fit, () =>
+                    this.inDocument(styles, this.width, this.height, context, box, () => this.guarded(element, () => this.quietly(() => this.children(markerNode, markerStyle, false))))));
             }
         });
         this.pdf.content.restore();
@@ -2952,7 +2977,7 @@ export class SvgPainter {
         if (width <= 0 || height <= 0) {
             return;
         }
-        this.drawImage(url, natural, box, width, height, this.styles.attribute(node.element, "preserveAspectRatio"), style);
+        this.withinClip(style, [box[0], box[1], width, height], () => this.drawImage(url, natural, box, width, height, this.styles.attribute(node.element, "preserveAspectRatio"), style));
     }
 
     private drawImage(url: string, natural: ImageSize | undefined, box: Box, width: number, height: number, aspect: string | undefined, style: ComputedStyle): void {
@@ -3765,8 +3790,8 @@ export class SvgPainter {
         const form: PdfPage = this.document.startForm(area[2], area[3], false);
         this.drawIn(form, SvgGeometry.IDENTITY, area, () => {
             if (this.clipTo(this.geometry.rectangle(region[0], region[1], region[2], region[3], 0, 0))) {
-                this.transformed(contentUnits && box !== undefined ? [box[2], 0, 0, box[3], box[0], box[1]] : SvgGeometry.IDENTITY, () =>
-                    this.inDocument(styles, this.width, this.height, undefined, undefined, () => this.guarded(element, () => this.quietly(() => this.children(maskNode, maskStyle, false)))));
+                this.withinClip(maskStyle, region, () => this.transformed(contentUnits && box !== undefined ? [box[2], 0, 0, box[3], box[0], box[1]] : SvgGeometry.IDENTITY, () =>
+                    this.inDocument(styles, this.width, this.height, undefined, undefined, () => this.guarded(element, () => this.quietly(() => this.children(maskNode, maskStyle, false))))));
             }
         });
         return [this.document.finishForm(form, area, SvgGeometry.IDENTITY), this.keyword(maskStyle.values["mask-type"]) !== "alpha",
