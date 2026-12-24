@@ -52,6 +52,10 @@
                         <entry>Write text, in a line, along a path or inside a shape.</entry>
                     </row>
                     <row>
+                        <entry><codeph>foreignObject</codeph></entry>
+                        <entry>Lays out XML elements with CSS inside the drawing.</entry>
+                    </row>
+                    <row>
                         <entry><codeph>image</codeph></entry>
                         <entry>Shows a PNG, JPEG or WebP image, or another SVG file.</entry>
                     </row>
@@ -67,7 +71,7 @@
             </tgroup>
         </table>
         <p>The elements <codeph>title</codeph>, <codeph>desc</codeph> and <codeph>metadata</codeph> describe a drawing and are not drawn.</p>
-        <!-- TODO: foreignObject -->        <p>A drawing uses the same CSS as the rest of your document. Properties such as <codeph>fill</codeph> and <codeph>stroke</codeph> are CSS properties, and the style sheet of your document reaches the elements of a drawing that is part of your XML. The topics of this chapter follow the work of making a drawing:</p>
+        <p>A drawing uses the same CSS as the rest of your document. Properties such as <codeph>fill</codeph> and <codeph>stroke</codeph> are CSS properties, and the style sheet of your document reaches the elements of a drawing that is part of your XML. The topics of this chapter follow the work of making a drawing:</p>
         <ul>
             <li><xref href="../tasks/place-svg.dita"/></li>
             <li><xref href="../tasks/style-svg.dita"/></li>

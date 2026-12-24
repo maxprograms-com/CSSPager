@@ -157,6 +157,7 @@ interface Plane {
 }
 
 const POINTS_PER_PIXEL: number = 0.75;
+const NO_CHILDREN: ReadonlyArray<BoxFragment | LineFragment> = [];
 const PHYSICAL: number = 0;
 const SIDE_NAMES: ReadonlyArray<string> = ["block-start", "inline-end", "block-end", "inline-start"];
 const PHYSICAL_NAMES: ReadonlyArray<string> = ["top", "right", "bottom", "left"];
@@ -462,11 +463,23 @@ export class PagePainter {
         }
     }
 
-    formula(fragment: BoxFragment, transform: Transform, pdf: PdfPage, drawing: BoxContent, area: Box, page: Rectangle | undefined): ImageMarks {
+    projectedFormula(fragment: BoxFragment, transform: Transform, pdf: PdfPage, drawing: BoxContent, area: Box, homography: Homography): ImageMarks {
+        const inverse: Homography | undefined = this.geometry.invertHomography(homography);
+        if (inverse === undefined) {
+            return { links: [], destinations: [] };
+        }
+        const plane: PdfPage = this.document.startForm(area[2], area[3], false);
+        const marks: ImageMarks = this.formula(fragment, transform, plane, drawing, area, undefined, PathGeometry.IDENTITY);
+        this.tiles(pdf, this.document.finishForm(plane, area, PathGeometry.IDENTITY), homography, inverse, area);
+        return marks;
+    }
+
+    formula(fragment: BoxFragment, transform: Transform, pdf: PdfPage, drawing: BoxContent, area: Box, page: Rectangle | undefined, base?: Matrix): ImageMarks {
         // MathML Core §3.1.4: the boxes inside a formula are stacking contexts painted in the order of CSS 2 Appendix E, into the formula's form,
         // whose y goes down from its top; the math element's own box, with its background and effects, is the replaced box that shows the form.
         const saved: readonly [PdfPage | undefined, Rectangle, Homography | undefined, boolean, Matrix, Rectangle, BoxContent | undefined, Collected | undefined] =
             [this.annotated, this.reach, this.lens, this.moved, this.base, this.page, this.drawing, this.collected];
+        const textBase: Matrix = this.text.base;
         const marks: Collected = { links: [], destinations: [] };
         delete this.annotated;
         delete this.lens;
@@ -475,7 +488,10 @@ export class PagePainter {
         // transform, where CSS Transforms 1 §3 treats fixed as scroll.
         this.moved = page === undefined;
         this.page = page ?? this.reach;
-        this.base = [1, 0, 0, -1, 0, pdf.height];
+        this.base = base ?? [1, 0, 0, -1, 0, pdf.height];
+        if (base !== undefined) {
+            this.text.base = base;
+        }
         this.drawing = drawing;
         this.collected = marks;
         try {
@@ -498,6 +514,7 @@ export class PagePainter {
             this.base = saved[4];
             this.page = saved[5];
             this.restoreContent(saved[6], saved[7]);
+            this.text.base = textBase;
         }
         return marks;
     }
@@ -534,6 +551,27 @@ export class PagePainter {
             }
             joined += (frame & BoxSizes.VERTICAL) !== 0 ? area.width : area.height;
         }
+        return this.copyOf(placements);
+    }
+
+    fragmentCopy(root: BoxFragment, element: SourceElement, viewport: readonly [number, number]): ElementCopy | undefined {
+        const frame: number = this.sizes.frame(root.box.style);
+        const vertical: boolean = (frame & BoxSizes.VERTICAL) !== 0;
+        const transform: Transform = this.sizes.between(frame, PHYSICAL, vertical ? root.blockSize : root.inlineSize, vertical ? root.inlineSize : root.blockSize);
+        const placed: BoxFragment = { ...root, inline: 0, block: 0 };
+        const format: ImageFormat | undefined = this.setup.images.elementFormat(element);
+        const outermost: SourceElement | undefined = format?.outermost?.(element);
+        const found: Array<Placement> = [];
+        if (format !== undefined && outermost !== undefined && outermost !== element) {
+            // The svg element can be one of the content, or the drawing that holds the content, whose viewport is then given.
+            this.find(outermost, placed, transform, frame, undefined, found);
+            return this.sizedVector(element, format, found, viewport);
+        }
+        this.find(element, placed, transform, frame, undefined, found);
+        return this.copyOf(found);
+    }
+
+    private copyOf(placements: ReadonlyArray<Placement>): ElementCopy | undefined {
         const first: Placement | undefined = placements[0];
         if (first === undefined || !this.makesImage(first.fragment.box)) {
             return undefined;
@@ -557,9 +595,6 @@ export class PagePainter {
 
     private vectorCopy(pages: ReadonlyArray<PageLayout>, element: SourceElement, outermost: SourceElement, format: ImageFormat): ElementCopy | undefined {
         // CSS Images 4 §2.7: an element of the SVG rendering model has the box that SVG gives it, at the size it has in the document.
-        if (format.isElementSource?.(element) !== true) {
-            return undefined;
-        }
         const found: Array<Placement> = [];
         for (const page of pages) {
             for (const fragment of [page.content, page.footnotes, ...(page.floats ?? []), page.fixed]) {
@@ -569,12 +604,20 @@ export class PagePainter {
                 }
             }
         }
-        if (found.length === 0) {
+        return found.length === 0 ? undefined : this.sizedVector(element, format, found);
+    }
+
+    private sizedVector(element: SourceElement, format: ImageFormat, found: ReadonlyArray<Placement>, drawing?: readonly [number, number]): ElementCopy | undefined {
+        if (format.isElementSource?.(element) !== true) {
             return undefined;
         }
-        const viewport: Box = this.images.objectBox(found[0].fragment, found[0].transform, found[0].frame);
-        const size: readonly [number, number] | undefined = format.elementSize?.(element, viewport[2], viewport[3]);
-        return size === undefined ? undefined : { width: size[0], height: size[1], placements: [], vector: { element, width: viewport[2], height: viewport[3] } };
+        const box: Box | undefined = found.length === 0 ? undefined : this.images.objectBox(found[0].fragment, found[0].transform, found[0].frame);
+        const viewport: readonly [number, number] | undefined = box === undefined ? drawing : [box[2], box[3]];
+        if (viewport === undefined) {
+            return undefined;
+        }
+        const size: readonly [number, number] | undefined = format.elementSize?.(element, viewport[0], viewport[1]);
+        return size === undefined ? undefined : { width: size[0], height: size[1], placements: [], vector: { element, width: viewport[0], height: viewport[1] } };
     }
 
     private decoratedBox(fragment: BoxFragment, transform: Transform): Box {
@@ -609,7 +652,7 @@ export class PagePainter {
         }
         const inner: Transform = this.sizes.compose(transform, this.sizes.inside(fragment, frame));
         const own: number = this.sizes.frame(fragment.box.style);
-        for (const child of fragment.children ?? []) {
+        for (const child of fragment.children ?? NO_CHILDREN) {
             if (child.kind === "box") {
                 this.find(element, child, inner, own, undefined, found);
                 continue;
@@ -923,7 +966,7 @@ export class PagePainter {
             box = this.geometry.union(box, this.borderShapeInk(fragment, transform));
             const inner: Transform = this.sizes.compose(transform, this.sizes.inside(fragment, frame));
             const own: number = this.sizes.frame(fragment.box.style);
-            for (const child of fragment.children ?? []) {
+            for (const child of this.contents(fragment)) {
                 if (child.kind === "box") {
                     if (!space.popped.has(child)) {
                         walk(child, inner, own);
@@ -1683,7 +1726,7 @@ export class PagePainter {
         const clipped: boolean = this.clip(fragment, transform, pdf);
         const inner: Transform = this.sizes.compose(transform, this.sizes.inside(fragment, frame));
         const within: number = this.sizes.frame(fragment.box.style);
-        for (const child of fragment.children ?? []) {
+        for (const child of this.contents(fragment)) {
             if (child.kind === "box") {
                 if (!this.isLayered(child.box)) {
                     this.outlines(child, inner, within, pdf, true);
@@ -1978,7 +2021,7 @@ export class PagePainter {
         }
         const inner: Transform = this.sizes.compose(transform, this.sizes.inside(fragment, frame));
         const own: number = this.sizes.frame(fragment.box.style);
-        for (const child of fragment.children ?? []) {
+        for (const child of this.contents(fragment)) {
             if (child.kind === "box") {
                 this.scan(child, inner, own, target, undefined, undefined, 0, visit);
                 continue;
@@ -2073,7 +2116,7 @@ export class PagePainter {
         }
         const inner: Transform = this.sizes.compose(transform, this.sizes.inside(fragment, frame));
         const own: number = this.sizes.frame(fragment.box.style);
-        for (const child of fragment.children ?? []) {
+        for (const child of this.contents(fragment)) {
             if (child.kind === "box") {
                 this.indexFragment(child, inner, own, undefined, undefined, boxes);
                 continue;
@@ -2109,7 +2152,7 @@ export class PagePainter {
         const inner: Transform = this.sizes.compose(transform, this.sizes.inside(fragment, frame));
         const own: number = this.sizes.frame(fragment.box.style);
         let found: Box | undefined;
-        for (const child of fragment.children ?? []) {
+        for (const child of this.contents(fragment)) {
             if (child.kind === "box") {
                 if (!this.isLayered(child.box)) {
                     found = this.geometry.union(found, this.blockText(child, inner, own, stroked));
@@ -2345,7 +2388,8 @@ export class PagePainter {
             const inner: Transform = this.sizes.compose(transform, this.sizes.inside(fragment, frame));
             const own: number = this.sizes.frame(box.style);
             const eye: Matrix4 | undefined = this.named(fragment) ? this.eye(fragment, transform) : view;
-            for (const child of fragment.children ?? []) {
+            // A hidden image is not drawn, so the destinations of what is laid out in it are recorded here.
+            for (const child of fragment.children ?? NO_CHILDREN) {
                 if (child.kind === "box") {
                     this.veiledMarks(child, inner, own, eye, true);
                     continue;
@@ -2432,7 +2476,7 @@ export class PagePainter {
         const inner: Transform = this.sizes.compose(transform, this.sizes.inside(fragment, frame));
         const own: number = this.sizes.frame(fragment.box.style);
         const eye: Matrix4 | undefined = this.named(fragment) ? this.eye(fragment, transform) : view;
-        for (const child of fragment.children ?? []) {
+        for (const child of this.contents(fragment)) {
             if (child.kind === "box") {
                 this.placements(child, inner, own, eye, chain, visit);
                 continue;
@@ -2549,7 +2593,7 @@ export class PagePainter {
         }
         const own: number = this.sizes.frame(fragment.box.style);
         const eye: Matrix4 | undefined = this.named(fragment) ? this.eye(fragment, transform) : view;
-        for (const child of fragment.children ?? []) {
+        for (const child of this.contents(fragment)) {
             if (child.kind === "box") {
                 content = this.geometry.union(content, this.inkOf(child, inner, own, eye, this.carries(child.box) ? decorators : []));
                 continue;
@@ -2807,7 +2851,7 @@ export class PagePainter {
         this.walkedFragments.push(fragment);
         this.walkedTransforms.push(transform);
         this.walkedFrames.push(frame);
-        for (const child of fragment.children ?? []) {
+        for (const child of this.contents(fragment)) {
             if (child.kind === "box") {
                 this.collect(child, inner, own, layers, false, passed, eye, next, this.carries(child.box) ? decorating : []);
                 continue;
@@ -2845,7 +2889,7 @@ export class PagePainter {
     }
 
     private blocks(fragment: BoxFragment, transform: Transform, frame: number, pdf: PdfPage): void {
-        for (const child of fragment.children ?? []) {
+        for (const child of this.contents(fragment)) {
             if (child.kind !== "box" || this.isLayered(child.box) || child.box.placement === "float") {
                 continue;
             }
@@ -2863,7 +2907,7 @@ export class PagePainter {
     }
 
     private floats(fragment: BoxFragment, transform: Transform, frame: number, pdf: PdfPage): void {
-        for (const child of fragment.children ?? []) {
+        for (const child of this.contents(fragment)) {
             if (child.kind !== "box" || this.isLayered(child.box)) {
                 continue;
             }
@@ -2888,7 +2932,7 @@ export class PagePainter {
     private inlines(fragment: BoxFragment, transform: Transform, frame: number, pdf: PdfPage, decorators: ReadonlyArray<ComputedStyle>): void {
         // CSS Text Decoration 4 §2: decorations go on to the in-flow block-level children. MathML Core §3.1.4: what math layout draws for a box
         // is "painted after text and background", right after step 7.2 of CSS 2 Appendix E.2, or after 7.2.4 for inline math.
-        for (const child of fragment.children ?? []) {
+        for (const child of this.contents(fragment)) {
             if (child.kind === "line") {
                 this.line(child, transform, frame, pdf, decorators);
             } else if (this.veiled(child)) {
@@ -3274,7 +3318,7 @@ export class PagePainter {
                 if (this.drawing !== undefined && !HIDDEN.has(this.keyword(box.box.style.values["visibility"]))) {
                     this.drawing.shapes(box, inner, form);
                 }
-                for (const child of box.textClip === undefined ? box.children ?? [] : [box.textClip]) {
+                for (const child of box.textClip === undefined ? this.contents(box) : [box.textClip]) {
                     if (child.kind === "box") {
                         if (this.isInFlow(child.box) && !this.veiled(child)) {
                             this.transformedShapes(child, inner, form, (target: PdfPage) => walk(child, inner, own, decorating, target));
@@ -3299,6 +3343,11 @@ export class PagePainter {
                 }
             };
         walk(fragment, transform, frame, [], form);
+    }
+
+    private contents(fragment: BoxFragment): ReadonlyArray<BoxFragment | LineFragment> {
+        // The image of a replaced box paints what is laid out in it, so painting it with the page would paint it twice.
+        return fragment.box.replaced || fragment.children === undefined ? NO_CHILDREN : fragment.children;
     }
 
     private isInFlow(box: ElementBox): boolean {

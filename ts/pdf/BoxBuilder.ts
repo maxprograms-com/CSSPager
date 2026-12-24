@@ -194,6 +194,7 @@ export class BoxBuilder {
     rootStyle?: ComputedStyle;
     footnotes: boolean = false;
     deferredFloats: boolean = false;
+    unpaged: boolean = false;
     readonly pageFootnotes: boolean;
     readonly footnoteNumbers: Map<SourceElement, readonly [number, number]> = new Map<SourceElement, readonly [number, number]>();
     footnoteStart: readonly [number, number] = [0, -1];
@@ -411,6 +412,9 @@ export class BoxBuilder {
         }
         const depth: number = this.content.quoteDepth;
         let children: Array<BoxNode> = deferred ? this.waiting(context, items) : this.contentsOf(context, display, items);
+        if (image !== undefined) {
+            children.push(...this.foreignBoxes(context));
+        }
         if (into !== undefined && into[1]) {
             // CSS Regions 1 §3.1: with content, "the element's contents" flow into the named flow and the element stays in its place.
             this.flowOf(into[0]).push(...children);
@@ -488,6 +492,72 @@ export class BoxBuilder {
             return { nodes: call === undefined ? [] : [...call], counters };
         }
         return { nodes: call === undefined ? boxes : [...call, ...boxes], counters };
+    }
+
+    private foreignBoxes(context: Context): Array<BoxNode> {
+        // SVG 2 §12.4: the content of a foreignObject is content of the document, so its counters, quotes, strings and footnotes are
+        // the document's; the elements between it and the svg element make no boxes.
+        const nodes: Array<BoxNode> = [];
+        let sibling: CounterSet | undefined;
+        for (const [element, style] of this.images.foreignElements(context.element)) {
+            const built: Built = this.element(element, this.foreignStyle(style), context, sibling);
+            nodes.push(...built.nodes);
+            sibling = built.counters;
+        }
+        return nodes;
+    }
+
+    foreignRoots(items: ReadonlyArray<readonly [SourceElement, ComputedStyle]>, root: ComputedStyle): readonly [ReadonlyArray<ElementBox | undefined>, ElementBox] {
+        this.rootStyle = root;
+        const roots: Array<ElementBox | undefined> = [];
+        let sibling: CounterSet | undefined;
+        for (const [element, style] of items) {
+            const built: Built = this.element(element, this.foreignStyle(style), undefined, sibling);
+            sibling = built.counters;
+            const box: BoxNode | undefined = built.nodes[0];
+            roots.push(box?.kind === "box" ? box : undefined);
+        }
+        this.expandTocs();
+        this.linkCalls();
+        this.assignRegions();
+        this.tocs.length = 0;
+        this.regionBoxes.length = 0;
+        this.flows.clear();
+        const held: Array<BoxNode> = roots.filter((box: ElementBox | undefined): box is ElementBox => box !== undefined);
+        return [roots, this.anonymousBlock(held, root, this.usedPage(root, ""))];
+    }
+
+    private foreignStyle(style: ComputedStyle): ComputedStyle {
+        // SVG 2 §12.2: the element is "implicitly absolutely-positioned" and its rectangle is the containing block of its content, fixed
+        // boxes included; the SVG painter applies its transform and effects, and CSS positioning properties do not move it.
+        const values: Record<string, CssValue> = Object.create(style.values) as Record<string, CssValue>;
+        const word: (name: string) => CssValue = (name: string): CssValue => ({ kind: "ident", name, lower: name });
+        const zero: CssValue = { kind: "length", px: 0 };
+        values["display"] = word("flow-root");
+        values["position"] = word("absolute");
+        values["float"] = word("none");
+        values["contain"] = word("layout");
+        values["box-sizing"] = word("border-box");
+        // The computed values that layout reads are the flow-relative ones, except for the insets.
+        for (const side of ["top", "right", "bottom", "left"]) {
+            values[side] = word("auto");
+        }
+        for (const side of ["block-start", "inline-end", "block-end", "inline-start"]) {
+            values["margin-" + side] = zero;
+            values["padding-" + side] = zero;
+            values["border-" + side + "-style"] = word("none");
+        }
+        for (const name of ["min-inline-size", "min-block-size"]) {
+            values[name] = word("auto");
+        }
+        for (const name of ["max-inline-size", "max-block-size", "transform", "translate", "rotate", "scale", "offset-path", "filter", "clip-path", "mask-image", "outline-style",
+            "background-image"]) {
+            values[name] = word("none");
+        }
+        values["background-color"] = word("transparent");
+        values["opacity"] = { kind: "number", value: 1, integer: true };
+        values["mix-blend-mode"] = word("normal");
+        return { ...style, values };
     }
 
     private flowOf(name: string): Array<BoxNode> {
@@ -1868,7 +1938,10 @@ export class BoxBuilder {
         if (float === undefined || (float.kind === "ident" && float.lower === "none") || this.isItem(parent)) {
             return "in-flow";
         }
-        return float.kind === "ident" && float.lower === "footnote" ? "footnote" : this.floatPlacement(style);
+        if (float.kind === "ident" && float.lower === "footnote") {
+            return this.unpaged ? "in-flow" : "footnote";
+        }
+        return this.floatPlacement(style);
     }
 
     private floatPlacement(style: ComputedStyle): Placement {

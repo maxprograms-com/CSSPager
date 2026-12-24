@@ -18,13 +18,14 @@ import type { StrokeStyle } from "../geometry/PathGeometry.js";
 import { PathGeometry } from "../geometry/PathGeometry.js";
 import type { ImageAlpha, ImageFormats, ImageSamples, ImageSize } from "../images/ImageFormats.js";
 import { BoxSizes } from "../layout/BoxSizes.js";
+import type { BoxFragment } from "../layout/Fragment.js";
 import type { Coverage } from "../raster/AlphaRenderer.js";
 import { AlphaRenderer } from "../raster/AlphaRenderer.js";
 import { LuminanceMasks } from "../raster/LuminanceMasks.js";
 import type { PhysicalSides } from "../paint/BorderPainter.js";
 import { BorderImagePainter, type BorderImage } from "../paint/BorderImagePainter.js";
 import type { ColorOutput, PdfColor } from "../paint/ColorOutput.js";
-import type { TileLayer } from "../paint/ImagePainter.js";
+import type { ImageMarks, TileLayer } from "../paint/ImagePainter.js";
 import { ImagePainter } from "../paint/ImagePainter.js";
 import { BaseUrls } from "../pdf/BaseUrls.js";
 import type { ColorProfiles } from "../pdf/ColorProfiles.js";
@@ -45,6 +46,7 @@ import type { Box, Facet, Homography, Matrix, Matrix4, SvgPath } from "./SvgGeom
 import { SvgGeometry } from "./SvgGeometry.js";
 import { SvgElementImages } from "./SvgElementImages.js";
 import { SvgFilter } from "./SvgFilter.js";
+import type { ForeignLayout, ForeignSource } from "./SvgForeignContent.js";
 import type { SvgImage } from "./SvgImage.js";
 import type { SvgNode, SvgStyles } from "./SvgStyles.js";
 import { SvgText } from "./SvgText.js";
@@ -74,7 +76,8 @@ const NEAREST_RENDERING: ReadonlySet<string> = new Set<string>(["crisp-edges", "
 
 const DEFAULT_VIEWPORT: readonly [number, number] = [300, 150];
 const CONTAINERS: ReadonlySet<string> = new Set<string>(["svg", "g", "a", "switch"]);
-const RENDERABLE: ReadonlySet<string> = new Set<string>([...CONTAINERS, ...SHAPES, "use", "image", "text"]);
+const RENDERABLE: ReadonlySet<string> = new Set<string>([...CONTAINERS, ...SHAPES, "use", "image", "text", "foreignObject"]);
+const EFFECT_ELEMENTS: ReadonlySet<string> = new Set<string>([...SHAPES, "use", "image", "text", "foreignObject"]);
 const STACKING_PROPERTIES: ReadonlyArray<string> = ["clip-path", "mask", "mask-image", "mask-border", "mask-border-source", "filter", "transform", "translate",
     "rotate", "scale", "offset-path", "perspective"];
 const REFERRING_PROPERTIES: ReadonlyArray<string> = ["mask-image", "mask", "mask-border-source", "clip-path", "fill", "stroke", "fill-image", "stroke-image",
@@ -100,6 +103,13 @@ interface MarkerPlacement {
     viewport: readonly [number, number];
 }
 
+export interface ForeignObject {
+    element: XMLElement;
+    style: ComputedStyle;
+    box: Box;
+    uses: ReadonlyArray<XMLElement>;
+}
+
 interface ElementPlace {
     node: SvgNode;
     style: ComputedStyle;
@@ -123,6 +133,7 @@ export class SvgPainter {
     private ctm: Matrix = SvgGeometry.IDENTITY;
     private base: Matrix = SvgGeometry.IDENTITY;
     private origin: Matrix = SvgGeometry.IDENTITY;
+    private toHost: Matrix = SvgGeometry.IDENTITY;
     private area: Box = [0, 0, 0, 0];
     private scale: number = 1;
     private space?: Space;
@@ -131,6 +142,11 @@ export class SvgPainter {
     private collecting: boolean = false;
     private growth: number = 0;
     private links: Array<readonly [PageRectangle, string, boolean]> = [];
+    private destinations: Array<readonly [string, number, number]> = [];
+    private fragments: ReadonlyMap<string, BoxFragment> = new Map<string, BoxFragment>();
+    private uses: Array<XMLElement> = [];
+    private readonly numbers: WeakMap<XMLElement, number> = new WeakMap<XMLElement, number>();
+    private numbered: number = 0;
     private formHeight: number = 0;
     private quiet: number = 0;
     private tiling?: () => void;
@@ -153,6 +169,7 @@ export class SvgPainter {
     private readonly active: Set<XMLElement> = new Set<XMLElement>();
     private readonly hosts: Map<XMLElement, readonly [SvgNode, ComputedStyle, SvgStyles, Matrix]> = new Map<XMLElement, readonly [SvgNode, ComputedStyle, SvgStyles, Matrix]>();
     private readonly viewports: WeakMap<XMLElement, Box> = new WeakMap<XMLElement, Box>();
+    private drawnSize: readonly [number, number] = [0, 0];
 
     constructor(document: PdfDocument, formats: ImageFormats, colors: ColorOutput, images: SvgImage) {
         this.document = document;
@@ -164,26 +181,192 @@ export class SvgPainter {
         this.luminance = new LuminanceMasks(document, formats);
     }
 
-    paint(styles: SvgStyles, pdf: PdfPage, width: number, height: number, scale: number, reach: Box = [0, 0, width, height]): ReadonlyArray<readonly [PageRectangle, string, boolean]> {
+    paint(styles: SvgStyles, pdf: PdfPage, width: number, height: number, scale: number, reach: Box = [0, 0, width, height],
+        foreign: ReadonlyArray<BoxFragment> = []): ImageMarks {
+        // The fragments of the document are in the order that foreignObjects gives its elements.
+        const fragments: Map<string, BoxFragment> = new Map<string, BoxFragment>();
+        if (foreign.length > 0) {
+            this.foreignObjects(styles, width, height).forEach((object: ForeignObject, index: number) => {
+                if (index < foreign.length) {
+                    fragments.set(this.instanceKey(object.uses, object.element), foreign[index]);
+                }
+            });
+        }
         // SVG 2 §8.4: the initial user space has its origin at the top left with y down, in a form drawn upside down; an
         // image inside another one gives the painter back to the outer image when it is drawn.
         styles.setViewport(width, height);
         const node: SvgNode = styles.rootNode();
         const style: ComputedStyle = styles.style(node);
-        const saved: readonly [number, Array<readonly [PageRectangle, string, boolean]>, number, number, Matrix, Matrix] =
-            [this.scale, this.links, this.formHeight, this.quiet, this.ctm, this.origin];
+        const saved: readonly [number, Array<readonly [PageRectangle, string, boolean]>, number, number, Matrix, Matrix, Matrix] =
+            [this.scale, this.links, this.formHeight, this.quiet, this.ctm, this.origin, this.toHost];
+        const outer: readonly [ReadonlyMap<string, BoxFragment>, Array<readonly [string, number, number]>, Array<XMLElement>] =
+            [this.fragments, this.destinations, this.uses];
+        this.fragments = fragments;
+        this.uses = [];
+        this.destinations = [];
         this.scale = scale;
         this.links = [];
         this.formHeight = height;
         this.quiet = 0;
         this.ctm = SvgGeometry.IDENTITY;
         this.origin = SvgGeometry.IDENTITY;
+        this.toHost = [1, 0, 0, -1, 0, height];
+        const drawn: readonly [number, number] = this.drawnSize;
+        this.drawnSize = [width, height];
         try {
+            if (!styles.isEmbedded() && !this.images.foreign.prepared(styles) && this.hasForeign(styles, styles.root)) {
+                this.images.foreign.prepare(styles, this.foreignObjects(styles, width, height).map((object: ForeignObject): ForeignSource =>
+                    ({ element: object.element, style: object.style, key: this.instanceKey(object.uses, object.element) })));
+            }
             this.withProfiles(styles, () => this.inDocument(styles, width, height, undefined, undefined, () => this.drawIn(pdf, [1, 0, 0, -1, 0, height], this.geometry.transformBox([1, 0, 0, -1, 0, height], reach), () =>
                 this.effects(node, style, SvgGeometry.IDENTITY, () => this.viewport(node, style, [0, 0, width, height], undefined)), SvgGeometry.IDENTITY)));
-            return this.links;
+            return { links: this.links, destinations: this.destinations };
         } finally {
-            [this.scale, this.links, this.formHeight, this.quiet, this.ctm, this.origin] = saved;
+            [this.scale, this.links, this.formHeight, this.quiet, this.ctm, this.origin, this.toHost] = saved;
+            [this.fragments, this.destinations, this.uses] = outer;
+            this.drawnSize = drawn;
+        }
+    }
+
+    foreignObjects(styles: SvgStyles, width: number, height: number): ReadonlyArray<ForeignObject> {
+        // A box is built for each entry before the size of the viewport is known, so only the rectangles may depend on the size.
+        const found: Array<ForeignObject> = [];
+        styles.setViewport(width, height);
+        const node: SvgNode = styles.rootNode();
+        const style: ComputedStyle = styles.style(node);
+        this.inDocument(styles, width, height, undefined, undefined, () => this.foreignViewport(node, style, [0, 0, width, height], undefined, [], found));
+        return found;
+    }
+
+    private hasForeign(styles: SvgStyles, element: XMLElement): boolean {
+        return element.getChildren().some((child: XMLElement) => styles.isSvg(child, "foreignObject") || this.hasForeign(styles, child));
+    }
+
+    private foreignViewport(node: SvgNode, style: ComputedStyle, box: Box, reference: readonly [number | undefined, number | undefined] | undefined,
+        uses: ReadonlyArray<XMLElement>, found: Array<ForeignObject>): void {
+        const placement: readonly [Matrix, number, number] | undefined = this.placement(node.element, box, reference);
+        this.inDocument(this.styles, placement?.[1] ?? 0, placement?.[2] ?? 0, undefined, undefined, () => this.foreignChildren(node, style, uses, found));
+    }
+
+    private foreignChildren(node: SvgNode, style: ComputedStyle, uses: ReadonlyArray<XMLElement>, found: Array<ForeignObject>): void {
+        const first: boolean = this.styles.localName(node.element) === "switch";
+        for (const element of node.element.getChildren()) {
+            if (first && !(this.styles.isSvg(element) && this.passes(element))) {
+                continue;
+            }
+            this.foreignElement({ element, parent: node }, style, uses, found);
+            if (first) {
+                return;
+            }
+        }
+    }
+
+    private foreignElement(node: SvgNode, parent: ComputedStyle, uses: ReadonlyArray<XMLElement>, found: Array<ForeignObject>): void {
+        const styles: SvgStyles = this.styles;
+        if (!styles.isSvg(node.element) || !this.passes(node.element)) {
+            return;
+        }
+        const name: string = styles.localName(node.element);
+        if (NEVER_RENDERED.has(name)) {
+            return;
+        }
+        const style: ComputedStyle = styles.style(node, parent);
+        if (this.keyword(style.values["display"]) === "none" || this.keyword(style.values["visibility"]) === "force-hidden") {
+            return;
+        }
+        if (name === "use") {
+            this.foreignInstance(node, style, uses, found);
+        } else if (name === "foreignObject" && !this.boxless(style)) {
+            found.push({ element: node.element, style, box: this.positioningRectangle(style), uses });
+        } else if (name === "svg" && !this.boxless(style)) {
+            this.foreignViewport(node, style, this.rectangle(style), undefined, uses, found);
+        } else if (CONTAINERS.has(name)) {
+            this.foreignChildren(node, style, uses, found);
+        }
+    }
+
+    private foreignInstance(node: SvgNode, style: ComputedStyle, uses: ReadonlyArray<XMLElement>, found: Array<ForeignObject>): void {
+        // An instance of an element of another file is laid out as content of that file, when it is drawn.
+        const target: readonly [XMLElement, SvgStyles] | undefined = this.target(node.element);
+        if (target === undefined || target[1] !== this.styles || this.active.has(target[0]) || !this.styles.isSvg(target[0])) {
+            return;
+        }
+        for (let ancestor: SvgNode | undefined = node; ancestor !== undefined; ancestor = ancestor.parent) {
+            if (ancestor.element === target[0]) {
+                return;
+            }
+        }
+        const instance: SvgNode = { element: target[0] };
+        const name: string = this.styles.localName(target[0]);
+        const chain: ReadonlyArray<XMLElement> = [...uses, node.element];
+        this.guarded(target[0], () => {
+            if (name !== "symbol" && name !== "svg") {
+                this.foreignElement(instance, style, chain, found);
+                return;
+            }
+            const instanceStyle: ComputedStyle = this.styles.style(instance, style);
+            const size: readonly [number, number] = [this.styles.pixels(style.values["width"], this.width), this.styles.pixels(style.values["height"], this.height)];
+            const [box, reference]: readonly [Box, readonly [number | undefined, number | undefined] | undefined] = this.usedViewport(instance, instanceStyle, style, size);
+            this.foreignViewport(instance, instanceStyle, box, reference, chain, found);
+        });
+    }
+
+    private instanceKey(uses: ReadonlyArray<XMLElement>, element: XMLElement): string {
+        let key: string = "";
+        for (const current of [...uses, element]) {
+            let number: number | undefined = this.numbers.get(current);
+            if (number === undefined) {
+                number = this.numbered++;
+                this.numbers.set(current, number);
+            }
+            key += number + " ";
+        }
+        return key;
+    }
+
+    private positioningRectangle(style: ComputedStyle): Box {
+        // SVG 2 §12.2: an auto width or height of a foreignObject is zero, which disables its rendering.
+        const box: Box = this.rectangle(style);
+        return [box[0], box[1], this.keyword(style.values["width"]) === "auto" ? 0 : box[2], this.keyword(style.values["height"]) === "auto" ? 0 : box[3]];
+    }
+
+    private foreignObject(node: SvgNode, style: ComputedStyle): void {
+        const [x, y, width, height]: Box = this.positioningRectangle(style);
+        if (!(width > 0) || !(height > 0) || this.collecting) {
+            return;
+        }
+        const key: string = this.instanceKey(this.uses, node.element);
+        const fragment: BoxFragment | undefined = this.fragments.get(key);
+        const laid: ForeignLayout | undefined = fragment !== undefined ? this.images.foreign.documentLayout(this.styles, fragment)
+            : this.images.foreign.layout(this.styles, node.element, key, style, width, height, this.drawnSize);
+        if (laid === undefined) {
+            return;
+        }
+        this.pdf.content.save();
+        if (!this.clips(style) || this.clipTo(this.geometry.rectangle(x, y, width, height, 0, 0))) {
+            this.transformed([1, 0, 0, 1, x, y], () => this.foreignBoxes(laid));
+        }
+        this.pdf.content.restore();
+    }
+
+    private foreignBoxes(laid: ForeignLayout): void {
+        const base: Matrix = this.imageMatrix();
+        const projection: Homography | undefined = this.projection;
+        let marks: ImageMarks = { links: [], destinations: [] };
+        this.apart(() => {
+            marks = this.images.foreign.paint(laid, this.pdf, base, projection);
+        });
+        if (this.quiet > 0) {
+            return;
+        }
+        for (const [area, name, internal] of marks.links) {
+            this.addArea([area.x, area.y, area.width, area.height], name, internal);
+        }
+        for (const [name, x, y] of marks.destinations) {
+            const mapped: Box | undefined = this.formBox([x, y, LENGTH_TOLERANCE, LENGTH_TOLERANCE]);
+            if (mapped !== undefined) {
+                this.destinations.push([name, mapped[0], this.formHeight - mapped[1] - mapped[3]]);
+            }
         }
     }
 
@@ -219,8 +402,10 @@ export class SvgPainter {
         styles.setViewport(size, size);
         const node: SvgNode = styles.rootNode();
         const style: ComputedStyle = styles.style(node);
-        const saved: readonly [number, Array<readonly [PageRectangle, string, boolean]>, number, number, Matrix, Matrix] =
-            [this.scale, this.links, this.formHeight, this.quiet, this.ctm, this.origin];
+        const saved: readonly [number, Array<readonly [PageRectangle, string, boolean]>, number, number, Matrix, Matrix, Matrix] =
+            [this.scale, this.links, this.formHeight, this.quiet, this.ctm, this.origin, this.toHost];
+        // The initial viewport of a glyph is its em square, which ctm places.
+        this.toHost = this.geometry.invert(ctm) ?? SvgGeometry.IDENTITY;
         const savedGrowth: number = this.growth;
         this.growth = growth;
         this.scale = scale;
@@ -248,7 +433,7 @@ export class SvgPainter {
                 }));
             }, SvgGeometry.IDENTITY)));
         } finally {
-            [this.scale, this.links, this.formHeight, this.quiet, this.ctm, this.origin] = saved;
+            [this.scale, this.links, this.formHeight, this.quiet, this.ctm, this.origin, this.toHost] = saved;
             this.growth = savedGrowth;
         }
         return ink === undefined || growth <= 0 ? ink : [ink[0] - growth / 2, ink[1] - growth / 2, ink[2] + growth, ink[3] + growth];
@@ -512,7 +697,7 @@ export class SvgPainter {
             const property: string = this.keyword(item) ?? "";
             return STACKING_PROPERTIES.includes(property) || ["opacity", "isolation", "mix-blend-mode", "transform-style"].includes(property);
         });
-        return name === "image" || name === "use" || overflows || announced || set("clip", "auto") || this.fraction(values["opacity"]) < 1
+        return name === "image" || name === "use" || name === "foreignObject" || overflows || announced || set("clip", "auto") || this.fraction(values["opacity"]) < 1
             || STACKING_PROPERTIES.some((property: string) => set(property, "none")) || this.keyword(values["transform-style"]) === "preserve-3d"
             || this.keyword(values["isolation"]) === "isolate" || this.blendMode(style) !== "Normal";
     }
@@ -646,6 +831,9 @@ export class SvgPainter {
                     this.textLinks(node, style);
                 });
                 break;
+            case "foreignObject":
+                this.effects(node, style, SvgGeometry.IDENTITY, () => this.foreignObject(node, style));
+                break;
             default:
                 if (SHAPES.has(name)) {
                     this.effects(node, style, SvgGeometry.IDENTITY, () => this.shape(node, style));
@@ -721,6 +909,13 @@ export class SvgPainter {
     }
 
     private addArea(box: Box, name: string, internal: boolean): void {
+        const mapped: Box | undefined = this.formBox(box);
+        if (mapped !== undefined && mapped[2] > 0 && mapped[3] > 0) {
+            this.links.push([{ x: mapped[0], y: this.formHeight - mapped[1] - mapped[3], width: mapped[2], height: mapped[3] }, name, internal]);
+        }
+    }
+
+    private formBox(box: Box): Box | undefined {
         // A box of the user space in the viewport of the image, whose y goes down; through a projection the box is the one that
         // bounds the projected rectangle.
         let bounds: Box | undefined = box;
@@ -732,13 +927,7 @@ export class SvgPainter {
                 }
             }
         }
-        if (bounds === undefined) {
-            return;
-        }
-        const mapped: Box = this.geometry.transformBox(this.geometry.concat(this.origin, this.ctm), bounds);
-        if (mapped[2] > 0 && mapped[3] > 0) {
-            this.links.push([{ x: mapped[0], y: this.formHeight - mapped[1] - mapped[3], width: mapped[2], height: mapped[3] }, name, internal]);
-        }
+        return bounds === undefined ? undefined : this.geometry.transformBox(this.geometry.concat(this.origin, this.ctm), bounds);
     }
 
     private quietly(draw: () => void): void {
@@ -805,7 +994,7 @@ export class SvgPainter {
     private effects(node: SvgNode, style: ComputedStyle, after: Matrix, draw: () => void): void {
         // SVG 2 §3.6: the transforms, then clipping and masking, then the group composited with its opacity and blend mode.
         // CSS Transforms 2 §4.1: an element in a 3D rendering context goes into the plane of its own or its parent's.
-        const own: Matrix4 = this.geometry.multiply4(this.geometry.multiply4(this.perspective(node), this.spatial(node, style)), this.geometry.lift(after));
+        const own: Matrix4 = this.geometry.multiply4(this.perspective(node), this.spatial(node, style, after));
         if (this.space !== undefined) {
             this.participate(node, style, own, draw);
             return;
@@ -1287,7 +1476,63 @@ export class SvgPainter {
         })));
     }
 
-    private spatial(node: SvgNode, style: ComputedStyle): Matrix4 {
+    hasEffect(style: ComputedStyle, effect: string): boolean {
+        const value: CssValue | undefined = style.values["vector-effect"];
+        return value !== undefined && (value.kind === "list" ? value.items : [value]).some((item: CssValue): boolean => this.keyword(item) === effect);
+    }
+
+    effectMatrix(style: ComputedStyle): Matrix | undefined {
+        // SVG 2 §8.13: a tspan or textPath element has no transform of its own, so its effects replace the transform of its characters.
+        const scaling: boolean = this.hasEffect(style, "non-scaling-size");
+        const rotation: boolean = this.hasEffect(style, "non-rotation");
+        const fixed: boolean = this.hasEffect(style, "fixed-position");
+        if (!(scaling || rotation || fixed) || this.space !== undefined || this.projection !== undefined) {
+            return undefined;
+        }
+        return this.geometry.constrained(this.geometry.concat(this.toHost, this.imageMatrix()), SvgGeometry.IDENTITY, scaling, rotation, fixed);
+    }
+
+    withEffects(style: ComputedStyle, draw: () => void): void {
+        const matrix: Matrix | undefined = this.effectMatrix(style);
+        if (matrix === undefined) {
+            draw();
+            return;
+        }
+        this.pdf.content.save();
+        this.transformed(matrix, draw);
+        this.pdf.content.restore();
+    }
+
+    private spatial(node: SvgNode, style: ComputedStyle, after: Matrix = SvgGeometry.IDENTITY): Matrix4 {
+        // SVG 2 §5.6: the x and y of a use element are a translation appended to its transform, so the effects read them with it.
+        const matrix: Matrix4 = this.geometry.multiply4(this.transforms(node, style), this.geometry.lift(after));
+        const scaling: boolean = this.hasEffect(style, "non-scaling-size");
+        const rotation: boolean = this.hasEffect(style, "non-rotation");
+        const fixed: boolean = this.hasEffect(style, "fixed-position");
+        if (!(scaling || rotation || fixed) || !EFFECT_ELEMENTS.has(this.styles.localName(node.element)) || this.boxless(style) || node.element === this.untransformed) {
+            return matrix;
+        }
+        // SVG 2 §8.13.1: "The vector-effect property has no effect on transformations performed in a 3d rendering context."
+        const local: Matrix | null | undefined = this.space === undefined && this.projection === undefined ? this.geometry.flatten(matrix) : undefined;
+        if (local === undefined || local === null) {
+            return matrix;
+        }
+        const host: Matrix = this.geometry.concat(this.toHost, this.imageMatrix());
+        return this.geometry.lift(this.geometry.constrained(host, local, scaling, rotation, fixed));
+    }
+
+    private measuredWithin(matrix: Matrix, run: () => void): void {
+        // The vector effects of the elements measured inside read the matrix around them, as when they are drawn.
+        const saved: Matrix = this.ctm;
+        this.ctm = this.geometry.concat(saved, matrix);
+        try {
+            run();
+        } finally {
+            this.ctm = saved;
+        }
+    }
+
+    private transforms(node: SvgNode, style: ComputedStyle): Matrix4 {
         // CSS Transforms 2 §11: on clipPath, the gradients and pattern a transform with three-dimensional functions is ignored.
         const values: Readonly<Record<string, CssValue>> = style.values;
         if (node.element === this.untransformed || this.boxless(style)
@@ -1371,6 +1616,7 @@ export class SvgPainter {
         const instanced: () => void = () => this.inDocument(styles, this.width, this.height, this.context, this.contextBox, () => {
             const outer: readonly [SvgNode, ComputedStyle, SvgStyles, Matrix] | undefined = this.hosts.get(element);
             this.hosts.set(element, [node, style, host, translation]);
+            this.uses.push(node.element);
             try {
                 if (name !== "symbol" && name !== "svg") {
                     this.render(instance, style);
@@ -1380,6 +1626,7 @@ export class SvgPainter {
                 const [box, reference]: readonly [Box, readonly [number | undefined, number | undefined] | undefined] = this.usedViewport(instance, instanceStyle, style, size);
                 this.effects(instance, instanceStyle, SvgGeometry.IDENTITY, () => this.viewport(instance, instanceStyle, box, reference));
             } finally {
+                this.uses.pop();
                 if (outer === undefined) {
                     this.hosts.delete(element);
                 } else {
@@ -1771,7 +2018,7 @@ export class SvgPainter {
         if (layers.every((layer: CssValue | undefined) => layer === undefined)) {
             return;
         }
-        const nonScaling: boolean = this.keyword(style.values["vector-effect"]) === "non-scaling-stroke";
+        const nonScaling: boolean = this.hasEffect(style, "non-scaling-stroke");
         const limit: CssValue | undefined = style.values["stroke-miterlimit"];
         const reach: number = this.growth + this.shapeWidth(style) * Math.max(Math.SQRT2, limit !== undefined && limit.kind === "number" ? limit.value : MITER_LIMIT);
         const bounds: Box | undefined = this.geometry.bounds(path, SvgGeometry.IDENTITY);
@@ -1791,7 +2038,7 @@ export class SvgPainter {
         // the stroke's shape is filled, since the projection changes its width from place to place.
         this.pdf.content.save();
         const projected: boolean = this.projection !== undefined;
-        const nonScaling: boolean = this.keyword(style.values["vector-effect"]) === "non-scaling-stroke";
+        const nonScaling: boolean = this.hasEffect(style, "non-scaling-stroke");
         const grown: boolean = this.growth > 0 && !projected && !nonScaling;
         const align: string = this.align(style);
         const dashes: readonly [ReadonlyArray<number>, number] | undefined = this.dashes(path, style);
@@ -1845,7 +2092,7 @@ export class SvgPainter {
             return false;
         }
         const stroke: StrokeStyle = this.outlineStyle(style, width, dashes);
-        if (this.keyword(style.values["vector-effect"]) !== "non-scaling-stroke") {
+        if (!this.hasEffect(style, "non-scaling-stroke")) {
             return this.outline(this.geometry.strokeOutline(path, stroke, this.tolerance(), projection));
         }
         const inverse: Matrix | undefined = this.geometry.invert(this.imageMatrix());
@@ -2647,7 +2894,7 @@ export class SvgPainter {
         const strokeUnits: boolean = styles.attribute(element, "markerUnits") !== "userSpaceOnUse";
         const scale: number = strokeUnits ? this.strokeWidth(context) : 1;
         // §13.7.1: non-scaling-stroke "will result in the markers also being non scaling".
-        const stretch: readonly [Matrix, Matrix] | undefined = strokeUnits && this.keyword(context.values["vector-effect"]) === "non-scaling-stroke" ? this.stretch() : undefined;
+        const stretch: readonly [Matrix, Matrix] | undefined = strokeUnits && this.hasEffect(context, "non-scaling-stroke") ? this.stretch() : undefined;
         const direction: readonly [number, number] = stretch === undefined ? [Math.cos(vertex[2]), Math.sin(vertex[2])]
             : this.geometry.point(stretch[0], Math.cos(vertex[2]), Math.sin(vertex[2]));
         const angle: number = follows ? Math.atan2(direction[1], direction[0]) * 180 / Math.PI + (orient !== "auto" && start ? 180 : 0) : this.angle(orient);
@@ -3240,7 +3487,7 @@ export class SvgPainter {
             }
             const clipped: SvgNode = shape;
             const clippedStyle: ComputedStyle = shapeStyle;
-            const outer: Matrix4 = this.geometry.multiply4(this.spatial(child, childStyle), this.geometry.lift(after));
+            const outer: Matrix4 = this.spatial(child, childStyle, after);
             const paint: () => void = () => {
                 this.pdf.content.fillSpace(this.pdf.useColorSpace(PdfColorSpaces.GRAY));
                 this.pdf.content.fillColor([1]);
@@ -3544,6 +3791,9 @@ export class SvgPainter {
         if (name === "image") {
             return this.rectangle(style);
         }
+        if (name === "foreignObject") {
+            return this.positioningRectangle(style);
+        }
         if (name === "text") {
             const cells: Box | undefined = this.text.bbox(node, style);
             const box: Box | undefined = kind === "ink" ? this.geometry.union(cells, this.text.ink(node, style)) : cells;
@@ -3561,19 +3811,26 @@ export class SvgPainter {
             const instance: SvgNode = { element: target[0] };
             const size: readonly [number, number] = [styles.pixels(style.values["width"], this.width), styles.pixels(style.values["height"], this.height)];
             let inner: Box | undefined;
-            this.inDocument(target[1], this.width, this.height, this.context, this.contextBox, () => this.guarded(target[0], () => {
+            const translation: Matrix = this.offset(style);
+            this.measuredWithin(translation, () => this.inDocument(target[1], this.width, this.height, this.context, this.contextBox, () => this.guarded(target[0], () => {
                 const instanceStyle: ComputedStyle = target[1].style(instance, style);
                 const targetName: string = target[1].localName(target[0]);
-                if (targetName !== "symbol" && targetName !== "svg") {
-                    const own: Box | undefined = this.keyword(instanceStyle.values["display"]) === "none" ? undefined : this.bbox(instance, instanceStyle, kind);
-                    inner = own === undefined ? undefined : this.geometry.projectBox(this.geometry.multiply4(this.perspective(instance), this.spatial(instance, instanceStyle)), own);
+                const plain: boolean = targetName !== "symbol" && targetName !== "svg";
+                if (plain && this.keyword(instanceStyle.values["display"]) === "none") {
                     return;
                 }
-                const [box, reference]: readonly [Box, readonly [number | undefined, number | undefined] | undefined] = this.usedViewport(instance, instanceStyle, style, size);
-                const content: Box | undefined = this.viewportBox(instance, instanceStyle, box, reference, kind);
-                inner = content === undefined ? undefined : this.geometry.projectBox(this.spatial(instance, instanceStyle), content);
-            }));
-            const translation: Matrix = this.offset(style);
+                const own: Matrix4 = plain ? this.geometry.multiply4(this.perspective(instance), this.spatial(instance, instanceStyle)) : this.spatial(instance, instanceStyle);
+                let content: Box | undefined;
+                this.measuredWithin(this.geometry.flatten(own) ?? SvgGeometry.IDENTITY, () => {
+                    if (plain) {
+                        content = this.bbox(instance, instanceStyle, kind);
+                        return;
+                    }
+                    const [box, reference]: readonly [Box, readonly [number | undefined, number | undefined] | undefined] = this.usedViewport(instance, instanceStyle, style, size);
+                    content = this.viewportBox(instance, instanceStyle, box, reference, kind);
+                });
+                inner = content === undefined ? undefined : this.geometry.projectBox(own, content);
+            })));
             return inner === undefined ? undefined : this.geometry.transformBox(translation, inner);
         }
         return this.childrenBox(node, style, kind);
@@ -3600,9 +3857,9 @@ export class SvgPainter {
             return undefined;
         }
         let box: Box | undefined;
-        this.inDocument(this.styles, placement[1], placement[2], this.context, this.contextBox, () => {
+        this.measuredWithin(placement[0], () => this.inDocument(this.styles, placement[1], placement[2], this.context, this.contextBox, () => {
             box = this.childrenBox(node, style, kind);
-        });
+        }));
         return box === undefined ? undefined : this.geometry.transformBox(placement[0], box);
     }
 
@@ -3624,8 +3881,12 @@ export class SvgPainter {
         }
         let box: Box | undefined;
         this.guarded(child.element, () => {
-            const inner: Box | undefined = this.bbox(child, style, kind);
-            box = inner === undefined ? undefined : this.geometry.projectBox(this.geometry.multiply4(this.perspective(child), this.spatial(child, style)), inner);
+            const own: Matrix4 = this.geometry.multiply4(this.perspective(child), this.spatial(child, style));
+            let inner: Box | undefined;
+            this.measuredWithin(this.geometry.flatten(own) ?? SvgGeometry.IDENTITY, () => {
+                inner = this.bbox(child, style, kind);
+            });
+            box = inner === undefined ? undefined : this.geometry.projectBox(own, inner);
         });
         return box;
     }
@@ -3638,7 +3899,7 @@ export class SvgPainter {
             return undefined;
         }
         const stroke: StrokeStyle = this.outlineStyle(style, this.shapeWidth(style), undefined);
-        if (this.keyword(style.values["vector-effect"]) !== "non-scaling-stroke") {
+        if (!this.hasEffect(style, "non-scaling-stroke")) {
             return this.geometry.bounds(this.geometry.strokeOutline(path, stroke, this.tolerance(), SvgGeometry.IDENTITY3), SvgGeometry.IDENTITY);
         }
         const inverse: Matrix | undefined = this.geometry.invert(this.imageMatrix());

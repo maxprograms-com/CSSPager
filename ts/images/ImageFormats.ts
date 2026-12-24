@@ -17,6 +17,7 @@ import type { ContainerQuery, DeclaredValue } from "../css/Stylesheet.js";
 import { CssUnits } from "../css/values/CssUnits.js";
 import type { CssValue } from "../css/values/CssValue.js";
 import type { PathData } from "../geometry/PathGeometry.js";
+import type { BoxFragment, LineFragment } from "../layout/Fragment.js";
 import { RemoteResource } from "../net/RemoteResource.js";
 import type { SourceElement } from "../parse/SourceElement.js";
 import { BaseUrls } from "../pdf/BaseUrls.js";
@@ -89,6 +90,15 @@ export interface ImageDrawing {
     multiple: readonly [number, number];
     page?: readonly [number, number, number, number];
     shapes?: boolean;
+    foreign?: ReadonlyArray<BoxFragment | LineFragment>;
+}
+
+export interface ForeignPlace {
+    element: SourceElement;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
 }
 
 export interface ImageRequest extends ImageDrawing {
@@ -122,6 +132,8 @@ export interface ImageFormat {
         area: readonly [number, number, number, number], backdrop: readonly [PdfPage, readonly [number, number, number, number, number, number]] | undefined,
         scale: number, mirror: readonly [number, number, number, number] | undefined): ImageResource | null | undefined;
     outermost?(element: SourceElement): SourceElement | undefined;
+    foreignElements?(element: SourceElement): ReadonlyArray<readonly [SourceElement, ComputedStyle]>;
+    foreignPlaces?(element: SourceElement, width: number, height: number): ReadonlyArray<ForeignPlace>;
     isElementSource?(element: SourceElement): boolean;
     elementSize?(element: SourceElement, width: number, height: number): readonly [number, number] | undefined;
     elementForm?(element: SourceElement, width: number, height: number): ImageResource | undefined;
@@ -221,6 +233,14 @@ export class ImageFormats {
 
     ownsElement(element: SourceElement): boolean {
         return this.elementRegistration(element) !== undefined;
+    }
+
+    foreignElements(element: SourceElement): ReadonlyArray<readonly [SourceElement, ComputedStyle]> {
+        return this.elementFormat(element)?.foreignElements?.(element) ?? [];
+    }
+
+    foreignPlaces(element: SourceElement, width: number, height: number): ReadonlyArray<ForeignPlace> {
+        return this.elementFormat(element)?.foreignPlaces?.(element, width, height) ?? [];
     }
 
     elementFormat(element: SourceElement): ImageFormat | undefined {

@@ -980,8 +980,11 @@ export class PageDriver {
         const others: ReadonlyArray<BoxFragment> = floats.map((float: StackedFloat) => float.fragment);
         this.origin = [free.inlineStart, free.blockStart];
         this.first = canvas.context.position === 1;
+        // CSS Conditional 5 §5.1: a size query container builds its contents during the layout, so the first footnote of the
+        // document can appear only now, and the page is then laid out again with its area.
+        const plain: BoxFragment | undefined = ended || this.setup.builder.footnotes ? undefined : this.content(root, across, room, NO_CALLS, token, end);
         if (!this.setup.builder.footnotes) {
-            return ended ? {} : { content: this.content(root, across, room, NO_CALLS, token, end) };
+            return plain === undefined ? {} : { content: plain };
         }
         const style: ComputedStyle = this.setup.canvases.footnoteStyle(canvas, this.setup.root, this.setup.viewport);
         // GCPM 3 §2.4.2: max-height limits the area "unless the page contains only footnotes"; the room the page gives the
@@ -1261,12 +1264,14 @@ export class PageDriver {
     }
 
     private inOrder(boxes: Array<ElementBox>): Array<ElementBox> {
-        if (this.order === undefined) {
+        const layout: BlockLayout = this.setup.layout;
+        const known: Map<ElementBox, number> | undefined = this.order;
+        // A size query container built since the boxes were numbered holds boxes that have no number yet.
+        if (known === undefined || boxes.some((box: ElementBox) => !known.has(box) && !known.has(layout.snapOrigin(box)))) {
             this.order = new Map<ElementBox, number>();
             this.number(this.setup.boxes, this.order);
         }
-        const order: Map<ElementBox, number> = this.order;
-        const layout: BlockLayout = this.setup.layout;
+        const order: Map<ElementBox, number> = this.order as Map<ElementBox, number>;
         const at: (box: ElementBox) => number = (box: ElementBox): number => order.get(box) ?? order.get(layout.snapOrigin(box)) ?? 0;
         return boxes.sort((first: ElementBox, second: ElementBox) => at(first) - at(second));
     }

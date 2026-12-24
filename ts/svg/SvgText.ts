@@ -200,50 +200,12 @@ export class SvgText {
                 to++;
             }
             const ownerStyle: ComputedStyle = this.nodeStyles.get(this.owner[from]) as ComputedStyle;
-            if (clipping) {
-                this.glyphs(from, to, CLIP, false, false);
-                this.paintWarped(from, to, false, ownerStyle);
-                continue;
+            // The effects of the text element are in the matrix it is painted with.
+            if (this.owner[from].element === node.element) {
+                this.paintRun(from, to, node, style, ownerStyle, clipping);
+            } else {
+                this.painter.withEffects(ownerStyle, () => this.paintRun(from, to, node, style, ownerStyle, clipping));
             }
-            if (this.invisible(this.owner[from])) {
-                continue;
-            }
-            this.decorate(from, to, node, false);
-            // The characters of glyphs without outlines are written once, with the fill or, when there is none, with the stroke.
-            const unfilled: boolean = this.keyword(ownerStyle.values["fill"]) === "none";
-            for (const operation of this.painter.paintOrder(ownerStyle)) {
-                const stroking: boolean = operation === "stroke";
-                if (operation === "markers") {
-                    continue;
-                }
-                const images: ReadonlyArray<CssValue | undefined> = this.painter.imageList(this.owner[from], ownerStyle, operation + "-image");
-                if (images.some((image: CssValue | undefined) => image !== undefined) || (stroking && this.painter.shapedStroke(ownerStyle))) {
-                    this.paintLayers(from, to, stroking, node, style, images, !stroking || unfilled);
-                    if (!stroking && images[images.length - 1] === undefined) {
-                        this.paintColored(from, to, this.painter.fraction(ownerStyle.values["fill-opacity"]));
-                    }
-                    continue;
-                }
-                this.painter.pdf.content.save();
-                const opacity: number = this.painter.fraction(ownerStyle.values[operation + "-opacity"]);
-                const painting: boolean = (!stroking || this.painter.strokeStyle(ownerStyle, undefined))
-                    && this.painter.paintWith(ownerStyle.values[operation], opacity, stroking, node, style, undefined);
-                const draw: () => void = (): void => {
-                    if (stroking) {
-                        this.painter.strokeStyle(ownerStyle, undefined);
-                    }
-                    this.glyphs(from, to, stroking ? 1 : 0, !stroking, !stroking || unfilled);
-                    this.paintWarped(from, to, stroking, ownerStyle);
-                };
-                if (painting && !this.painter.masked(draw)) {
-                    draw();
-                }
-                this.painter.pdf.content.restore();
-                if (painting && !stroking) {
-                    this.paintColored(from, to, this.painter.fraction(ownerStyle.values["fill-opacity"]));
-                }
-            }
-            this.decorate(from, to, node, true);
         }
         if (area !== undefined) {
             this.painter.pdf.content.restore();
@@ -251,6 +213,53 @@ export class SvgText {
         if (shaped !== undefined) {
             this.painter.pdf.content.restore();
         }
+    }
+
+    private paintRun(from: number, to: number, node: SvgNode, style: ComputedStyle, ownerStyle: ComputedStyle, clipping: boolean): void {
+        if (clipping) {
+            this.glyphs(from, to, CLIP, false, false);
+            this.paintWarped(from, to, false, ownerStyle);
+            return;
+        }
+        if (this.invisible(this.owner[from])) {
+            return;
+        }
+        this.decorate(from, to, node, false);
+        // The characters of glyphs without outlines are written once, with the fill or, when there is none, with the stroke.
+        const unfilled: boolean = this.keyword(ownerStyle.values["fill"]) === "none";
+        for (const operation of this.painter.paintOrder(ownerStyle)) {
+            const stroking: boolean = operation === "stroke";
+            if (operation === "markers") {
+                continue;
+            }
+            const images: ReadonlyArray<CssValue | undefined> = this.painter.imageList(this.owner[from], ownerStyle, operation + "-image");
+            if (images.some((image: CssValue | undefined) => image !== undefined) || (stroking && this.painter.shapedStroke(ownerStyle))) {
+                this.paintLayers(from, to, stroking, node, style, images, !stroking || unfilled);
+                if (!stroking && images[images.length - 1] === undefined) {
+                    this.paintColored(from, to, this.painter.fraction(ownerStyle.values["fill-opacity"]));
+                }
+                continue;
+            }
+            this.painter.pdf.content.save();
+            const opacity: number = this.painter.fraction(ownerStyle.values[operation + "-opacity"]);
+            const painting: boolean = (!stroking || this.painter.strokeStyle(ownerStyle, undefined))
+                && this.painter.paintWith(ownerStyle.values[operation], opacity, stroking, node, style, undefined);
+            const draw: () => void = (): void => {
+                if (stroking) {
+                    this.painter.strokeStyle(ownerStyle, undefined);
+                }
+                this.glyphs(from, to, stroking ? 1 : 0, !stroking, !stroking || unfilled);
+                this.paintWarped(from, to, stroking, ownerStyle);
+            };
+            if (painting && !this.painter.masked(draw)) {
+                draw();
+            }
+            this.painter.pdf.content.restore();
+            if (painting && !stroking) {
+                this.paintColored(from, to, this.painter.fraction(ownerStyle.values["fill-opacity"]));
+            }
+        }
+        this.decorate(from, to, node, true);
     }
 
     private paintLayers(from: number, to: number, stroking: boolean, node: SvgNode, style: ComputedStyle, images: ReadonlyArray<CssValue | undefined>, asText: boolean): void {
@@ -351,7 +360,10 @@ export class SvgText {
                 const central: number = this.upright(index) ? this.metrics.baseline((this.nodeStyles.get(this.owner[index]) as ComputedStyle).values, "central") : 0;
                 const cell: Box = this.upright(index) ? [Math.min(0, this.advance[index]), -central - run.size / 2, Math.abs(this.advance[index]), run.size]
                     : [Math.min(0, this.advance[index]), -ascent, Math.abs(this.advance[index]), ascent + descent];
-                box = this.geometry.union(box, this.geometry.transformBox(this.lineFrame(index), cell));
+                const owner: SvgNode = this.owner[index];
+                const effect: Matrix | undefined = owner.element === node.element ? undefined : this.painter.effectMatrix(this.nodeStyles.get(owner) as ComputedStyle);
+                const placed: Matrix = effect === undefined ? this.lineFrame(index) : this.geometry.concat(effect, this.lineFrame(index));
+                box = this.geometry.union(box, this.geometry.transformBox(placed, cell));
             }
         }
         return box;

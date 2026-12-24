@@ -1258,6 +1258,28 @@ export class SvgGeometry extends PathGeometry {
         return [matrix[0], matrix[1], 0, 0, matrix[2], matrix[3], 0, 0, 0, 0, 1, 0, matrix[4], matrix[5], 0, 1];
     }
 
+    constrained(host: Matrix, local: Matrix, scaling: boolean, rotation: boolean, fixed: boolean): Matrix {
+        // SVG 2 §8.13.1: host is the CTM around the element and local its own transform, whose e and f place the origin of a fixed one.
+        // A fixed element's transform property is consumed, so it is no part of the CTM whose linear part the formulas take.
+        const ctm: Matrix = fixed ? host : this.concat(host, local);
+        const inverse: Matrix | undefined = this.invert(host);
+        const determinant: number = Math.abs(ctm[0] * ctm[3] - ctm[1] * ctm[2]);
+        // "When this value becomes 0 and non-scaling-size is appointed, vector-effect becomes invalidity namely none."
+        if (inverse === undefined || (scaling && determinant === 0)) {
+            return local;
+        }
+        const scale: number = Math.sqrt(determinant);
+        const x: number = fixed ? local[4] : ctm[4];
+        const y: number = fixed ? local[5] : ctm[5];
+        let used: Matrix = [ctm[0], ctm[1], ctm[2], ctm[3], x, y];
+        if (rotation) {
+            used = scaling ? [1, 0, 0, 1, x, y] : [scale, 0, 0, scale, x, y];
+        } else if (scaling) {
+            used = [ctm[0] / scale, ctm[1] / scale, ctm[2] / scale, ctm[3] / scale, x, y];
+        }
+        return this.concat(inverse, used);
+    }
+
     planar(matrix: Matrix4): boolean {
         return [2, 3, 6, 7, 8, 9, 11, 14].every((index: number) => Math.abs(matrix[index]) < EPSILON) && Math.abs(matrix[10] - 1) < EPSILON && Math.abs(matrix[15] - 1) < EPSILON;
     }

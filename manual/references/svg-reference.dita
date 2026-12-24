@@ -225,6 +225,11 @@
                             <entry><codeph>href</codeph>, <codeph>startOffset</codeph>, <codeph>side</codeph></entry>
                         </row>
                         <row>
+                            <entry><xref href="https://www.w3.org/TR/SVG2/embedded.html#ForeignObjectElement" scope="external" format="html"><codeph>foreignObject</codeph></xref></entry>
+                            <entry>XML elements laid out by CSS in a rectangle of the drawing.</entry>
+                            <entry><codeph>x</codeph>, <codeph>y</codeph>, <codeph>width</codeph>, <codeph>height</codeph></entry>
+                        </row>
+                        <row>
                             <entry><xref href="https://www.w3.org/TR/SVG2/embedded.html#ImageElement" scope="external" format="html"><codeph>image</codeph></xref></entry>
                             <entry>A PNG, JPEG, WebP or SVG file.</entry>
                             <entry><codeph>href</codeph>, <codeph>x</codeph>, <codeph>y</codeph>, <codeph>width</codeph>, <codeph>height</codeph>, <codeph>preserveAspectRatio</codeph></entry>
@@ -251,7 +256,7 @@
                     <tbody>
                         <row>
                             <entry><codeph>x</codeph>, <codeph>y</codeph></entry>
-                            <entry>Set the position of a <codeph>rect</codeph>, <codeph>image</codeph>, <codeph>svg</codeph>, <codeph>symbol</codeph> or <codeph>use</codeph> element.</entry>
+                            <entry>Set the position of a <codeph>rect</codeph>, <codeph>image</codeph>, <codeph>svg</codeph>, <codeph>symbol</codeph>, <codeph>use</codeph> or <codeph>foreignObject</codeph> element.</entry>
                             <entry>A length or a percentage</entry>
                             <entry><codeph>0</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/SVG2/geometry.html#XProperty" scope="external" format="html">SVG 2</xref></entry>
@@ -387,8 +392,8 @@
                         </row>
                         <row>
                             <entry><codeph>vector-effect</codeph></entry>
-                            <entry>With <codeph>non-scaling-stroke</codeph> the outline keeps its thickness when a transform scales the shape.</entry>
-                            <entry><codeph>none</codeph> or <codeph>non-scaling-stroke</codeph></entry>
+                            <entry>Keeps an element from following part of the transforms around it. <codeph>non-scaling-stroke</codeph> keeps the thickness of the outline, <codeph>non-scaling-size</codeph> keeps the size, <codeph>non-rotation</codeph> keeps the element straight and <codeph>fixed-position</codeph> pins its origin to the point of its <codeph>translate()</codeph>.</entry>
+                            <entry><codeph>none</codeph>, or one or more of <codeph>non-scaling-stroke</codeph>, <codeph>non-scaling-size</codeph>, <codeph>non-rotation</codeph> and <codeph>fixed-position</codeph></entry>
                             <entry><codeph>none</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/SVG2/coords.html#VectorEffectProperty" scope="external" format="html">SVG 2</xref></entry>
                         </row>

@@ -63,6 +63,38 @@
 </pre>
                 </stepxmp>
             </step>
+            <step id="lay-out-with-css">
+                <cmd>Lay out XML inside a drawing with CSS</cmd>
+                <info>
+                    <p>A <codeph>foreignObject</codeph> element holds elements that are not SVG, and CSSPager lays them out as it does the rest of your document. Use it for text that needs the layout of CSS, such as a paragraph with justified and hyphenated lines. Its <codeph>x</codeph>, <codeph>y</codeph>, <codeph>width</codeph> and <codeph>height</codeph> give the rectangle of the content. It draws nothing without a <codeph>width</codeph> and a <codeph>height</codeph>.</p>
+                    <p>The elements inside are in a namespace of their own and take their style from your style sheet. In a drawing from a file, they take it from the style sheets of the file. Give each element the <codeph>display</codeph> it needs, because an element without a rule is inline. The transforms of the drawing apply to the content. Margins, padding, borders and positioning properties set on the <codeph>foreignObject</codeph> element itself have no effect on the rectangle: set them on the elements inside.</p>
+                    <p>Content that does not fit goes beyond the rectangle. Set <codeph>overflow: hidden</codeph> on the <codeph>foreignObject</codeph> element to cut it.</p>
+                    <p>This drawing has a rounded frame with a paragraph inside:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-xml">&lt;svg xmlns="http://www.w3.org/2000/svg" width="360" height="160">
+    &lt;rect x="10" y="10" width="340" height="140" rx="12" fill="none" stroke="black"/>
+    &lt;foreignObject x="30" y="30" width="300" height="100">
+        &lt;note xmlns="urn:example">This paragraph is laid out by CSS inside the drawing. Its lines break at the width of the foreignObject, and it can use any property that text uses elsewhere in the document.&lt;/note>
+    &lt;/foreignObject>
+&lt;/svg>
+</pre>
+                </stepxmp>
+                <stepxmp>
+                    <pre outputclass="language-css21">@namespace ex url("urn:example");
+
+ex|note {
+    display: block;
+    font-family: serif;
+    text-align: justify;
+    hyphens: auto;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>CSSPager breaks the words when the language of the document is known, so set <codeph>xml:lang</codeph> on your XML.</p>
+                </info>
+            </step>
             <step id="write-vertically">
                 <cmd>Write vertically or from right to left</cmd>
                 <info>

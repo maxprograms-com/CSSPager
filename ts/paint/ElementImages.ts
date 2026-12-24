@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
 import { XMLAttribute } from "typesxml";
 import type { CssValue } from "../css/values/CssValue.js";
 import type { ElementDependencies, ImageAlpha, ImageFormat, ImageFormats } from "../images/ImageFormats.js";
+import type { BoxFragment } from "../layout/Fragment.js";
 import { SourceElement } from "../parse/SourceElement.js";
 import { AlphaRenderer } from "../raster/AlphaRenderer.js";
 import type { ElementBox }from "../pdf/BoxTree.js";
@@ -52,6 +53,7 @@ export class ElementImages implements ElementSources {
     private readonly formats: ImageFormats;
     private readonly rectangles: Map<string, SourceElement> = new Map<string, SourceElement>();
     boxes?: ElementBox;
+    private rectangle?: readonly [BoxFragment, readonly [number, number]];
 
     constructor(root: SourceElement, prefixes: ReadonlyMap<string, string>, formats: ImageFormats) {
         this.root = root;
@@ -99,6 +101,12 @@ export class ElementImages implements ElementSources {
             this.changes++;
         }
         return changed && this.changes <= LAYOUT_LIMIT;
+    }
+
+    laidInRectangle(painter: PagePainter, fragment: BoxFragment, viewport: readonly [number, number]): boolean {
+        // Content laid out in a rectangle is on no page, and the elements it names are among its own fragments.
+        this.rectangle = [fragment, viewport];
+        return this.laidOut(painter, []);
     }
 
     key(): string {
@@ -192,7 +200,8 @@ export class ElementImages implements ElementSources {
     private copy(id: string): ElementCopy | undefined {
         if (!this.copies.has(id)) {
             const element: SourceElement | undefined = this.element(id);
-            this.copies.set(id, element === undefined || this.painter === undefined ? undefined : this.painter.elementCopy(this.pages, element));
+            this.copies.set(id, element === undefined || this.painter === undefined ? undefined : this.rectangle === undefined
+                ? this.painter.elementCopy(this.pages, element) : this.painter.fragmentCopy(this.rectangle[0], element, this.rectangle[1]));
         }
         return this.copies.get(id);
     }

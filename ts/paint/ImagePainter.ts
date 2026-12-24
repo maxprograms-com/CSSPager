@@ -17,7 +17,7 @@ import { PathGeometry } from "../geometry/PathGeometry.js";
 import type { ImageAlpha, ImageDrawing, ImageFormats, ImageRegion, ImageSamples, ImageSize } from "../images/ImageFormats.js";
 import { BoxSizes } from "../layout/BoxSizes.js";
 import type { Transform } from "../layout/BoxSizes.js";
-import type { BoxFragment, ObjectArea } from "../layout/Fragment.js";
+import type { BoxFragment, LineFragment, ObjectArea } from "../layout/Fragment.js";
 import type { BoxNode } from "../pdf/BoxTree.js";
 import type { ComputedStyle } from "../pdf/ComputedStyle.js";
 import type { Rectangle } from "../pdf/PageCanvas.js";
@@ -794,13 +794,13 @@ export class ImagePainter {
             pdf.content.clip(false);
         }
         const marks: ImageMarks = this.draw(value.href, [target[0], target[1], target[2], target[3]], fragment.box.style.values, false, pdf,
-            natural === undefined ? undefined : [natural[2], natural[3]], page, shapes);
+            natural === undefined ? undefined : [natural[2], natural[3]], page, shapes, fragment.box.replaced ? fragment.children : undefined);
         pdf.content.restore();
         return marks;
     }
 
     draw(href: string, target: readonly [number, number, number, number], values: Readonly<Record<string, CssValue>>, decorative: boolean, pdf: PdfPage,
-        natural?: readonly [number, number], page?: Rectangle, shapes: boolean = false): ImageMarks {
+        natural?: readonly [number, number], page?: Rectangle, shapes: boolean = false, foreign?: ReadonlyArray<BoxFragment | LineFragment>): ImageMarks {
         // The image fills the target, given as x, y, width and height on the page; the result is the links and destinations inside it. Exif 2.32
         // §4.6.4: each orientation puts the stored column s and row t of a point at X = xs s + xt t + x0 across and Y = ys s + yt t + y0 down the image.
         const [xs, xt, x0, ys, yt, y0]: readonly [number, number, number, number, number, number] = ORIENTATIONS[this.orientation(values["image-orientation"], href, decorative) - 1];
@@ -828,6 +828,9 @@ export class ImagePainter {
         const unit: readonly [number, number, number, number] | undefined = page === undefined ? undefined : this.unitArea(page, matrix);
         if (unit !== undefined) {
             drawing.page = unit;
+        }
+        if (foreign !== undefined) {
+            drawing.foreign = foreign;
         }
         const resource: ImageResource | undefined = this.images.image(href, drawing);
         if (resource === undefined) {

@@ -47,7 +47,7 @@
 </pre>
                 </stepxmp>
                 <info>
-                    <p>The property <codeph>vector-effect: non-scaling-stroke</codeph> keeps the thickness of the outline when a transform scales the shape.</p>
+                    <p>The property <codeph>vector-effect: non-scaling-stroke</codeph> keeps the thickness of the outline when a transform scales the shape. <xref href="draw-shapes.dita#draw-shapes/keep-from-transforms">Keep a shape from following a transform</xref> describes the other values of the property.</p>
                     <p>The outline is centered on the edge of the shape. With <codeph>stroke-alignment: inner</codeph> all of it is inside the shape, and with <codeph>outer</codeph> all of it is outside:</p>
                 </info>
                 <stepxmp>
@@ -211,6 +211,5 @@
                 </stepxmp>
             </step>
         </steps>
-        <!-- TODO: the vector-effect values non-scaling-size, non-rotation and fixed-position have no effect -->
     </taskbody>
 </task>

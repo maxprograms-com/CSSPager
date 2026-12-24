@@ -42,12 +42,12 @@ import { PagePainter } from "./paint/PagePainter.js";
 import { SourceElement } from "./parse/SourceElement.js";
 import { XmlTreeBuilder } from "./parse/XmlTreeBuilder.js";
 import { BoxBuilder } from "./pdf/BoxBuilder.js";
-import type { BoxNode, ElementBox, InlineItem, InlineSequence, TextSequence } from "./pdf/BoxTree.js";
+import { BoxContents } from "./pdf/BoxContents.js";
+import type { ElementBox, TextSequence } from "./pdf/BoxTree.js";
 import { Cascade } from "./pdf/Cascade.js";
 import { ColorProfiles } from "./pdf/ColorProfiles.js";
 import type { ComputedStyle } from "./pdf/ComputedStyle.js";
 import { CounterStyles } from "./pdf/CounterStyles.js";
-import type { CounterSymbol } from "./pdf/CounterStyles.js";
 import { CrossReferences } from "./pdf/CrossReferences.js";
 import { FirstLetterBoxes } from "./pdf/FirstLetterBoxes.js";
 import { FontFeatures } from "./pdf/FontFeatures.js";
@@ -123,6 +123,7 @@ export interface Input {
     tocRules: ReadonlyArray<TocRule>;
     fontPalettes: ReadonlyArray<DescriptorRule>;
     reports: Array<ReadonlyArray<string>>;
+    hostSheet?: Stylesheet;
 }
 
 const PAGES: string = "pages";
@@ -143,6 +144,7 @@ export class PdfGenerator {
     private readonly fontFolder?: string;
     private readonly catalog?: string;
     private readonly linearize: boolean;
+    private readonly contents: BoxContents = new BoxContents();
 
     constructor(fontFolder?: string, catalog?: string, linearize: boolean = false) {
         this.linearize = linearize;
@@ -165,31 +167,19 @@ export class PdfGenerator {
             document.setLanguage(language);
         }
         const colors: ColorOutput = new ColorOutput(document, input.profiles);
-        const images: ImageFormats = new ImageFormats(document);
-        images.register(PngImage.accepts, (): ImageFormat => new PngImage(images));
-        images.register(JpegImage.accepts, (): ImageFormat => new JpegImage(images));
-        images.register(Jp2Image.accepts, (): ImageFormat => new Jp2Image(images));
-        images.register(HeifImage.accepts, (): ImageFormat => new HeifImage(images));
-        images.register(GifImage.accepts, (): ImageFormat => new GifImage(images));
-        images.register(BmpImage.accepts, (): ImageFormat => new BmpImage(images));
-        images.register(TiffImage.accepts, (): ImageFormat => new TiffImage(images));
-        images.register(WebpImage.accepts, (): ImageFormat => new WebpImage(images));
         const references: CrossReferences = new CrossReferences(input.documentUri, input.marginTargets, input.cascade);
         let setup: PageSetup | undefined;
         let building: PageSetup | undefined;
         // An image can be sized while the boxes are still being built, to judge that it is usable, so the images use what the setup has by then.
         const current: () => PageSetup = (): PageSetup => (setup ?? building) as PageSetup;
-        images.register(SvgImage.accepts, (): ImageFormat => new SvgImage(document, images, colors, input, current), SvgImage.NAMESPACES);
-        images.register(MathImage.accepts, (): ImageFormat => new MathImage(document, images, input, current), [MathImage.NAMESPACE]);
-        images.register(TexImage.accepts, (): ImageFormat => new TexImage(document, images, input, current));
-        images.setNamespaces(input.prefixes, input.root.getAttributeValue("xmlns"));
+        const images: ImageFormats = this.imageFormats(document, colors, input, current);
         try {
             setup = this.pageSetup(input, references, images, colors, document, (provisional: PageSetup): void => {
                 building = provisional;
             });
             // CSS Writing Modes 4 §8.2: the page progression is right to left when the first page is a left page.
             document.setProgression(setup.recto === "left");
-            this.settleTexts(setup);
+            this.contents.settle(setup);
             // CSS Content 3 §2.6: the page of a target is known only from a layout, so the layout that shows it comes after; so are the last page
             // that float-defer counts from (CSS Page Floats 3 §5.1) and the static positions of fixed boxes and of absolute boxes that
             // start on the first page (CSS Position 3 §3.5.2).
@@ -201,7 +191,7 @@ export class PdfGenerator {
                 previous = new PageDriver(setup, document, ends, heldStrings);
                 previous.run(false, false);
                 setup.builder.labelStrings = previous.labelStrings;
-                this.settleTexts(setup);
+                this.contents.settle(setup);
             }
             let driver: PageDriver = new PageDriver(setup, document, ends, heldStrings);
             const shown: Set<string> = new Set<string>([JSON.stringify([[...references.shown], setup.builder.labelTexts(), [...references.footnotesShown.values()],
@@ -212,7 +202,7 @@ export class PdfGenerator {
                 colors.restart();
                 images.restart();
                 setup.builder.labelStrings = driver.labelStrings;
-                this.settleTexts(setup);
+                this.contents.settle(setup);
                 const key: string = JSON.stringify([[...references.shown], setup.builder.labelTexts(), [...references.footnotesShown.values()], setup.floats.key(),
                     [...heldStrings.values()], setup.elements.key()]);
                 if (shown.has(key) && previous !== undefined) {
@@ -241,6 +231,24 @@ export class PdfGenerator {
                 this.warnings.push(...report);
             }
         }
+    }
+
+    private imageFormats(document: PdfDocument, colors: ColorOutput, input: Input, setup: () => PageSetup): ImageFormats {
+        const images: ImageFormats = new ImageFormats(document);
+        images.register(PngImage.accepts, (): ImageFormat => new PngImage(images));
+        images.register(JpegImage.accepts, (): ImageFormat => new JpegImage(images));
+        images.register(Jp2Image.accepts, (): ImageFormat => new Jp2Image(images));
+        images.register(HeifImage.accepts, (): ImageFormat => new HeifImage(images));
+        images.register(GifImage.accepts, (): ImageFormat => new GifImage(images));
+        images.register(BmpImage.accepts, (): ImageFormat => new BmpImage(images));
+        images.register(TiffImage.accepts, (): ImageFormat => new TiffImage(images));
+        images.register(WebpImage.accepts, (): ImageFormat => new WebpImage(images));
+        images.register(SvgImage.accepts, (): ImageFormat => new SvgImage(document, images, colors, input, setup,
+            (inner: Input, own: () => PageSetup): ImageFormats => this.imageFormats(document, colors, inner, own)), SvgImage.NAMESPACES);
+        images.register(MathImage.accepts, (): ImageFormat => new MathImage(document, images, input, setup), [MathImage.NAMESPACE]);
+        images.register(TexImage.accepts, (): ImageFormat => new TexImage(document, images, input, setup));
+        images.setNamespaces(input.prefixes, input.root.getAttributeValue("xmlns"));
+        return images;
     }
 
     private endEarlier(layout: BlockLayout, ends: Map<number, Candidate>, before: PageDriver, after: PageDriver): boolean {
@@ -389,114 +397,6 @@ export class PdfGenerator {
         return value.kind === "value" && this.hasFunction(value.value, test);
     }
 
-    private settleTexts(setup: PageSetup): void {
-        // A target-text() of an element that holds another cross-reference, a page number included, changes when that one is
-        // filled, so the texts are filled until they stop changing; a chain is no longer than the number of targets.
-        const references: CrossReferences = setup.references;
-        let rounds: number = setup.builder.targets.size + 1;
-        this.refill(setup);
-        while (references.collect(setup.boxes)) {
-            this.refill(setup);
-            rounds--;
-            if (rounds === 0) {
-                const message: string = "The texts of the cross-references refer to each other in a cycle, so some of them do not settle";
-                if (!references.diagnostics.includes(message)) {
-                    references.diagnostics.push(message);
-                }
-                return;
-            }
-        }
-    }
-
-    private refill(setup: PageSetup): void {
-        const changed: Map<InlineSequence, Array<readonly [TextSequence, string]>> = new Map<InlineSequence, Array<readonly [TextSequence, string]>>();
-        type StructuredChange = readonly [TextSequence, Array<BoxNode>, Array<CounterSymbol>];
-        const structured: Map<InlineSequence, Array<StructuredChange>> = new Map<InlineSequence, Array<StructuredChange>>();
-        const targets: Map<TextSequence, string> = setup.builder.targets;
-        for (const [node, shown] of targets) {
-            const value: string = setup.builder.targetText(node);
-            const sequence: InlineSequence | undefined = setup.whiteSpace.sequenceOf(node);
-            if (sequence === undefined) {
-                continue;
-            }
-            const oldSymbols: Array<CounterSymbol> | undefined = setup.builder.targetSymbols.get(node);
-            if (oldSymbols === undefined) {
-                if (value === shown) {
-                    continue;
-                }
-                targets.set(node, value);
-                const nodes: Array<readonly [TextSequence, string]> | undefined = changed.get(sequence);
-                if (nodes === undefined) {
-                    changed.set(sequence, [[node, value]]);
-                } else {
-                    nodes.push([node, value]);
-                }
-            } else {
-                const newSymbols: Array<CounterSymbol> = setup.builder.targetSymbolsOf(node);
-                const symbolsChanged: boolean = !setup.builder.sameTargetSymbols(oldSymbols, newSymbols);
-                if (value === shown && !symbolsChanged) {
-                    continue;
-                }
-                targets.set(node, value);
-                if (symbolsChanged) {
-                    const freshNodes: Array<BoxNode> = setup.builder.targetNodesOf(node, newSymbols);
-                    const nodes: Array<StructuredChange> | undefined = structured.get(sequence);
-                    if (nodes === undefined) {
-                        structured.set(sequence, [[node, freshNodes, newSymbols]]);
-                    } else {
-                        nodes.push([node, freshNodes, newSymbols]);
-                    }
-                }
-            }
-        }
-        const affected: Set<InlineSequence> = new Set<InlineSequence>([...changed.keys(), ...structured.keys()]);
-        for (const sequence of affected) {
-            setup.letters.undo(sequence);
-            for (const [node, value] of changed.get(sequence) ?? []) {
-                node.text = value;
-            }
-            for (const [anchor, freshNodes, newSymbols] of structured.get(sequence) ?? []) {
-                const container: ElementBox = setup.builder.targetContainers.get(anchor) as ElementBox;
-                const oldNodes: Array<BoxNode> = container.children.slice(1);
-                const sequenceIndex: number = sequence.items.findIndex(
-                    (item: InlineItem): boolean => item.kind === "text" && item.node === anchor
-                );
-                const freshItems: Array<InlineItem> = freshNodes.map((node: BoxNode): InlineItem =>
-                    node.kind === "text" ? { kind: "text", node } : { kind: "object", node });
-                container.children.splice(1, oldNodes.length, ...freshNodes);
-                sequence.items.splice(sequenceIndex + 1, oldNodes.length, ...freshItems);
-                for (const node of freshNodes) {
-                    if (node.kind !== "box" || !node.replaced) {
-                        continue;
-                    }
-                    const imageSequences: Array<InlineSequence> = setup.whiteSpace.process(node);
-                    setup.letters.apply(node, imageSequences);
-                    setup.text.prepare(imageSequences);
-                }
-                setup.builder.targetSymbols.set(anchor, [...newSymbols]);
-            }
-            setup.whiteSpace.again(sequence);
-            setup.text.prepare([sequence, ...setup.letters.again(sequence)]);
-        }
-        if (changed.size > 0 || structured.size > 0) {
-            setup.layout.tables.forget();
-            setup.builder.resetStrings();
-        }
-    }
-
-    private containerContents(builder: BoxBuilder, whiteSpace: WhiteSpaceProcessor, letters: FirstLetterBoxes, text: InlineTextBuilder, box: ElementBox,
-        inlineSize: number, blockSize?: number): boolean {
-        // CSS Conditional 5 §5.1: the contents of a size query container are built when layout knows its size, and then go
-        // through the same white space processing, first letters and text preparation as the rest of the box tree.
-        if (!builder.containerContents(box, inlineSize, blockSize)) {
-            return false;
-        }
-        const sequences: Array<InlineSequence> = whiteSpace.process(box);
-        letters.apply(box, sequences);
-        text.prepare(sequences);
-        return true;
-    }
-
     private pageSetup(input: Input, references: CrossReferences, images: ImageFormats, colors: ColorOutput, document: PdfDocument,
         provisional: (setup: PageSetup) => void): PageSetup {
         const assumed: Size = input.assumed;
@@ -518,11 +418,9 @@ export class PdfGenerator {
         } as unknown as PageSetup);
         let letters: FirstLetterBoxes | undefined;
         const layout: BlockLayout = new BlockLayout(input.metrics, text, images, (box: ElementBox, inlineSize: number, blockSize?: number): boolean =>
-            this.containerContents(boxBuilder, whiteSpace, letters as FirstLetterBoxes, text, box, inlineSize, blockSize));
+            this.contents.containerContents(boxBuilder, whiteSpace, letters as FirstLetterBoxes, text, box, inlineSize, blockSize));
         layout.fragments = (box: ElementBox, number: number): ElementBox | null => boxBuilder.fragmentOf(box, number, (variant: ElementBox): void => {
-            const sequences: Array<InlineSequence> = whiteSpace.process(variant);
-            (letters as FirstLetterBoxes).apply(variant, sequences);
-            text.prepare(sequences);
+            this.contents.prepare(whiteSpace, letters as FirstLetterBoxes, text, variant);
         });
         // CSS Shapes 1 §6.1: shape-outside takes the alpha of any <image>, which the painter of images computes for gradients and cross-fades too.
         const shapes: ImagePainter = new ImagePainter(images, new BoxSizes((): number | undefined => undefined), document, colors);
@@ -558,9 +456,7 @@ export class PdfGenerator {
             }
         }
         letters = new FirstLetterBoxes(boxBuilder, whiteSpace);
-        const sequences: Array<InlineSequence> = whiteSpace.process(boxes);
-        letters.apply(boxes, sequences);
-        text.prepare(sequences);
+        this.contents.prepare(whiteSpace, letters, text, boxes);
         // CSS Tables 3 §2.2.1: when the root element is a table, the box at the top is its anonymous table wrapper box.
         const rootStyle: ComputedStyle = boxBuilder.rootStyle ?? boxes.style;
         const recto: "left" | "right" = input.canvases.firstPageSide(rootStyle);

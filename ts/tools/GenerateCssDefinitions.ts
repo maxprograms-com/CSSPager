@@ -120,6 +120,8 @@ const PROSE_GRAMMARS: ReadonlyMap<string, readonly [string, string]> = new Map<s
         "block-start | block-end | inline-start | inline-end | snap-block | snap-block( <length>{1,2} [ , [ start | end | near ] ]? ) | snap-inline"
         + " | snap-inline( <length>{1,2} [ , [ left | right | near ] ]? ) | left | right | top | bottom | none"]],
     ["SVG2 path-length", ["none | <length> [0,\u221E]", "none | <length [0,\u221E]>"]],
+    ["SVG2 vector-effect", ["none | non-scaling-stroke | non-scaling-size | non-rotation | fixed-position",
+        "none | [ non-scaling-stroke || non-scaling-size || non-rotation || fixed-position ]"]],
     ["SVG2 <marker-ref>", ["<url>", "<url> | child | select( <compound-selector># )"]],
     ["SVG2 marker", ["none | <marker-ref>", "[ none | <marker-ref> ]{1,4} [ / <'marker-pattern'> ]? | <marker-ref>{0,4} [ <length-percentage> | <number> ]"
         + " [ <length-percentage> | <number> | <marker-ref> ]*"]],

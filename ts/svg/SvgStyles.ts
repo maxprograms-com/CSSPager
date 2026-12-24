@@ -354,7 +354,16 @@ export class SvgStyles {
         yield* this.hostContainers?.() ?? [];
     }
 
-    private withCustoms(style: ComputedStyle): ComputedStyle {
+    parentOf(element: XMLElement): XMLElement | undefined {
+        return this.parents.get(element);
+    }
+
+    authorStyles(): Stylesheet {
+        this.loadSheets();
+        return this.authorSheet as Stylesheet;
+    }
+
+    withCustoms(style: ComputedStyle): ComputedStyle {
         // The custom properties of an SVG element are kept apart from its style, and a style query reads them from the style.
         const customs: ReadonlyMap<string, CustomValue> | undefined = this.customs?.get(style);
         return customs === undefined ? style : { ...style, custom: Object.fromEntries(customs) };
@@ -1205,7 +1214,8 @@ export class SvgStyles {
             this.initialStyle = { values, inherited: values, custom: {} };
             const expander: ShorthandExpander = new ShorthandExpander(this.table);
             for (const property of this.table.names()) {
-                const text: string | undefined = this.table.definition(property)?.initial;
+                // CSS Fonts 4 §2.1: the initial value of font-family depends on the user agent.
+                const text: string | undefined = property === "font-family" ? FontMatcher.DEFAULT_FAMILY : this.table.definition(property)?.initial;
                 if (property === "font-size" || text === undefined || expander.isShorthand(property)) {
                     continue;
                 }

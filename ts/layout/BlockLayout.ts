@@ -13,7 +13,7 @@
 import type { CalcAnchor, CalcNode, CssValue } from "../css/values/CssValue.js";
 import type { Box, Homography } from "../geometry/PathGeometry.js";
 import type { Matrix4 } from "../svg/SvgGeometry.js";
-import type { ImageAlpha, ImageFormats, ImageSize } from "../images/ImageFormats.js";
+import type { ForeignPlace, ImageAlpha, ImageFormats, ImageSize } from "../images/ImageFormats.js";
 import type { ImagePainter } from "../paint/ImagePainter.js";
 import type { BoxNode, ElementBox, InlineSequence, InlineText, RegionFlow } from "../pdf/BoxTree.js";
 import type { ComputedStyle, PositionOption } from "../pdf/ComputedStyle.js";
@@ -441,6 +441,7 @@ export class BlockLayout {
     private readonly fixedPaths: Map<ElementBox, ReadonlyArray<ElementBox>> = new Map<ElementBox, ReadonlyArray<ElementBox>>();
     private readonly boxOrder: Map<ElementBox, number> = new Map<ElementBox, number>();
     private readonly copyOrigins: WeakMap<ElementBox, ElementBox> = new WeakMap<ElementBox, ElementBox>();
+    private readonly rectangles: WeakMap<ElementBox, Map<string, ElementBox>> = new WeakMap<ElementBox, Map<string, ElementBox>>();
     private readonly chains: Map<ElementBox, Chain> = new Map<ElementBox, Chain>();
     private readonly inlineChains: Map<ElementBox, InlineChain> = new Map<ElementBox, InlineChain>();
     private overflows: Array<Overflow> = [];
@@ -3251,6 +3252,9 @@ export class BlockLayout {
                 child.block += moved[1];
             }
         }
+        if (box.replaced && box.children.length > 1) {
+            children.push(...this.foreignContent(box, area ?? [0, 0, inlineSize, blockSize], frame));
+        }
         if (children.length > 0) {
             fragment.children = children;
             const reading: Array<number> | undefined = this.readings.order(box, children, gridded?.areas);
@@ -4786,6 +4790,66 @@ export class BlockLayout {
         return [opens ? 0 : sides[BoxSizes.BLOCK_START], sides[BoxSizes.INLINE_END], closes ? 0 : sides[BoxSizes.BLOCK_END], sides[BoxSizes.INLINE_START]];
     }
 
+    private foreignContent(box: ElementBox, area: ObjectArea, frame: number): Array<BoxFragment> {
+        // SVG 2 §12.2: the positioning rectangle, in user units, is the containing block of the content of a foreignObject, which the SVG
+        // painter draws through the transforms of the element.
+        const fragments: Array<BoxFragment> = [];
+        const vertical: boolean = (frame & BoxSizes.VERTICAL) !== 0;
+        const width: number = vertical ? area[3] : area[2];
+        const height: number = vertical ? area[2] : area[3];
+        const logical: Transform = this.sizes.between(0, frame, width, height);
+        // One box was built for each place, in the same order, and an instance has a box of its own.
+        const roots: Array<ElementBox> = box.children.filter((child: BoxNode): child is ElementBox => child.kind === "box" && child.element?.getLocalName() === "foreignObject");
+        const places: ReadonlyArray<ForeignPlace> = this.images.foreignPlaces(box.element as SourceElement, width, height);
+        for (let index: number = 0; index < places.length && index < roots.length; index++) {
+            const place: ForeignPlace = places[index];
+            const fragment: BoxFragment = this.rectangleContent(roots[index], Math.max(0, place.width), Math.max(0, place.height));
+            const at: readonly [number, number, number, number] = this.sizes.mapped(logical, place.x, place.y, place.width, place.height);
+            fragment.inline = area[0] + at[0];
+            fragment.block = area[1] + at[1];
+            fragments.push(fragment);
+        }
+        return fragments;
+    }
+
+    rectangleContent(root: ElementBox, width: number, height: number): BoxFragment {
+        let copies: Map<string, ElementBox> | undefined = this.rectangles.get(root);
+        if (copies === undefined) {
+            copies = new Map<string, ElementBox>();
+            this.rectangles.set(root, copies);
+        }
+        const key: string = width + "x" + height;
+        let box: ElementBox | undefined = copies.get(key);
+        if (box === undefined) {
+            const values: Record<string, CssValue> = Object.create(root.style.values) as Record<string, CssValue>;
+            const turned: boolean = (this.sizes.frame(root.style) & BoxSizes.VERTICAL) !== 0;
+            values["inline-size"] = { kind: "length", px: turned ? height : width };
+            values["block-size"] = { kind: "length", px: turned ? width : height };
+            box = { ...root, style: { ...root.style, values } };
+            copies.set(key, box);
+            this.registerCopy(box, root);
+        }
+        const frame: number = this.sizes.frame(box.style);
+        const vertical: boolean = (frame & BoxSizes.VERTICAL) !== 0;
+        const inline: number = vertical ? height : width;
+        const sizes: UsedSizes = this.sizes.of(box.style, inline, vertical ? width : height);
+        const outerFrame: number = this.frame;
+        const outerSign: number = this.sign;
+        const outerSkip: boolean = this.skipTables;
+        this.frame = frame;
+        this.sign = 1;
+        this.skipTables = false;
+        try {
+            const fragment: BoxFragment = this.flow(box, sizes, inline, 0, true, 0, 0);
+            this.positioned(fragment, true);
+            return fragment;
+        } finally {
+            this.frame = outerFrame;
+            this.sign = outerSign;
+            this.skipTables = outerSkip;
+        }
+    }
+
     emptyPlace(box: ElementBox, block: number): BoxFragment {
         // GCPM 3 §1.2.1, §2.2 and CSS Page Floats 3 §2: running elements, footnotes and float anchors are taken from the page where
         // they would have been, so they leave an empty fragment there.
@@ -5062,7 +5126,7 @@ export class BlockLayout {
                 }
                 if (child.placement === "footnote" && !found.includes(child)) {
                     found.push(child);
-                } else if (child.placement !== "fixed" && !child.replaced) {
+                } else if (child.placement !== "fixed") {
                     walk(child);
                 }
             }

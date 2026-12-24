@@ -19,7 +19,10 @@ import type { ContainerQuery, Declaration, DeclaredValue, FontFaceRule, FontFeat
 import { StylesheetReader } from "../css/StylesheetReader.js";
 import type { CssValue } from "../css/values/CssValue.js";
 import type { ElementImages } from "../paint/ElementImages.js";
-import type { ElementDependencies, ElementSource, ImageAlpha, ImageDrawing, ImageFormat, ImageFormats, ImageReader, ImageRequest, ImageSamples, ImageSize, UnboxedPlace } from "../images/ImageFormats.js";
+import type { ElementDependencies, ElementSource, ForeignPlace, ImageAlpha, ImageDrawing, ImageFormat, ImageFormats, ImageReader, ImageRequest, ImageSamples, ImageSize, UnboxedPlace } from "../images/ImageFormats.js";
+import type { BoxFragment, LineFragment } from "../layout/Fragment.js";
+import type { ImageMarks } from "../paint/ImagePainter.js";
+import { SvgForeignContent } from "./SvgForeignContent.js";
 import type { ColorOutput } from "../paint/ColorOutput.js";
 import type { SourceElement } from "../parse/SourceElement.js";
 import type { XmlRootHandler } from "../parse/XmlRootHandler.js";
@@ -42,6 +45,7 @@ import type { ImageResource, PageRectangle, PdfPage } from "../writer/PdfPage.js
 import { SVG_PROPERTIES, SVG_TYPES } from "./generated/SvgDefinitions.js";
 import type { Box, Matrix, SvgPath } from "./SvgGeometry.js";
 import { SvgGeometry } from "./SvgGeometry.js";
+import type { ForeignObject } from "./SvgPainter.js";
 import { SvgPainter } from "./SvgPainter.js";
 import { SvgParser } from "./SvgParser.js";
 import { SvgStyles } from "./SvgStyles.js";
@@ -49,7 +53,10 @@ import { SvgStyles } from "./SvgStyles.js";
 const SCALE_STEPS: number = 4;
 const SVG_DEFINITIONS: DefinitionOverlay = { properties: SVG_PROPERTIES, types: SVG_TYPES };
 const SVG_NAMESPACE: string = "http://www.w3.org/2000/svg";
-const SVG_ROOT: string = "svg";const DISPLAY_NONE: CssValue = { kind: "ident", name: "none", lower: "none" };
+const SVG_ROOT: string = "svg";
+const DISPLAY_NONE: CssValue = { kind: "ident", name: "none", lower: "none" };
+const DEFAULT_WIDTH: number = 300;
+const DEFAULT_HEIGHT: number = 150;
 const NO_DEPENDENCIES: ElementDependencies = { ids: [], elements: [] };
 
 export class SvgImage implements ImageFormat {
@@ -74,13 +81,44 @@ export class SvgImage implements ImageFormat {
     private readonly boxStyles: WeakMap<SourceElement, ComputedStyle> = new WeakMap<SourceElement, ComputedStyle>();
     private readonly clipSources: Map<SourceElement, SvgStyles> = new Map<SourceElement, SvgStyles>();
     private documentIds?: Map<string, SourceElement>;
+    private readonly contentKeys: WeakMap<ReadonlyArray<BoxFragment | LineFragment>, number> = new WeakMap<ReadonlyArray<BoxFragment | LineFragment>, number>();
+    private contentCount: number = 0;
+    readonly foreign: SvgForeignContent;
 
-    constructor(document: PdfDocument, images: ImageFormats, colors: ColorOutput, input: Input, setup: () => PageSetup) {
+    constructor(document: PdfDocument, images: ImageFormats, colors: ColorOutput, input: Input, setup: () => PageSetup,
+        formats: (input: Input, setup: () => PageSetup) => ImageFormats) {
         this.document = document;
         this.images = images;
         this.input = input;
         this.setup = setup;
         this.painter = new SvgPainter(document, images, colors, this);
+        this.foreign = new SvgForeignContent(document, images, input, setup, formats);
+    }
+
+    foreignElements(element: SourceElement): ReadonlyArray<readonly [SourceElement, ComputedStyle]> {
+        if (!this.holdsForeign(element)) {
+            return [];
+        }
+        const styles: SvgStyles = this.documentStyles(element);
+        return this.painter.foreignObjects(styles, DEFAULT_WIDTH, DEFAULT_HEIGHT)
+            .map((found: ForeignObject): readonly [SourceElement, ComputedStyle] => [found.element as SourceElement, styles.withCustoms(found.style)]);
+    }
+
+    foreignPlaces(element: SourceElement, width: number, height: number): ReadonlyArray<ForeignPlace> {
+        if (!this.holdsForeign(element) || !(width > 0) || !(height > 0)) {
+            return [];
+        }
+        return this.painter.foreignObjects(this.documentStyles(element), width, height)
+            .map((found: ForeignObject): ForeignPlace =>
+                ({ element: found.element as SourceElement, x: found.box[0], y: found.box[1], width: found.box[2], height: found.box[3] }));
+    }
+
+    private holdsForeign(element: SourceElement): boolean {
+        // A use element can instance a foreignObject that stands elsewhere.
+        return element.getChildren().some((child: XMLElement) => {
+            const found: SourceElement = child as SourceElement;
+            return found.getLocalName() === "foreignObject" || found.getLocalName() === "use" || this.holdsForeign(found);
+        });
     }
 
     static accepts(read: ImageReader, href: string): boolean {
@@ -106,12 +144,30 @@ export class SvgImage implements ImageFormat {
             computer.containersHold(queries, containers, viewport));
         const computed: ComputedStyle = computer.compute(StyleComputer.input(cascaded, viewport, containers, parent, root, element));
         // CSS Display 3 Appendix B: on an svg element with CSS box layout, "display: contents computes to display: none".
-        const style: ComputedStyle = this.displays.parse(computed.values["display"]).box !== "contents" ? computed
+        const style: ComputedStyle = this.displays.parse(computed.values["display"]).box !== "contents" && !this.strayForeign(element) ? computed
             : { ...computed, values: Object.assign(Object.create(computed.values) as Record<string, CssValue>, { display: DISPLAY_NONE }) };
         if (element.getLocalName() === SVG_ROOT) {
             this.boxStyles.set(element, style);
         }
         return style;
+    }
+
+    private strayForeign(element: SourceElement): boolean {
+        // SVG 2 §12.4: SVG elements within a foreignObject are not rendered unless an svg root element of their own holds them.
+        if (element.getLocalName() === SVG_ROOT) {
+            return false;
+        }
+        for (let current: SourceElement | undefined = element.getParent(); current !== undefined; current = current.getParent()) {
+            if (this.images.elementFormat(current) === this) {
+                if (current.getLocalName() === SVG_ROOT) {
+                    return false;
+                }
+                if (current.getLocalName() === "foreignObject") {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     clip(href: string, pdf: PdfPage, place: Box, area: Box, boxes: (kind: string) => Box | undefined, rtl: boolean, scale: number): ImageResource | null | undefined {
@@ -351,7 +407,7 @@ export class SvgImage implements ImageFormat {
         const setup: PageSetup = this.setup();
         const [containers, viewport]: readonly [() => Iterable<QueryContainer>, Size] = place ?? this.images.elementPlace(source.element)
             ?? [StyleComputer.NO_CONTAINERS, setup.viewport];
-        this.hostSheet = this.hostSheet ?? new StylesheetReader(this.table).read(input.cssPath);
+        this.hostSheet = this.hostSheet ?? input.hostSheet ?? new StylesheetReader(this.table).read(input.cssPath);
         styles.embed(this.hostSheet, source.style, setup.root, setup.palettes, input.root, containers, viewport);
         return styles;
     }
@@ -427,11 +483,20 @@ export class SvgImage implements ImageFormat {
     key(drawing: ImageDrawing): string {
         // SVG 2 §8.3: the image is drawn into a viewport of the size it is given, and its curves and resampled images are as
         // fine as the scale it is shown at needs, so each size and each step of scale is a drawing of its own.
-        return drawing.width + "x" + drawing.height + "@" + this.scaleStep(drawing.scale);
+        const size: string = drawing.width + "x" + drawing.height + "@" + this.scaleStep(drawing.scale);
+        if (drawing.foreign === undefined) {
+            return size;
+        }
+        let content: number | undefined = this.contentKeys.get(drawing.foreign);
+        if (content === undefined) {
+            content = this.contentCount++;
+            this.contentKeys.set(drawing.foreign, content);
+        }
+        return size + "#" + content;
     }
 
     draw(request: ImageRequest): ImageResource | undefined {
-        return this.form(request.href, request.data, request.width, request.height, this.scaleStep(request.scale));
+        return this.form(request.href, request.data, request.width, request.height, this.scaleStep(request.scale), request.foreign);
     }
 
     private scaleStep(scale: number): number {
@@ -480,7 +545,7 @@ export class SvgImage implements ImageFormat {
         }
     }
 
-    form(href: string, data: Buffer, width: number, height: number, scale: number): ImageResource | undefined {
+    form(href: string, data: Buffer, width: number, height: number, scale: number, foreign?: ReadonlyArray<BoxFragment | LineFragment>): ImageResource | undefined {
         // SVG 2 §8.3 and §8.4: the image's viewport is the area it is given, one user unit to one CSS pixel; an image that
         // contains itself is in error.
         if (this.drawing.has(href)) {
@@ -493,23 +558,29 @@ export class SvgImage implements ImageFormat {
         }
         const form: PdfPage = this.document.startForm(width, height, true);
         this.drawing.add(href);
-        let links: ReadonlyArray<readonly [PageRectangle, string, boolean]> = [];
+        let marks: ImageMarks = { links: [], destinations: [] };
         let reach: Box = [0, 0, width, height];
+        const fragments: Array<BoxFragment> = (foreign ?? []).filter((fragment: BoxFragment | LineFragment): fragment is BoxFragment =>
+            fragment.kind === "box" && fragment.box.element?.getLocalName() === "foreignObject");
         try {
             if (this.unclipped(href)) {
                 reach = this.painter.inkArea(styles, width, height);
             }
-            links = this.painter.paint(styles, form, width, height, scale, reach);
+            marks = this.painter.paint(styles, form, width, height, scale, reach, fragments);
         } finally {
             this.finished(href);
         }
         // The form's y goes up from the bottom of the viewport, which stays the unit square whatever the form holds beyond it.
         const bounds: Box = [reach[0], height - reach[1] - reach[3], reach[2], reach[3]];
         const resource: ImageResource = { ...this.document.finishForm(form, bounds, [1 / width, 0, 0, 1 / height, 0, 0]), width, height };
-        if (links.length > 0) {
+        if (marks.links.length > 0) {
             // The link areas of the image are in its unit square, with v going down as in its viewport.
-            resource.links = links.map(([area, name, internal]: readonly [PageRectangle, string, boolean]): readonly [PageRectangle, string, boolean] =>
+            resource.links = marks.links.map(([area, name, internal]: readonly [PageRectangle, string, boolean]): readonly [PageRectangle, string, boolean] =>
                 [{ x: area.x / width, y: area.y / height, width: area.width / width, height: area.height / height }, name, internal]);
+        }
+        if (marks.destinations.length > 0) {
+            resource.destinations = marks.destinations.map(([name, x, y]: readonly [string, number, number]): readonly [string, number, number] =>
+                [name, x / width, y / height]);
         }
         return resource;
     }
