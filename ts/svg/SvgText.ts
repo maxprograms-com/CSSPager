@@ -1307,7 +1307,7 @@ export class SvgText {
             const current: SvgNode | undefined = this.paths[item];
             if (current === undefined) {
                 if (pathNode !== undefined) {
-                    const end: readonly [number, number, number] | undefined = path === undefined ? undefined : this.geometry.along(path, length, tolerance);
+                    const end: readonly [number, number, number] | undefined = path === undefined ? undefined : this.geometry.along(path, length);
                     endShift = end === undefined ? [0, 0] : [end[0] - this.x[index], end[1] - this.y[index]];
                     after = true;
                     pathNode = undefined;
@@ -1322,7 +1322,7 @@ export class SvgText {
             if (current !== pathNode) {
                 pathNode = current;
                 [path, offset] = this.pathOf(current);
-                length = path === undefined ? 0 : this.geometry.length(path, tolerance);
+                length = path === undefined ? 0 : this.geometry.length(path);
                 closed = path !== undefined && this.geometry.closed(path);
                 stretching = path !== undefined && length > 0 && this.painter.styles.attribute(current.element, "method") === "stretch";
                 spaced = path !== undefined && length > 0 && this.painter.styles.attribute(current.element, "spacing") === "auto";
@@ -1352,7 +1352,7 @@ export class SvgText {
                 outside = distance < low || distance > low + length || !Number.isFinite(middle);
                 middle = ((middle % length) + length) % length;
             }
-            const point: readonly [number, number, number] | undefined = path === undefined || outside ? undefined : this.geometry.along(path, middle, tolerance);
+            const point: readonly [number, number, number] | undefined = path === undefined || outside ? undefined : this.geometry.along(path, middle);
             if (point === undefined) {
                 this.hidden[index] = 1;
                 continue;
@@ -1596,7 +1596,7 @@ export class SvgText {
             path = this.geometry.reverse(path);
         }
         const value: string = (styles.attribute(node.element, "startOffset") ?? "0").trim();
-        const total: number = path === undefined ? 0 : this.geometry.length(path, tolerance);
+        const total: number = path === undefined ? 0 : this.geometry.length(path);
         const given: number = styles.length(value, style, this.painter.width) ?? 0;
         // §9.6.1: a path length of zero scales by infinity, and "a value of zero scaled infinitely must remain zero"; a
         // negative one is an error and scales nothing.

@@ -167,7 +167,7 @@ export class PageDriver {
         references.startLayout();
         this.setup.elements.start();
         this.allPages.length = 0;
-        this.setup.layout.startFixed();
+        this.setup.layout.startStaticPlaces();
         this.groupPages.clear();
         let token: BreakToken | undefined;
         let side: "left" | "right" = this.setup.firstSide;

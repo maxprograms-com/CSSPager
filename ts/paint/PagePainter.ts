@@ -16,6 +16,7 @@ import { PathGeometry } from "../geometry/PathGeometry.js";
 import type { Transform } from "../layout/BoxSizes.js";
 import { BoxSizes } from "../layout/BoxSizes.js";
 import { BoxTransforms } from "../layout/BoxTransforms.js";
+import { MotionContainers } from "../layout/MotionContainers.js";
 import type { ImageFormat } from "../images/ImageFormats.js";
 import type { AnchorLink, BoxFragment, CollapsedBorders, EdgeSource, LineFragment, ObjectArea, Sides, TextPiece, WholeBox } from "../layout/Fragment.js";
 import type { MarginForms, PageLayout } from "../pages/PageDriver.js";
@@ -189,6 +190,7 @@ export class PagePainter {
     private readonly displays: DisplayTypes = new DisplayTypes();
     private readonly decorations: GapDecorations = new GapDecorations();
     private readonly transforms: BoxTransforms = new BoxTransforms(this.sizes);
+    private readonly motion: MotionContainers;
     private readonly pseudoKeys: WeakMap<SourceElement, Map<string, ElementBox>> = new WeakMap<SourceElement, Map<string, ElementBox>>();
     private readonly forced: WeakSet<ElementBox> = new WeakSet<ElementBox>();
     private forcedRoot?: ElementBox;
@@ -244,6 +246,7 @@ export class PagePainter {
         this.borders = new BorderPainter(colors, this.sizes);
         this.borderShapes = new BorderShapePainter(this.borders, colors, document, setup.images);
         this.images = new ImagePainter(setup.images, this.sizes, document, colors);
+        this.motion = new MotionContainers(this.sizes, setup.images);
         this.images.elements = setup.elements;
         this.text.painter = this.images;
         this.text.enclosingFragments = this.enclosedFragments;
@@ -378,6 +381,7 @@ export class PagePainter {
         const area: Rectangle = canvas.pageArea;
         const frame: number = this.sizes.frame((page.content ?? fragment).box.style);
         const transform: Transform = this.sizes.compose([1, 0, 0, 1, area.x, area.y], this.sizes.between(frame, PHYSICAL, area.width, area.height));
+        this.motion.mark(fragment, transform, frame, [area.x, area.y, area.width, area.height]);
         return this.layer(fragment, transform, frame, 0, true, [], undefined, undefined);
     }
 
@@ -694,7 +698,10 @@ export class PagePainter {
     }
 
     private marginLayers(fragments: ReadonlyArray<BoxFragment>): Array<Layer> {
-        return fragments.map((fragment: BoxFragment): Layer => this.layer(fragment, BoxSizes.IDENTITY, PHYSICAL, this.zIndex(fragment.box) ?? 0, true, [], undefined, undefined));
+        return fragments.map((fragment: BoxFragment): Layer => {
+            this.motion.mark(fragment, BoxSizes.IDENTITY, PHYSICAL, [this.page.x, this.page.y, this.page.width, this.page.height]);
+            return this.layer(fragment, BoxSizes.IDENTITY, PHYSICAL, this.zIndex(fragment.box) ?? 0, true, [], undefined, undefined);
+        });
     }
 
     private layer(fragment: BoxFragment, transform: Transform, frame: number, z: number, context: boolean, clips: ReadonlyArray<Clip>, view: Matrix4 | undefined, host: ElementBox | undefined): Layer {
@@ -2724,7 +2731,7 @@ export class PagePainter {
         // a box that contains absolute ones comes between them, and a fixed box only when one that contains fixed ones does.
         let passed: ReadonlyArray<Held> = held;
         const positioned: boolean = this.isPositioned(fragment.box);
-        const containing: boolean = this.containsFixed(fragment.box);
+        const containing: boolean = this.displays.containsFixed(fragment.box);
         if (!top) {
             // Compositing 1 §3.1: a box with effects that group it is a stacking context painted as if positioned with z-index 0.
             const grouped: boolean = this.stacks(fragment.box);
@@ -3423,15 +3430,6 @@ export class PagePainter {
             factor = sum > 0 ? Math.min(factor, length / sum) : factor;
         }
         return [radii[0] * factor, radii[1] * factor, radii[2] * factor, radii[3] * factor, radii[4] * factor, radii[5] * factor, radii[6] * factor, radii[7] * factor];
-    }
-
-    private containsFixed(box: ElementBox): boolean {
-        // CSS Transforms 1 §3, CSS Containment 2 §3.2 and §3.4: a transform and layout or paint containment make the containing block of the fixed
-        // boxes inside, and Filter Effects 1 §5 a filter on any box "unless the element it applies to is a document root element".
-        const contained: number = this.displays.containment(box.style.values, box.display, box.replaced) & (DisplayTypes.LAYOUT_CONTAINMENT | DisplayTypes.PAINT_CONTAINMENT);
-        const root: boolean = box.element !== undefined && box.pseudoElement === undefined && box.element.getParent() === undefined;
-        return contained !== 0 || (this.displays.isTransformable(box.display, box.replaced) && this.displays.isTransforming(box.style.values, root))
-            || (!root && this.displays.isFiltering(box.style.values)) || this.displays.changesContaining(box.style.values, box.display, box.replaced, true, root);
     }
 
     private isPositioned(box: ElementBox): boolean {

@@ -943,12 +943,12 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 
 ### Motion Path 1 (motion-1)
 
-- [ ] offset
-- [ ] offset-anchor
-- [ ] offset-distance
-- [ ] offset-path
-- [ ] offset-position
-- [ ] offset-rotate
+- [x] offset
+- [x] offset-anchor
+- [x] offset-distance
+- [x] offset-path
+- [x] offset-position
+- [x] offset-rotate
 
 ### CSS Tables 3 (css-tables-3)
 

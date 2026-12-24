@@ -33,7 +33,7 @@ const LEGACY: ReadonlyMap<string, InnerDisplay> = new Map<string, InnerDisplay>(
 const FLOW_ROOT_INTERNAL: ReadonlySet<string> = new Set<string>(["table-cell", "table-caption"]);
 const FLOW_RUBY_INTERNAL: ReadonlySet<string> = new Set<string>(["ruby-base", "ruby-text"]);
 const BREAKING_INTERNAL: ReadonlySet<string> = new Set<string>(["table-row", "table-row-group", "table-header-group", "table-footer-group", "table-caption"]);
-const TRANSFORMING: ReadonlyArray<string> = ["transform", "translate", "rotate", "scale", "perspective", "filter", "backdrop-filter"];
+const TRANSFORMING: ReadonlyArray<string> = ["transform", "translate", "rotate", "scale", "offset-path", "perspective", "filter", "backdrop-filter"];
 const CONTAINING_CHANGES: ReadonlySet<string> = new Set<string>([...TRANSFORMING, "transform-style"]);
 const FILTERING: ReadonlySet<string> = new Set<string>(["filter", "backdrop-filter"]);
 const STACKING_CHANGES: ReadonlySet<string> = new Set<string>([...TRANSFORMING, "transform-style", "opacity", "mix-blend-mode", "isolation", "clip-path", "mask", "mask-image",
@@ -243,6 +243,15 @@ export class DisplayTypes {
         }
         const style: CssValue | undefined = values["transform-style"];
         return style !== undefined && style.kind === "ident" && style.lower === "preserve-3d";
+    }
+
+    containsFixed(box: ElementBox): boolean {
+        // CSS Transforms 1 §3, CSS Containment 2 §3.2 and §3.4: a transform and layout or paint containment make the containing block of the fixed
+        // boxes inside, and Filter Effects 1 §5 a filter on any box "unless the element it applies to is a document root element".
+        const contained: number = this.containment(box.style.values, box.display, box.replaced) & (DisplayTypes.LAYOUT_CONTAINMENT | DisplayTypes.PAINT_CONTAINMENT);
+        const root: boolean = box.element !== undefined && box.pseudoElement === undefined && box.element.getParent() === undefined;
+        return contained !== 0 || (this.isTransformable(box.display, box.replaced) && this.isTransforming(box.style.values, root))
+            || (!root && this.isFiltering(box.style.values)) || this.changesContaining(box.style.values, box.display, box.replaced, true, root);
     }
 
     isFiltering(values: Readonly<Record<string, CssValue>>): boolean {

@@ -49,8 +49,7 @@ import { SvgStyles } from "./SvgStyles.js";
 const SCALE_STEPS: number = 4;
 const SVG_DEFINITIONS: DefinitionOverlay = { properties: SVG_PROPERTIES, types: SVG_TYPES, shorthands: [["marker", ["marker-start", "marker-mid", "marker-end"]]] };
 const SVG_NAMESPACE: string = "http://www.w3.org/2000/svg";
-const SVG_ROOT: string = "svg";
-const DISPLAY_NONE: CssValue = { kind: "ident", name: "none", lower: "none" };
+const SVG_ROOT: string = "svg";const DISPLAY_NONE: CssValue = { kind: "ident", name: "none", lower: "none" };
 const NO_DEPENDENCIES: ElementDependencies = { ids: [], elements: [] };
 
 export class SvgImage implements ImageFormat {
@@ -92,6 +91,13 @@ export class SvgImage implements ImageFormat {
     replaces(source: ElementSource): boolean {
         // SVG 2 §8.3: the image is an outermost svg element; another element of the namespace outside one is not drawn by itself.
         return source.element.getLocalName() === SVG_ROOT;
+    }
+
+    unclipped(href: string): boolean {
+        // SVG 2 §8.2: the overflow property of an svg element of the document says whether its viewport clips; a file referenced as
+        // an image is clipped to its box.
+        const source: ElementSource | undefined = this.images.source(href);
+        return source !== undefined && !this.painter.clips(source.style);
     }
 
     style(element: SourceElement, parent: ComputedStyle | undefined, root: ComputedStyle | undefined, viewport: Size, containers: () => Iterable<QueryContainer>): ComputedStyle {
@@ -147,9 +153,21 @@ export class SvgImage implements ImageFormat {
         return found === undefined ? undefined : this.painter.clipOutlines(found[1], found[0], place, boxes, rtl);
     }
 
+    shape(href: string, width: number, height: number): SvgPath | undefined {
+        // Motion Path 1 §2.1: the equivalent path of an SVG shape element, whose viewport is the coord box.
+        const found: readonly [XMLElement, SvgStyles] | undefined = this.target(href);
+        return found === undefined ? undefined : this.painter.referencedShape(found[0], found[1], width, height);
+    }
+
     private clipTarget(href: string, kind: string): readonly [XMLElement, SvgStyles] | undefined {
         // CSS Masking 1 §5.1: a reference to anything but a clipPath element applies no clipping, and §7.1 a reference to anything but a mask
-        // element or an image is a transparent layer; CSS Values 4 §4.5.1: a fragment-only URL names an element of the document.
+        // element or an image is a transparent layer.
+        const found: readonly [XMLElement, SvgStyles] | undefined = this.target(href);
+        return found === undefined || !found[1].isSvg(found[0], kind) ? undefined : found;
+    }
+
+    private target(href: string): readonly [XMLElement, SvgStyles] | undefined {
+        // CSS Values 4 §4.5.1: a fragment-only URL names an element of the document.
         const named: string = this.parameters.without(href);
         const hash: number = named.indexOf("#");
         if (hash < 0) {
@@ -165,7 +183,7 @@ export class SvgImage implements ImageFormat {
             const element: XMLElement | undefined = styles?.element(id);
             found = styles === undefined || element === undefined ? undefined : [element, styles];
         }
-        return found === undefined || !found[1].isSvg(found[0], kind) ? undefined : found;
+        return found;
     }
 
     private documentClip(id: string): readonly [XMLElement, SvgStyles] | undefined {
@@ -476,12 +494,18 @@ export class SvgImage implements ImageFormat {
         const form: PdfPage = this.document.startForm(width, height, true);
         this.drawing.add(href);
         let links: ReadonlyArray<readonly [PageRectangle, string, boolean]> = [];
+        let reach: Box = [0, 0, width, height];
         try {
-            links = this.painter.paint(styles, form, width, height, scale);
+            if (this.unclipped(href)) {
+                reach = this.painter.inkArea(styles, width, height);
+            }
+            links = this.painter.paint(styles, form, width, height, scale, reach);
         } finally {
             this.finished(href);
         }
-        const resource: ImageResource = this.document.finishForm(form, [0, 0, width, height], [1 / width, 0, 0, 1 / height, 0, 0]);
+        // The form's y goes up from the bottom of the viewport, which stays the unit square whatever the form holds beyond it.
+        const bounds: Box = [reach[0], height - reach[1] - reach[3], reach[2], reach[3]];
+        const resource: ImageResource = { ...this.document.finishForm(form, bounds, [1 / width, 0, 0, 1 / height, 0, 0]), width, height };
         if (links.length > 0) {
             // The link areas of the image are in its unit square, with v going down as in its viewport.
             resource.links = links.map(([area, name, internal]: readonly [PageRectangle, string, boolean]): readonly [PageRectangle, string, boolean] =>

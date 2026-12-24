@@ -14,18 +14,21 @@ import type { CssValue } from "../css/values/CssValue.js";
 import type { Box, Homography } from "../geometry/PathGeometry.js";
 import { PathGeometry } from "../geometry/PathGeometry.js";
 import { DisplayTypes } from "../pdf/DisplayTypes.js";
+import { MotionPath } from "../svg/MotionPath.js";
+import type { Placement } from "../svg/MotionPath.js";
 import type { Matrix4 } from "../svg/SvgGeometry.js";
 import { SvgGeometry } from "../svg/SvgGeometry.js";
 import type { BoxSizes, Transform } from "./BoxSizes.js";
 import type { BoxFragment } from "./Fragment.js";
 
-const OWN_TRANSFORMS: ReadonlyArray<string> = ["transform", "translate", "rotate", "scale"];
+const OWN_TRANSFORMS: ReadonlyArray<string> = ["transform", "translate", "rotate", "scale", "offset-path"];
 
 export class BoxTransforms {
 
     private readonly sizes: BoxSizes;
     private readonly geometry: SvgGeometry = new SvgGeometry();
     private readonly displays: DisplayTypes = new DisplayTypes();
+    private readonly motion: MotionPath = new MotionPath();
 
     constructor(sizes: BoxSizes) {
         this.sizes = sizes;
@@ -37,8 +40,17 @@ export class BoxTransforms {
         if (OWN_TRANSFORMS.every((property: string) => BoxTransforms.isNone(values[property])) || !this.displays.isTransformable(fragment.box.display, fragment.box.replaced)) {
             return undefined;
         }
-        const own: Matrix4 = this.geometry.spatial(values, this.reference(fragment, transform));
+        const reference: Box = this.reference(fragment, transform);
+        const own: Matrix4 = this.geometry.spatial(values, reference, this.placement(fragment, transform, reference));
         return view === undefined ? own : this.geometry.multiply4(view, own);
+    }
+
+    private placement(fragment: BoxFragment, transform: Transform, reference: Box): Placement | undefined {
+        if (fragment.motion === undefined) {
+            return undefined;
+        }
+        const area: readonly [number, number, number, number] = this.sizes.mapped(transform, fragment.inline, fragment.block, fragment.inlineSize, fragment.blockSize);
+        return this.motion.placement(fragment.box.style.values, [area[0], area[1], area[2], area[3]], reference, fragment.motion);
     }
 
     eye(fragment: BoxFragment, transform: Transform): Matrix4 | undefined {

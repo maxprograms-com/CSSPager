@@ -2,7 +2,7 @@
 <!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
 <task id="transform-elements">
     <title>Move, turn and scale elements</title>
-    <shortdesc>A transform moves, turns, scales or skews an element and everything inside it. You choose the functions, the point they turn and scale around, and the box that point is measured in.</shortdesc>
+    <shortdesc>A transform moves, turns, scales or skews an element and everything inside it. You choose the functions, the point they turn and scale around, and the box that point is measured in. An offset path places an element on a line, a curve or a shape.</shortdesc>
     <taskbody>
         <steps>
             <step id="write-a-transform">
@@ -118,6 +118,71 @@
 }
 </pre>
                 </stepxmp>
+            </step>
+            <step id="place-along-a-path">
+                <cmd>Place an element on a path</cmd>
+                <info>
+                    <p><codeph>offset-path</codeph> gives a path, and <codeph>offset-distance</codeph>, a length or a percentage of the path, puts the element that far along it. The element leaves its place without moving the elements around it, and it turns to follow the path. It works on the boxes of your document and on the elements of an SVG image. The coordinates of a path count from the top left corner of the containing block, at its border edge.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">badge {
+    position: absolute;
+    top: 0;
+    left: 0;
+    offset-path: path("M 40 120 C 40 20 260 20 260 120");
+    offset-distance: 50%;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <fig id="offset-path-samples">
+                        <title>One rectangle at three distances along a path</title>
+                        <image href="../images/effects-offset-path.svg" placement="break" scale="125">
+                            <alt>A dashed arch with a rectangle at its start, its top and its end. The rectangle stands on its side at both ends and lies level at the top, and a dot marks the point of each rectangle that is on the path.</alt>
+                        </image>
+                    </fig>
+                    <p>The path can be one of these:</p>
+                    <ul>
+                        <li><codeph>path()</codeph>, with SVG path data, or <codeph>shape()</codeph>.</li>
+                        <li>A basic shape: <codeph>circle()</codeph>, <codeph>ellipse()</codeph>, <codeph>inset()</codeph>, <codeph>polygon()</codeph>, <codeph>rect()</codeph> or <codeph>xywh()</codeph>. A circle starts at its rightmost point and goes clockwise.</li>
+                        <li>A box name, such as <codeph>border-box</codeph>, <codeph>padding-box</codeph> or <codeph>content-box</codeph>, which follows the edge of that box of the containing block, rounded corners included. A box name after a basic shape or a ray chooses the box that it is measured in.</li>
+                        <li><codeph>url()</codeph> with the <codeph>#id</codeph> of an SVG shape.</li>
+                        <li><codeph>ray()</codeph>, a straight line at an angle: <codeph>0deg</codeph> points up, and angles go clockwise.</li>
+                    </ul>
+                    <p>On a closed path, a distance before the start or past the end goes around it. On an open path, the element stops at the end. On a ray, it goes on in the same direction, and a percentage is a part of the length that a size keyword gives: <codeph>closest-side</codeph>, the initial one, <codeph>closest-corner</codeph>, <codeph>farthest-side</codeph>, <codeph>farthest-corner</codeph> or <codeph>sides</codeph>. <codeph>contain</codeph> in the ray keeps the element inside that length.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">marker {
+    position: absolute;
+    offset-path: ray(60deg);
+    offset-distance: 100px;
+    offset-rotate: 0deg;
+    offset-position: 50% 50%;
+}
+dot {
+    position: absolute;
+    offset-path: circle(60px at 150px 80px);
+    offset-distance: 25%;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>A ray, a circle or an ellipse without a place of its own starts at the point that <codeph>offset-position</codeph> gives: <codeph>normal</codeph>, the initial value, is the center of the containing block, <codeph>auto</codeph> is the place of the element, or you can write a position.</p>
+                    <p><codeph>offset-anchor</codeph> chooses the point of the element that goes on the path. With <codeph>auto</codeph>, the initial value, it is the <codeph>transform-origin</codeph>, which is the center of a box. <codeph>offset-rotate</codeph> turns the element: <codeph>auto</codeph>, the initial value, follows the path, <codeph>reverse</codeph> follows it the other way round, an angle turns the element by that angle whatever the path, and an angle after <codeph>auto</codeph> or <codeph>reverse</codeph> adds to the turn of the path.</p>
+                    <p>The shorthand <codeph>offset</codeph> sets the five properties: a position, the path with its distance and rotation, and after <codeph>/</codeph> the anchor.</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">tag {
+    position: absolute;
+    top: 0;
+    left: 0;
+    offset: path("M 50 80 H 250") 50% reverse / left top;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>A box with an offset path starts a stacking context and is the containing block of the positioned boxes inside it. CSSPager applies the path before <codeph>transform</codeph>, so both work together.</p>
+                </info>
             </step>
         </steps>
     </taskbody>

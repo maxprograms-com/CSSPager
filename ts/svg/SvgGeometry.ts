@@ -35,6 +35,7 @@ const ALIGNMENTS: ReadonlySet<string> = new Set<string>(["none", "xMinYMin", "xM
 const DEGREES: Readonly<Record<string, number>> = { deg: 1, grad: 0.9, rad: 180 / Math.PI, turn: 360 };
 const EPSILON: number = 1e-12;
 const W_LIMIT: number = PathGeometry.W_LIMIT;
+const CURVE_STEPS: number = 64;
 
 export class SvgGeometry extends PathGeometry {
 
@@ -124,7 +125,7 @@ export class SvgGeometry extends PathGeometry {
         return this.parse("M" + (cx + rx) + " " + cy + arc + cx + " " + (cy + ry) + arc + (cx - rx) + " " + cy + arc + cx + " " + (cy - ry) + arc + (cx + rx) + " " + cy + "Z");
     }
 
-    basicShape(value: CssValue, box: Box, rtl: boolean): readonly [SvgPath, boolean] | undefined {
+    basicShape(value: CssValue, box: Box, rtl: boolean, middle?: readonly [number, number]): readonly [SvgPath, boolean] | undefined {
         // CSS Shapes 1 §3.1: each shape in the coordinate system of the reference box, with its origin at the box's top
         // left corner and percentages of the box's size; the path is returned in the coordinates of the box's space.
         if (value.kind !== "function") {
@@ -140,7 +141,7 @@ export class SvgGeometry extends PathGeometry {
             case "ellipse": {
                 const tokens: ReadonlyArray<CssValue> = this.tokens(args[0]);
                 const at: number = tokens.findIndex((token: CssValue) => this.isKeyword(token, "at"));
-                const center: readonly [number, number] = at < 0 ? [width / 2, height / 2] : this.position(tokens.slice(at + 1), width, height, rtl);
+                const center: readonly [number, number] = at < 0 ? middle ?? [width / 2, height / 2] : this.position(tokens.slice(at + 1), width, height, rtl);
                 const size: ReadonlyArray<CssValue> = at < 0 ? tokens : tokens.slice(0, at);
                 const [rx, ry]: readonly [number, number] = this.radii(size, center, width, height, value.name.toLowerCase() === "circle");
                 data = rx > 0 && ry > 0 ? this.ellipsePath(center[0], center[1], rx, ry) : undefined;
@@ -1112,38 +1113,85 @@ export class SvgGeometry extends PathGeometry {
         return path.verbs.filter((verb: number) => verb === MOVE).length === 1 && path.verbs[path.verbs.length - 1] === CLOSE;
     }
 
-    length(path: SvgPath, tolerance: number): number {
+    length(path: SvgPath): number {
         // SVG 2 §9.6: a moveto has no length.
         let total: number = 0;
-        for (const [points] of this.flattened(path, tolerance, SvgGeometry.IDENTITY3)) {
-            for (let index: number = 1; index < points.length; index++) {
-                total += Math.hypot(points[index][0] - points[index - 1][0], points[index][1] - points[index - 1][1]);
+        this.segments(path, (verb: number, start: readonly [number, number], points: ReadonlyArray<number>) => {
+            if (verb === CURVE || verb === ARC_PART) {
+                const lengths: Float64Array = this.chordLengths(start, points);
+                total += lengths[lengths.length - 1];
+            } else if (verb !== MOVE) {
+                total += Math.hypot(points[0] - start[0], points[1] - start[1]);
             }
-        }
+        });
         return total;
     }
 
-    along(path: SvgPath, distance: number, tolerance: number): readonly [number, number, number] | undefined {
+    along(path: SvgPath, distance: number): readonly [number, number, number] | undefined {
         // The point at a distance along the path, and the direction of the path there in radians.
         let travelled: number = 0;
-        for (const [points] of this.flattened(path, tolerance, SvgGeometry.IDENTITY3)) {
-            for (let index: number = 1; index < points.length; index++) {
-                const from: readonly [number, number] = points[index - 1];
-                const to: readonly [number, number] = points[index];
-                const piece: number = Math.hypot(to[0] - from[0], to[1] - from[1]);
-                if (piece > 0 && travelled + piece >= distance) {
-                    const ratio: number = (distance - travelled) / piece;
-                    return [from[0] + (to[0] - from[0]) * ratio, from[1] + (to[1] - from[1]) * ratio, Math.atan2(to[1] - from[1], to[0] - from[0])];
-                }
-                travelled += piece;
+        let found: readonly [number, number, number] | undefined;
+        this.segments(path, (verb: number, start: readonly [number, number], points: ReadonlyArray<number>) => {
+            if (verb === MOVE || found !== undefined) {
+                return;
             }
-        }
-        return undefined;
+            const lengths: Float64Array | undefined = verb === CURVE || verb === ARC_PART ? this.chordLengths(start, points) : undefined;
+            const piece: number = lengths === undefined ? Math.hypot(points[0] - start[0], points[1] - start[1]) : lengths[lengths.length - 1];
+            if (piece > 0 && travelled + piece >= distance) {
+                const inside: number = distance - travelled;
+                if (lengths === undefined) {
+                    const ratio: number = inside / piece;
+                    found = [start[0] + (points[0] - start[0]) * ratio, start[1] + (points[1] - start[1]) * ratio,
+                        Math.atan2(points[1] - start[1], points[0] - start[0])];
+                } else {
+                    found = this.onCurve(start, points, this.parameterAt(lengths, inside));
+                }
+            }
+            travelled += piece;
+        });
+        return found;
     }
 
-    spatial(values: Readonly<Record<string, CssValue>>, reference: Box): Matrix4 {
+    private chordLengths(start: readonly [number, number], points: ReadonlyArray<number>): Float64Array {
+        // The length of a cubic up to each of its parameter steps.
+        const lengths: Float64Array = new Float64Array(CURVE_STEPS + 1);
+        let fromX: number = start[0];
+        let fromY: number = start[1];
+        for (let step: number = 1; step <= CURVE_STEPS; step++) {
+            const [x, y]: readonly [number, number, number] = this.onCurve(start, points, step / CURVE_STEPS);
+            lengths[step] = lengths[step - 1] + Math.hypot(x - fromX, y - fromY);
+            fromX = x;
+            fromY = y;
+        }
+        return lengths;
+    }
+
+    private parameterAt(lengths: Float64Array, distance: number): number {
+        let step: number = 1;
+        while (step < CURVE_STEPS && lengths[step] < distance) {
+            step++;
+        }
+        const chord: number = lengths[step] - lengths[step - 1];
+        return (step - 1 + (chord > 0 ? Math.max(0, distance - lengths[step - 1]) / chord : 0)) / CURVE_STEPS;
+    }
+
+    private onCurve(start: readonly [number, number], points: ReadonlyArray<number>, t: number): readonly [number, number, number] {
+        // SVG 2 §9.4: the direction of a curve is its tangent; where control points coincide it is taken from the next one.
+        const u: number = 1 - t;
+        const x: number = u * u * u * start[0] + 3 * u * u * t * points[0] + 3 * u * t * t * points[2] + t * t * t * points[4];
+        const y: number = u * u * u * start[1] + 3 * u * u * t * points[1] + 3 * u * t * t * points[3] + t * t * t * points[5];
+        let dx: number = u * u * (points[0] - start[0]) + 2 * u * t * (points[2] - points[0]) + t * t * (points[4] - points[2]);
+        let dy: number = u * u * (points[1] - start[1]) + 2 * u * t * (points[3] - points[1]) + t * t * (points[5] - points[3]);
+        if (Math.abs(dx) < EPSILON && Math.abs(dy) < EPSILON) {
+            dx = t < 0.5 ? points[2] - start[0] : points[4] - points[0];
+            dy = t < 0.5 ? points[3] - start[1] : points[5] - points[1];
+        }
+        return [x, y, Math.atan2(dy, dx)];
+    }
+
+    spatial(values: Readonly<Record<string, CssValue>>, reference: Box, placement?: { x: number; y: number; angle: number; anchor?: readonly [number, number] }): Matrix4 {
         // CSS Transforms 2 §6: translate to the transform origin, then by translate, rotate, scale and the transform list,
-        // then back; percentages refer to the reference box.
+        // then back; percentages refer to the reference box. Motion Path 1 §1.1 puts the offset transform before the list.
         const origin: readonly [number, number, number] = this.origin(values["transform-origin"], reference);
         let matrix: Matrix4 = this.translation4(origin[0], origin[1], origin[2]);
         const translate: ReadonlyArray<CssValue> = this.listOf(values["translate"]);
@@ -1154,6 +1202,13 @@ export class SvgGeometry extends PathGeometry {
         const scale: ReadonlyArray<CssValue> = this.listOf(values["scale"]);
         if (scale.length > 0) {
             matrix = this.multiply4(matrix, this.scaling4(this.factor(scale[0]), this.factor(scale[scale.length > 1 ? 1 : 0]), scale.length > 2 ? this.factor(scale[2]) : 1));
+        }
+        if (placement !== undefined) {
+            // §2.7: the anchor point goes to the offset position and the element turns about it.
+            const anchor: readonly [number, number] = placement.anchor ?? [origin[0], origin[1]];
+            matrix = this.multiply4(matrix, this.translation4(placement.x - origin[0], placement.y - origin[1], 0));
+            matrix = this.multiply4(matrix, this.rotation4(0, 0, 1, placement.angle));
+            matrix = this.multiply4(matrix, this.translation4(origin[0] - anchor[0], origin[1] - anchor[1], 0));
         }
         for (const item of this.listOf(values["transform"])) {
             if (item.kind === "function") {
@@ -1453,7 +1508,7 @@ export class SvgGeometry extends PathGeometry {
         return value.kind === "percentage" ? value.value / 100 : this.pixels(value, 0);
     }
 
-    private degrees(value: CssValue | undefined): number {
+    degrees(value: CssValue | undefined): number {
         if (value === undefined) {
             return 0;
         }

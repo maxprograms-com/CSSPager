@@ -191,12 +191,13 @@ export class PdfGenerator {
             document.setProgression(setup.recto === "left");
             this.settleTexts(setup);
             // CSS Content 3 §2.6: the page of a target is known only from a layout, so the layout that shows it comes after; so are the last page
-            // that float-defer counts from (CSS Page Floats 3 §5.1) and the static position that a fixed box keeps on every page (CSS Position 3 §3.1).
+            // that float-defer counts from (CSS Page Floats 3 §5.1) and the static positions of fixed boxes and of absolute boxes that
+            // start on the first page (CSS Position 3 §3.5.2).
             const ends: Map<number, Candidate> = new Map<number, Candidate>();
             // The string() values that pages laid out while earlier pages were held show, once those pages are final (CSS Fragmentation 4 §5.5).
             const heldStrings: Map<TextSequence, Array<string>> = new Map<TextSequence, Array<string>>();
             let previous: PageDriver | undefined;
-            if (references.showsPages || input.pageFootnotes || setup.builder.deferredFloats || setup.layout.usesStaticFixed(setup.boxes)) {
+            if (references.showsPages || input.pageFootnotes || setup.builder.deferredFloats || setup.layout.usesStaticPlaces(setup.boxes)) {
                 previous = new PageDriver(setup, document, ends, heldStrings);
                 previous.run(false, false);
                 setup.builder.labelStrings = previous.labelStrings;

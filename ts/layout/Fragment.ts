@@ -11,6 +11,7 @@
  *******************************************************************************/
 
 import type { ElementBox, InlineSequence, RubyColumn, TextRun } from "../pdf/BoxTree.js";
+import type { MotionFrame } from "../svg/MotionPath.js";
 import type { UsedSizes } from "./BoxSizes.js";
 
 export type Sides = readonly [number, number, number, number];
@@ -54,6 +55,7 @@ export interface BreakToken {
     discards?: ElementBox;
     spanner?: boolean;
     continues?: boolean;
+    flowed?: number;
 }
 
 export interface PositionedCarry {
@@ -119,6 +121,7 @@ export interface BoxFragment {
     cells?: Array<ObjectArea>;
     unrendered?: boolean;
     textClip?: LineFragment;
+    motion?: MotionFrame;
 }
 
 export interface TextPiece {

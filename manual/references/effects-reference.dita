@@ -178,6 +178,48 @@
                             <entry><codeph>none</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-transforms-2/#individual-transforms" scope="external" format="html">CSS Transforms 2 §5</xref></entry>
                         </row>
+                        <row>
+                            <entry><codeph>offset-path</codeph></entry>
+                            <entry>Gives the path that places an element.</entry>
+                            <entry><codeph>none</codeph>, <codeph>ray()</codeph>, a basic shape, <codeph>url()</codeph> of an SVG shape, or a box name</entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/motion-1/#offset-path-property" scope="external" format="html">Motion Path 1 §2.1</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>offset-distance</codeph></entry>
+                            <entry>Sets how far along the path the element is.</entry>
+                            <entry>A length or a percentage</entry>
+                            <entry><codeph>0</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/motion-1/#offset-distance-property" scope="external" format="html">Motion Path 1 §2.2</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>offset-position</codeph></entry>
+                            <entry>Sets the point where a path without a position of its own starts.</entry>
+                            <entry><codeph>normal</codeph>, <codeph>auto</codeph> or a position</entry>
+                            <entry><codeph>normal</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/motion-1/#offset-position-property" scope="external" format="html">Motion Path 1 §2.3</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>offset-anchor</codeph></entry>
+                            <entry>Chooses the point of the element that goes on the path.</entry>
+                            <entry><codeph>auto</codeph> or a position</entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/motion-1/#offset-anchor-property" scope="external" format="html">Motion Path 1 §2.4</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>offset-rotate</codeph></entry>
+                            <entry>Turns the element with the path or by an angle.</entry>
+                            <entry><codeph>auto</codeph>, <codeph>reverse</codeph>, an angle, or <codeph>auto</codeph> or <codeph>reverse</codeph> with an angle</entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/motion-1/#offset-rotate-property" scope="external" format="html">Motion Path 1 §2.5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>offset</codeph></entry>
+                            <entry>Shorthand for the five offset properties.</entry>
+                            <entry>A position, a path, a distance and a rotation, then <codeph>/</codeph> and an anchor</entry>
+                            <entry>The initial values of the five</entry>
+                            <entry><xref href="https://www.w3.org/TR/motion-1/#offset-shorthand" scope="external" format="html">Motion Path 1 §2.6</xref></entry>
+                        </row>
                     </tbody>
                 </tgroup>
             </table>

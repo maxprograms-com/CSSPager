@@ -108,7 +108,7 @@ export interface ImageFormat {
     pseudo?(element: SourceElement, name: string, holds: (queries: ReadonlyArray<ContainerQuery>) => boolean): Map<string, DeclaredValue>;
     viewportUsed?(): boolean;
     content?(read: ImageReader, href: string): readonly [number, number] | undefined;
-    unclipped?(): boolean;
+    unclipped?(href: string): boolean;
     glyph?(href: string, data: Buffer, id: string, size: number, scale: number, host: ComputedStyle, pdf: PdfPage, ctm: readonly [number, number, number, number, number, number],
         growth: number): readonly [number, number, number, number] | undefined;
     clip?(href: string, pdf: PdfPage, place: readonly [number, number, number, number], area: readonly [number, number, number, number],
@@ -117,6 +117,7 @@ export interface ImageFormat {
         boxes: (kind: string) => readonly [number, number, number, number] | undefined, scale: number): readonly [ImageResource, boolean, boolean] | null | undefined;
     clipOutlines?(href: string, place: readonly [number, number, number, number], boxes: (kind: string) => readonly [number, number, number, number] | undefined,
         rtl: boolean): Array<Array<readonly [PathData, boolean]>> | null | undefined;
+    shape?(href: string, width: number, height: number): PathData | undefined;
     filter?(value: CssValue, style: ComputedStyle, box: readonly [number, number, number, number], source: readonly [PdfPage, readonly [number, number, number, number, number, number]],
         area: readonly [number, number, number, number], backdrop: readonly [PdfPage, readonly [number, number, number, number, number, number]] | undefined,
         scale: number, mirror: readonly [number, number, number, number] | undefined): ImageResource | null | undefined;
@@ -271,6 +272,16 @@ export class ImageFormats {
         rtl: boolean): Array<Array<readonly [PathData, boolean]>> | null | undefined {
         for (const registration of new Set<Registration>(this.elementFormats.values())) {
             const result: Array<Array<readonly [PathData, boolean]>> | null | undefined = this.instance(registration).clipOutlines?.(href, place, boxes, rtl);
+            if (result !== undefined) {
+                return result;
+            }
+        }
+        return undefined;
+    }
+
+    shape(href: string, width: number, height: number): PathData | undefined {
+        for (const registration of new Set<Registration>(this.elementFormats.values())) {
+            const result: PathData | undefined = this.instance(registration).shape?.(href, width, height);
             if (result !== undefined) {
                 return result;
             }
@@ -523,7 +534,7 @@ export class ImageFormats {
     }
 
     unclipped(href: string): boolean {
-        return this.format(href)?.unclipped?.() === true;
+        return this.format(href)?.unclipped?.(href) === true;
     }
 
     image(href: string, drawing: ImageDrawing): ImageResource | undefined {

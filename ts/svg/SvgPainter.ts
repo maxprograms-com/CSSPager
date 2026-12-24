@@ -37,6 +37,8 @@ import type { ImageResource, PageRectangle } from "../writer/PdfPage.js";
 import { PdfPage } from "../writer/PdfPage.js";
 import type { ColorStop, PdfShadings, ShadingRepeat, ShadingResource } from "../writer/PdfShadings.js";
 import { PdfSyntax } from "../writer/PdfSyntax.js";
+import { MotionPath } from "./MotionPath.js";
+import type { MotionFrame, Placement } from "./MotionPath.js";
 import type { Box, Facet, Homography, Matrix, Matrix4, SvgPath } from "./SvgGeometry.js";
 import { SvgGeometry } from "./SvgGeometry.js";
 import { SvgElementImages } from "./SvgElementImages.js";
@@ -72,7 +74,7 @@ const DEFAULT_VIEWPORT: readonly [number, number] = [300, 150];
 const CONTAINERS: ReadonlySet<string> = new Set<string>(["svg", "g", "a", "switch"]);
 const RENDERABLE: ReadonlySet<string> = new Set<string>([...CONTAINERS, ...SHAPES, "use", "image", "text"]);
 const STACKING_PROPERTIES: ReadonlyArray<string> = ["clip-path", "mask", "mask-image", "mask-border", "mask-border-source", "filter", "transform", "translate",
-    "rotate", "scale", "perspective"];
+    "rotate", "scale", "offset-path", "perspective"];
 const REFERRING_PROPERTIES: ReadonlyArray<string> = ["mask-image", "mask", "mask-border-source", "clip-path", "fill", "stroke", "marker-start", "marker-mid",
     "marker-end"];
 const REFERRING_ELEMENTS: ReadonlySet<string> = new Set<string>(["use", "pattern", "linearGradient", "radialGradient", "textPath"]);
@@ -119,6 +121,7 @@ export class SvgPainter {
     private colors: ColorOutput;
     private readonly images: SvgImage;
     private readonly geometry: SvgGeometry = new SvgGeometry();
+    private readonly motion: MotionPath = new MotionPath();
     private readonly parameters: LinkParameters = new LinkParameters();
     private readonly text: SvgText;
     private readonly filter: SvgFilter;
@@ -138,7 +141,7 @@ export class SvgPainter {
         this.luminance = new LuminanceMasks(document, formats);
     }
 
-    paint(styles: SvgStyles, pdf: PdfPage, width: number, height: number, scale: number): ReadonlyArray<readonly [PageRectangle, string, boolean]> {
+    paint(styles: SvgStyles, pdf: PdfPage, width: number, height: number, scale: number, reach: Box = [0, 0, width, height]): ReadonlyArray<readonly [PageRectangle, string, boolean]> {
         // SVG 2 §8.4: the initial user space has its origin at the top left with y down, in a form drawn upside down; an
         // image inside another one gives the painter back to the outer image when it is drawn.
         styles.setViewport(width, height);
@@ -153,7 +156,7 @@ export class SvgPainter {
         this.ctm = SvgGeometry.IDENTITY;
         this.origin = SvgGeometry.IDENTITY;
         try {
-            this.withProfiles(styles, () => this.inDocument(styles, width, height, undefined, undefined, () => this.drawIn(pdf, [1, 0, 0, -1, 0, height], [0, 0, width, height], () =>
+            this.withProfiles(styles, () => this.inDocument(styles, width, height, undefined, undefined, () => this.drawIn(pdf, [1, 0, 0, -1, 0, height], this.geometry.transformBox([1, 0, 0, -1, 0, height], reach), () =>
                 this.effects(node, style, SvgGeometry.IDENTITY, () => this.viewport(node, style, [0, 0, width, height], undefined)), SvgGeometry.IDENTITY)));
             return this.links;
         } finally {
@@ -246,6 +249,28 @@ export class SvgPainter {
             this.scale = saved;
         }
         return box === undefined ? undefined : [Math.max(0, box[0] + box[2]), Math.max(0, box[1] + box[3])];
+    }
+
+    inkArea(styles: SvgStyles, width: number, height: number): Box {
+        // SVG 2 §8.2: with overflow visible the content shows outside the viewport, so the drawing reaches as far as its decorated box.
+        styles.setViewport(width, height);
+        const node: SvgNode = styles.rootNode();
+        const style: ComputedStyle = styles.style(node);
+        const viewport: Box = [0, 0, width, height];
+        let area: Box = viewport;
+        this.inDocument(styles, width, height, undefined, undefined, () => {
+            const placement: readonly [Matrix, number, number] | undefined = this.placement(node.element, viewport, undefined);
+            if (placement === undefined) {
+                return;
+            }
+            this.inDocument(styles, placement[1], placement[2], undefined, undefined, () => {
+                const content: Box | undefined = this.childrenBox(node, style, "decorated");
+                if (content !== undefined) {
+                    area = this.geometry.union(this.geometry.transformBox(placement[0], content), viewport) ?? viewport;
+                }
+            });
+        });
+        return area;
     }
 
     isElementSource(styles: SvgStyles, element: XMLElement): boolean {
@@ -738,7 +763,7 @@ export class SvgPainter {
         return [matrix, viewBox?.[2] ?? box[2], viewBox?.[3] ?? box[3]];
     }
 
-    private clips(style: ComputedStyle): boolean {
+    clips(style: ComputedStyle): boolean {
         return CLIPPING_OVERFLOW.has(this.keyword(style.values["overflow-x"]) ?? "") || CLIPPING_OVERFLOW.has(this.keyword(style.values["overflow-y"]) ?? "");
     }
 
@@ -1221,11 +1246,37 @@ export class SvgPainter {
         // CSS Transforms 2 §11: on clipPath, the gradients and pattern a transform with three-dimensional functions is ignored.
         const values: Readonly<Record<string, CssValue>> = style.values;
         if (node.element === this.untransformed || this.boxless(style)
-            || ["transform", "translate", "rotate", "scale"].every((property: string) => values[property] === undefined || this.keyword(values[property]) === "none")) {
+            || ["transform", "translate", "rotate", "scale", "offset-path"].every((property: string) => values[property] === undefined || this.keyword(values[property]) === "none")) {
             return SvgGeometry.IDENTITY4;
         }
-        const matrix: Matrix4 = this.geometry.spatial(values, this.reference(node, style));
+        const reference: Box = this.reference(node, style);
+        const matrix: Matrix4 = this.geometry.spatial(values, reference, this.motionPlacement(node, style, reference));
         return FLAT_TRANSFORMS.has(this.styles.localName(node.element)) && !this.geometry.planar(matrix) ? SvgGeometry.IDENTITY4 : matrix;
+    }
+
+    private motionPlacement(node: SvgNode, style: ComputedStyle, reference: Box): Placement | undefined {
+        // Motion Path 1 §2.1: in SVG every coord box is the view box; the box of the element is its object bounding box.
+        const value: CssValue | undefined = style.values["offset-path"];
+        if (!MotionPath.moves(value)) {
+            return undefined;
+        }
+        const border: Box = this.ownBox(node, style, "fill") ?? [0, 0, 0, 0];
+        const frame: MotionFrame = { area: [-border[0], -border[1], this.width, this.height], radii: [] };
+        const url: string | undefined = MotionPath.url(value);
+        const target: readonly [XMLElement, SvgStyles] | undefined = url === undefined ? undefined : this.lookup(url);
+        const shape: SvgPath | undefined = target === undefined ? undefined : this.referencedShape(target[0], target[1], this.width, this.height);
+        if (shape !== undefined) {
+            frame.shape = shape;
+        }
+        return this.motion.placement(style.values, border, reference, frame);
+    }
+
+    referencedShape(element: XMLElement, styles: SvgStyles, width: number, height: number): SvgPath | undefined {
+        if (!styles.isSvg(element) || !SHAPES.has(styles.localName(element))) {
+            return undefined;
+        }
+        const [node, style]: readonly [SvgNode, ComputedStyle] = styles.placed(element);
+        return this.shapePath(node, style, styles, width, height);
     }
 
     private transform(node: SvgNode, style: ComputedStyle): Matrix {
@@ -1644,9 +1695,9 @@ export class SvgPainter {
         return [merged, ((offset - shift) % total + total) % total];
     }
 
-    shapePath(node: SvgNode, style: ComputedStyle, styles: SvgStyles): SvgPath | undefined {
+    shapePath(node: SvgNode, style: ComputedStyle, styles: SvgStyles, width: number = this.width, height: number = this.height): SvgPath | undefined {
         let path: SvgPath | undefined;
-        this.inDocument(styles, this.width, this.height, this.context, this.contextBox, () => {
+        this.inDocument(styles, width, height, this.context, this.contextBox, () => {
             path = this.path(node, style);
         });
         return path;
@@ -1684,9 +1735,9 @@ export class SvgPainter {
         if (pathLength === 0 && path !== undefined) {
             // §9.6.1: "A value of zero scaled infinitely must remain zero", and the rest become +Infinity, so the first length
             // above zero never ends.
-            return lengths.findIndex((length: number) => length > 0) % 2 === 0 ? undefined : [[0, this.geometry.length(path, this.tolerance()) + 1], 0];
+            return lengths.findIndex((length: number) => length > 0) % 2 === 0 ? undefined : [[0, this.geometry.length(path) + 1], 0];
         }
-        const scale: number = pathLength !== undefined && pathLength > 0 && path !== undefined ? this.geometry.length(path, this.tolerance()) / pathLength : 1;
+        const scale: number = pathLength !== undefined && pathLength > 0 && path !== undefined ? this.geometry.length(path) / pathLength : 1;
         return this.withoutEmptyDashes(lengths.map((length: number) => length * scale), this.styles.pixels(style.values["stroke-dashoffset"], diagonal) * scale, style);
     }
 

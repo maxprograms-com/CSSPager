@@ -28,6 +28,8 @@ import { AnchorPositioning } from "./AnchorPositioning.js";
 import { BoxSizes } from "./BoxSizes.js";
 import { BlockStep } from "./BlockStep.js";
 import { BoxTransforms } from "./BoxTransforms.js";
+import { MotionContainers } from "./MotionContainers.js";
+import type { MotionHolder } from "./MotionContainers.js";
 import { ContentAlignment } from "./ContentAlignment.js";
 import { Exclusions } from "./Exclusions.js";
 import { FlexLayout } from "./FlexLayout.js";
@@ -121,6 +123,7 @@ interface ColumnSet {
     floatColumns: Array<number>;
     token?: BreakToken;
     extent: number;
+    natural: number;
     height: number;
 }
 
@@ -366,6 +369,7 @@ export class BlockLayout {
     private readonly columnMeasures: WeakMap<ElementBox, Map<string, number>> = new WeakMap<ElementBox, Map<string, number>>();
     private allowedKinds?: ReadonlyArray<string>;
     private readonly images: ImageFormats;
+    private readonly motion: MotionContainers;
     readonly tables: TableLayout = new TableLayout(this, this.sizes);
     private readonly flexes: FlexLayout = new FlexLayout(this, this.sizes);
     private readonly grids: GridLayout = new GridLayout(this, this.sizes);
@@ -424,6 +428,15 @@ export class BlockLayout {
     private readonly fixedStatic: Map<ElementBox, readonly [number, number, number, number, number]> = new Map<ElementBox, readonly [number, number, number, number, number]>();
     private readonly fixedKnown: Map<ElementBox, readonly [number, number, number, number, number]> = new Map<ElementBox, readonly [number, number, number, number, number]>();
     private fixedRoot?: ElementBox;
+    private readonly initialStatic: Map<ElementBox, readonly [number, number, number, number, number]> = new Map<ElementBox, readonly [number, number, number, number, number]>();
+    private readonly initialKnown: Map<ElementBox, readonly [number, number, number, number, number]> = new Map<ElementBox, readonly [number, number, number, number, number]>();
+    private readonly initialPaths: Map<ElementBox, ReadonlyArray<ElementBox>> = new Map<ElementBox, ReadonlyArray<ElementBox>>();
+    private initialRoot?: ElementBox;
+    private flowOffset: number = 0;
+    private initialArea?: BoxFragment;
+    private pageAnchors: Map<number, ReadonlyMap<ElementBox, [number, number, number, number]>> = new Map<number, ReadonlyMap<ElementBox, [number, number, number, number]>>();
+    private knownAnchors: Map<number, ReadonlyMap<ElementBox, [number, number, number, number]>> = new Map<number, ReadonlyMap<ElementBox, [number, number, number, number]>>();
+    private readonly placedAnchors: Map<ElementBox, [number, number, number, number]> = new Map<ElementBox, [number, number, number, number]>();
     private fixedList: ReadonlyArray<ElementBox> = [];
     private readonly fixedPaths: Map<ElementBox, ReadonlyArray<ElementBox>> = new Map<ElementBox, ReadonlyArray<ElementBox>>();
     private readonly boxOrder: Map<ElementBox, number> = new Map<ElementBox, number>();
@@ -452,6 +465,7 @@ export class BlockLayout {
 
     constructor(metrics: FontMetrics, text: InlineTextBuilder, images: ImageFormats, contents?: ContainerContents) {
         this.images = images;
+        this.motion = new MotionContainers(this.sizes, images);
         this.inline = new InlineLayout(metrics, this.sizes, text, this);
         this.shapeInside = new ShapeInside(this.inline, this.sizes);
         if (contents !== undefined) {
@@ -578,10 +592,19 @@ export class BlockLayout {
         fragment.block = fragment.marginBefore === undefined ? 0 : fragment.marginBefore[0] + fragment.marginBefore[1];
         const taken: Candidate | undefined = this.tokenCandidate([], fragment.token, APPEAL_PERFECT);
         this.carryIn(fragment, token, PAGE_CONTEXT, space);
-        // CSS 2 §10.1 and CSS Paged Media 3 §3.2: an absolutely positioned box that no box contains takes the page area, on its own page as
-        // CSS Position 3 §3.5.3 allows; the fixed boxes take the page area of each page, which fixedPage() gives them.
+        // CSS Position 3 §3.5.3: a box is positioned against its containing block "as if the flow were continuous", and the initial one is
+        // the first page area, so insets and anchors count from there; a static position is on the page of its element.
+        this.flowOffset = token?.flowed ?? 0;
+        if (token === undefined) {
+            this.initialAbsolutes(fragment, origin ?? [0, 0]);
+        }
         this.pageAbsolutes(fragment, origin ?? [0, 0]);
+        this.recordAnchors(fragment, origin ?? [0, 0]);
         this.carryOut(fragment);
+        if (fragment.token !== undefined) {
+            // What overflows the first page is measured from its whole area, and from a later one in the space that its layout had.
+            fragment.token.flowed = this.flowOffset + (token === undefined ? this.pageArea[1] : space);
+        }
         this.overflows = [];
         const earlier: Candidate | undefined = taken !== undefined && state.best !== undefined && this.sameCandidate(state.best, taken) ? state.prior : state.best;
         if (taken === undefined) {
@@ -2529,6 +2552,7 @@ export class BlockLayout {
             delete this.anchorNames;
             delete this.anchorOwners;
             delete this.elementOwners;
+            delete this.initialRoot;
             this.tables.forget();
         }
         // CSS Regions 1 §3.3: the content of a region is the part of its named flow that the regions before it did not take, laid out below.
@@ -3867,7 +3891,7 @@ export class BlockLayout {
         } else {
             // The balanced height follows from the content, and the room left decides only when that height does not fit; so the search runs
             // over what the columns hold in that room, and the room limits the result.
-            const total: number = lay(Math.min(room * columns.count, COLUMN_EXTENT), false).extent;
+            const total: number = lay(Math.min(room * columns.count, COLUMN_EXTENT), false).natural;
             if (columns.fill === "auto" && !balanced) {
                 height = total;
             } else {
@@ -3931,6 +3955,7 @@ export class BlockLayout {
         let waiting: Array<readonly [ElementBox, number]> = [...(incoming?.floats ?? [])];
         const done: Set<ElementBox> = new Set<ElementBox>(waiting.map((entry: readonly [ElementBox, number]) => entry[0]));
         let current: BreakToken | undefined = incoming;
+        let natural: number = 0;
         this.columnDepth++;
         const outerSpanning: { columns: Columns; root: ElementBox } | undefined = this.spanning;
         this.spanning = { columns, root: content };
@@ -4008,6 +4033,14 @@ export class BlockLayout {
                         waiting.push([anchor, index + 1]);
                     }
                 }
+                // A block-end float sits against whatever height is tried, so the height the column needs counts its room, not its place.
+                const area: FloatArea = this.floatStack.arrange(placed, columns.width, height);
+                natural = Math.max(natural, fragment.block + this.contentEnd(fragment) + height - area.blockStart - area.blockSize);
+                for (const float of placed) {
+                    if (float.side !== BoxSizes.BLOCK_END) {
+                        natural = Math.max(natural, float.fragment.block - float.before + float.blockSize);
+                    }
+                }
                 const columnStart: number = columns.lead + index * (columns.width + columns.gap + columns.spread);
                 fragment.inline += columnStart;
                 fragments.push(fragment);
@@ -4047,7 +4080,7 @@ export class BlockLayout {
         for (const float of floats) {
             extent = Math.max(extent, float.block + float.blockSize + (float.marginAfter === undefined ? 0 : float.marginAfter[0] + float.marginAfter[1]));
         }
-        const set: ColumnSet = { fragments, floats, floatColumns, extent, height: extent };
+        const set: ColumnSet = { fragments, floats, floatColumns, extent, natural, height: extent };
         if (current !== undefined) {
             if (waiting.length > 0) {
                 current.floats = waiting.map((entry: readonly [ElementBox, number]): readonly [ElementBox, number] => [entry[0], Math.max(0, entry[1] - columns.count)]);
@@ -4772,21 +4805,163 @@ export class BlockLayout {
         this.positioned(fragment, true);
     }
 
-    usesStaticFixed(root: ElementBox): boolean {
-        // CSS 2 §10.3.7 and §10.6.4: a box with both insets of an axis auto is placed at its static position, which a fixed box keeps on the
-        // pages that come before its element, so a layout before the painted one finds it.
+    usesStaticPlaces(root: ElementBox): boolean {
+        // CSS 2 §10.3.7 and §10.6.4: a box with both insets of an axis auto is placed at its static position, which a fixed box, or one that
+        // starts from the first page, needs on pages that come before its element, so a layout before the painted one finds it.
         const frame: number = this.sizes.frame(root.style);
         const unset: (box: ElementBox, start: number, end: number) => boolean = (box: ElementBox, start: number, end: number): boolean =>
             this.sizes.inset(box.style, start, 0, frame) === undefined && this.sizes.inset(box.style, end, 0, frame) === undefined;
-        return this.fixedBoxes(root).some((box: ElementBox) => unset(box, BoxSizes.INLINE_START, BoxSizes.INLINE_END) || unset(box, BoxSizes.BLOCK_START, BoxSizes.BLOCK_END));
+        return this.fixedBoxes(root).some((box: ElementBox) => unset(box, BoxSizes.INLINE_START, BoxSizes.INLINE_END) || unset(box, BoxSizes.BLOCK_START, BoxSizes.BLOCK_END))
+            || [...this.initialBoxes(root)].some(([box, path]: readonly [ElementBox, ReadonlyArray<ElementBox>]) =>
+                this.anchored(box) || unset(box, BoxSizes.INLINE_START, BoxSizes.INLINE_END) || this.mayDrop(path));
     }
 
-    startFixed(): void {
+    private mayDrop(path: ReadonlyArray<ElementBox>): boolean {
+        // CSS Overflow 4 §5.3 and §4: an ancestor may discard or clamp away the element, which only a layout that reaches it shows.
+        return path.slice(0, -1).some((box: ElementBox) => this.discards(box) || this.keyword(box.style.values["continue"]) === "collapse");
+    }
+
+    startStaticPlaces(): void {
         // Each layout finds the static positions again, and until it does those of the layout before stand.
         for (const [box, place] of this.fixedStatic) {
             this.fixedKnown.set(box, place);
         }
         this.fixedStatic.clear();
+        for (const [box, place] of this.initialStatic) {
+            this.initialKnown.set(box, place);
+        }
+        this.initialStatic.clear();
+        this.knownAnchors = this.pageAnchors;
+        this.pageAnchors = new Map<number, ReadonlyMap<ElementBox, [number, number, number, number]>>();
+    }
+
+    private initialBoxes(root: ElementBox): ReadonlyMap<ElementBox, ReadonlyArray<ElementBox>> {
+        // The boxes that the initial containing block holds and that are placed from its own edges, with their paths from the root.
+        if (this.initialRoot !== root) {
+            this.initialPaths.clear();
+            if (!this.fixedContainer(root) && !this.absoluteContainer(root)) {
+                this.findInitial(root, [root], this.sizes.frame(root.style));
+            }
+            this.initialRoot = root;
+        }
+        return this.initialPaths;
+    }
+
+    private findInitial(box: ElementBox, path: Array<ElementBox>, frame: number): void {
+        for (const child of box.children) {
+            // GCPM 3 §1.2.1 and §2.2 take running elements and footnotes out of the flow that the page areas of the document hold.
+            if (child.kind !== "box" || child.placement === "running" || child.placement === "footnote") {
+                continue;
+            }
+            if (child.placement === "absolute" && (this.anchored(child) || this.sizes.inset(child.style, BoxSizes.BLOCK_START, 0, frame) !== undefined
+                || this.sizes.inset(child.style, BoxSizes.BLOCK_END, 0, frame) !== undefined)) {
+                this.initialPaths.set(child, [...path, child]);
+            }
+            if (!child.replaced && !this.fixedContainer(child) && !this.absoluteContainer(child)) {
+                path.push(child);
+                this.findInitial(child, path, frame);
+                path.pop();
+            }
+        }
+    }
+
+    private anchored(box: ElementBox): boolean {
+        const style: ComputedStyle = box.style;
+        const own: number = this.sizes.frame(style);
+        const frame: number = this.rootBox === undefined ? own : this.sizes.frame(this.rootBox.style);
+        return style.anchorOwner !== undefined || style.positionOptions !== undefined
+            || this.anchorRules.area(style.values["position-area"], frame, own) !== undefined
+            || this.anchorRules.alignment(style.values["justify-self"], true, frame, own).kind === "anchor-center"
+            || this.anchorRules.alignment(style.values["align-self"], false, frame, own).kind === "anchor-center";
+    }
+
+    private pageContainer(fragment: BoxFragment, origin: readonly [number, number]): ChainPart {
+        // The page area as the containing block of the boxes that the root's fragment holds.
+        const area: readonly [number, number] = this.pageArea;
+        const children: Array<BoxFragment | LineFragment> = fragment.children ?? [];
+        fragment.children = children;
+        const container: BoxFragment = { kind: "box", box: fragment.box, inline: 0, block: 0, inlineSize: area[0], blockSize: area[1], children };
+        const base: Transform = this.sizes.compose([1, 0, 0, 1, origin[0], origin[1]], this.sizes.inside(fragment, this.frame));
+        return { fragment: container, content: fragment, base, room: area[1] };
+    }
+
+    private recordAnchors(fragment: BoxFragment, origin: readonly [number, number]): void {
+        // CSS Anchor Positioning 1 §3: a box in the fragmentation context "sees the anchor box as unfragmented", so the places of the anchors
+        // of each page are kept in the coordinates of the unbroken flow.
+        const paths: ReadonlyMap<ElementBox, ReadonlyArray<ElementBox>> = this.initialBoxes(fragment.box);
+        if (![...paths.keys()].some((box: ElementBox) => this.anchored(box))) {
+            return;
+        }
+        this.indexedAnchors(fragment.box);
+        const wanted: Set<ElementBox> = this.anchorWanted([...paths.values()].flat());
+        const part: ChainPart = this.pageContainer(fragment, origin);
+        const bounds: Map<ElementBox, [number, number, number, number]> = new Map<ElementBox, [number, number, number, number]>();
+        this.measureAnchorRects(part.fragment, part.base, this.sizes.frame(fragment.box.style), wanted, bounds);
+        for (const rect of bounds.values()) {
+            rect[1] += this.flowOffset;
+            rect[3] += this.flowOffset;
+        }
+        this.pageAnchors.set(this.flowOffset, bounds);
+    }
+
+    private flowAnchors(bounds: Map<ElementBox, [number, number, number, number]>): void {
+        // The anchors on all the pages, from the layout before, and whole the boxes placed from the first page in this one.
+        for (const page of this.knownAnchors.values()) {
+            for (const [owner, rect] of page) {
+                const known: [number, number, number, number] | undefined = bounds.get(owner);
+                bounds.set(owner, known === undefined ? [rect[0], rect[1], rect[2], rect[3]]
+                    : [Math.min(known[0], rect[0]), Math.min(known[1], rect[1]), Math.max(known[2], rect[2]), Math.max(known[3], rect[3])]);
+            }
+        }
+        for (const [owner, rect] of this.placedAnchors) {
+            if (rect[3] > this.pageArea[1]) {
+                bounds.set(owner, rect);
+            }
+        }
+    }
+
+    private initialAbsolutes(fragment: BoxFragment, origin: readonly [number, number]): void {
+        const paths: ReadonlyMap<ElementBox, ReadonlyArray<ElementBox>> = this.initialBoxes(fragment.box);
+        if (paths.size === 0) {
+            return;
+        }
+        const frame: number = this.sizes.frame(fragment.box.style);
+        const shift: Transform = [1, 0, 0, 1, origin[0], origin[1]];
+        const part: ChainPart = this.pageContainer(fragment, origin);
+        const chain: Chain = { parts: [part], waiting: [], placed: [], initial: true, done: false };
+        for (const [box, path] of paths) {
+            const known: readonly [number, number, number, number, number] | undefined = this.initialStatic.get(box) ?? this.initialKnown.get(box);
+            if (known === undefined && this.mayDrop(path)) {
+                continue;
+            }
+            const place: readonly [number, number, number, number, number] = known ?? [0, 0, 0, 0, frame];
+            const placeholder: BoxFragment = { kind: "box", box, inline: place[0], block: place[1], inlineSize: place[2], blockSize: place[3] };
+            const replace: (piece?: BoxFragment) => () => void = (piece?: BoxFragment): (() => void) =>
+                piece === undefined ? (): void => undefined : this.lodge(path, piece, this.holderIn(path, [fragment], shift, frame));
+            chain.waiting.push({ box, placeholder, local: BoxSizes.IDENTITY, frame: place[4], part: 0, path, replace });
+        }
+        this.placedAnchors.clear();
+        this.initialArea = part.fragment;
+        try {
+            this.placeChain(chain);
+        } finally {
+            delete this.initialArea;
+        }
+    }
+
+    private placedFromStart(entry: Waiting): boolean {
+        // The element of a box that started from the first page leaves only its static position.
+        if (!this.initialPaths.has(entry.box)) {
+            return false;
+        }
+        if (!this.initialStatic.has(entry.box)) {
+            const placeholder: BoxFragment = entry.placeholder;
+            const place: readonly [number, number, number, number] = this.sizes.mapped(entry.local, placeholder.inline, placeholder.block,
+                placeholder.inlineSize, placeholder.blockSize);
+            this.initialStatic.set(entry.box, [place[0], place[1] + this.flowOffset, place[2], place[3], entry.frame]);
+        }
+        entry.replace();
+        return true;
     }
 
     fixedPage(root: ElementBox, fragments: ReadonlyArray<BoxFragment>, inlineSize: number, blockSize: number, first: boolean): BoxFragment | undefined {
@@ -5481,6 +5656,9 @@ export class BlockLayout {
         if (part.content.children !== undefined) {
             this.gatherWaiting(part.content.children, part.base, this.sizes.frame(part.content.box.style), all, chain, 0, [this.originOf(part.content.box)]);
         }
+        if (initial) {
+            chain.waiting = chain.waiting.filter((entry: Waiting) => !this.placedFromStart(entry));
+        }
         if (chain.waiting.length > 0) {
             this.placeChain(chain);
         }
@@ -5617,6 +5795,9 @@ export class BlockLayout {
             const target: BoxFragment = { kind: "box", box: entry.box, inline: placeholder.inline, block: placeholder.block, inlineSize: placeholder.inlineSize, blockSize: placeholder.blockSize };
             const place: AbsolutePlace = this.absolute(target, this.sizes.compose(toArea, local), across, down, container, base, entry.frame, chain.initial,
                 entry.path[entry.path.length - 2]);
+            if (first === this.initialArea) {
+                this.placedAnchors.set(this.anchorOwner(entry.box), [place.inline, place.block, place.inline + place.across, place.block + place.down]);
+            }
             this.cut(chain, entry, target, place, local, offsets, limit);
         }
         if (final > 0) {
@@ -6497,6 +6678,18 @@ export class BlockLayout {
         if (found.bounds !== undefined) {
             return found.bounds;
         }
+        this.indexedAnchors(this.contextPath(context)[0]);
+        const wanted: Set<ElementBox> = this.anchorWanted(this.contextPath(context));
+        const bounds: Map<ElementBox, [number, number, number, number]> = new Map<ElementBox, [number, number, number, number]>();
+        found.bounds = bounds;
+        this.measureAnchorRects(context.container, context.base, context.frame, wanted, bounds);
+        if (context.container === this.initialArea) {
+            this.flowAnchors(bounds);
+        }
+        return bounds;
+    }
+
+    private indexedAnchors(top: ElementBox | undefined): void {
         if (this.anchorNames === undefined) {
             this.anchorNames = new Map<string, Array<ReadonlyArray<ElementBox>>>();
             this.anchorOwners = new Map<ElementBox, ElementBox>();
@@ -6504,30 +6697,39 @@ export class BlockLayout {
             this.elementOwners = new Map<SourceElement, Map<string, ElementBox>>();
             this.indexedTrees.clear();
         }
-        const top: ElementBox | undefined = this.contextPath(context)[0];
         if (top !== undefined && !this.indexedTrees.has(top)) {
             this.indexedTrees.add(top);
             this.indexAnchors(top, []);
         }
-        const wanted: Set<ElementBox> = new Set<ElementBox>(this.contextPath(context).map((box: ElementBox) => this.anchorOwner(box)));
-        for (const anchors of this.anchorNames.values()) {
+    }
+
+    private anchorWanted(path: ReadonlyArray<ElementBox>): Set<ElementBox> {
+        const wanted: Set<ElementBox> = new Set<ElementBox>(path.map((box: ElementBox) => this.anchorOwner(box)));
+        for (const anchors of this.anchorNames?.values() ?? []) {
             for (const anchor of anchors) {
                 wanted.add(this.anchorOwner(anchor[anchor.length - 1]));
             }
         }
-        const bounds: Map<ElementBox, [number, number, number, number]> = new Map<ElementBox, [number, number, number, number]>();
-        found.bounds = bounds;
-        const container: BoxFragment = context.container;
-        if (container.children !== undefined) {
-            // §2: the anchor box's place includes transforms, as "the axis-aligned bounding rectangle of the anchor box in the coordinate space of the
-            // absolutely positioned element's containing block"; transforms work in physical axes, so the rectangles are found there.
-            const inline: number = container.inlineSize - this.side(BoxSizes.INLINE_START, container.border) - this.side(BoxSizes.INLINE_END, container.border);
-            const block: number = container.blockSize - this.side(BoxSizes.BLOCK_START, container.border) - this.side(BoxSizes.BLOCK_END, container.border);
-            const vertical: boolean = (context.frame & BoxSizes.VERTICAL) !== 0;
-            const physical: Transform = this.sizes.between(context.frame, 0, vertical ? block : inline, vertical ? inline : block);
-            this.anchorBounds(container.children, this.sizes.compose(physical, context.base), context.frame, wanted, bounds, this.sizes.inverse(physical), undefined, undefined);
+        return wanted;
+    }
+
+    private measureAnchorRects(container: BoxFragment, base: Transform, frame: number, wanted: ReadonlySet<ElementBox>,
+        bounds: Map<ElementBox, [number, number, number, number]>): void {
+        if (container.children === undefined) {
+            return;
         }
-        return bounds;
+        // §2: the anchor box's place includes transforms, as "the axis-aligned bounding rectangle of the anchor box in the coordinate space of the
+        // absolutely positioned element's containing block"; transforms work in physical axes, so the rectangles are found there.
+        const inline: number = container.inlineSize - this.side(BoxSizes.INLINE_START, container.border) - this.side(BoxSizes.INLINE_END, container.border);
+        const block: number = container.blockSize - this.side(BoxSizes.BLOCK_START, container.border) - this.side(BoxSizes.BLOCK_END, container.border);
+        const vertical: boolean = (frame & BoxSizes.VERTICAL) !== 0;
+        const physical: Transform = this.sizes.between(frame, 0, vertical ? block : inline, vertical ? inline : block);
+        const inner: Transform = this.sizes.compose(physical, base);
+        const around: readonly [number, number, number, number] = this.sizes.mapped(inner, -this.side(BoxSizes.INLINE_START, container.border),
+            -this.side(BoxSizes.BLOCK_START, container.border), container.inlineSize, container.blockSize);
+        const holder: MotionHolder = { fragment: container, border: [around[0], around[1], around[2], around[3]], transform: inner, frame };
+        this.motion.markChildren(container.children, inner, frame, [holder], holder.border);
+        this.anchorBounds(container.children, inner, frame, wanted, bounds, this.sizes.inverse(physical), undefined, undefined);
     }
 
     private anchorSize(context: AnchorContext, anchor: CalcAnchor, block: boolean): number | undefined {
