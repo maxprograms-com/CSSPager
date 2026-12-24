@@ -705,7 +705,7 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 
 ### CSS UI 3 (css-ui-3)
 
-- [ ] text-overflow
+- [x] text-overflow
 
 ### CSS Writing Modes 4 (css-writing-modes-4)
 

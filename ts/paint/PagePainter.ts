@@ -32,6 +32,7 @@ import type { PdfDocument } from "../writer/PdfDocument.js";
 import { PdfSyntax } from "../writer/PdfSyntax.js";
 import { PdfColorSpaces } from "../writer/PdfColorSpaces.js";
 import type { ImageResource, PageRectangle, PdfPage } from "../writer/PdfPage.js";
+import type { ColorStop } from "../writer/PdfShadings.js";
 import type { BackgroundPlace, BackgroundShape } from "./BackgroundPainter.js";
 import { BackgroundPainter } from "./BackgroundPainter.js";
 import type { BorderImage } from "./BorderImagePainter.js";
@@ -133,6 +134,7 @@ interface Layer {
     host?: ElementBox;
     held?: ReadonlyArray<Held>;
     line?: InlineSlice;
+    fading?: InlineSlice;
     parents?: ReadonlyArray<BoxFragment>;
     parentTransforms?: ReadonlyArray<Transform>;
     parentFrames?: ReadonlyArray<number>;
@@ -181,6 +183,7 @@ const NO_SIDES: PhysicalSides = [0, 0, 0, 0];
 const CLIPPING: ReadonlySet<string> = new Set<string>(["hidden", "clip", "scroll", "auto"]);
 const OPAQUE: CssValue = { kind: "color", space: "srgb", components: [0, 0, 0], alpha: 1, legacy: false };
 const OPAQUE_SIDES: ReadonlyArray<CssValue> = [OPAQUE, OPAQUE, OPAQUE, OPAQUE];
+const FADE_RAMP: ReadonlyArray<ColorStop> = [{ offset: 0, components: [0] }, { offset: 1, components: [1] }];
 
 export class PagePainter {
 
@@ -237,6 +240,7 @@ export class PagePainter {
     private readonly walkedTransforms: Array<Transform> = [];
     private readonly walkedFrames: Array<number> = [];
     private initialSet: boolean = false;
+    private readonly fadingLines: Set<LineFragment> = new Set<LineFragment>();
 
     constructor(setup: PageSetup, document: PdfDocument) {
         this.setup = setup;
@@ -793,6 +797,11 @@ export class PagePainter {
     }
 
     private context(entry: Layer, pdf: PdfPage, root: boolean): void {
+        const fading: InlineSlice | undefined = entry.fading;
+        if (fading !== undefined && !this.fadingLines.has(fading.line)) {
+            this.faded(fading.line, fading.transform, pdf, (target: PdfPage): void => this.context(entry, target, root));
+            return;
+        }
         // A box that has its own plane in a 3D rendering context is drawn with the planes, not with its parent's.
         const space: Space | undefined = this.space;
         if (space !== undefined && space.popped.has(entry.fragment)) {
@@ -1628,6 +1637,11 @@ export class PagePainter {
         if (this.veiled(entry.fragment)) {
             return;
         }
+        const fading: InlineSlice | undefined = entry.fading;
+        if (fading !== undefined && !this.fadingLines.has(fading.line)) {
+            this.faded(fading.line, fading.transform, pdf, (target: PdfPage): void => this.layerOutlines(entry, target));
+            return;
+        }
         this.enter(entry.clips, pdf);
         this.outlines(entry.fragment, entry.transform, entry.frame, pdf, true);
         this.sliceOutlines(entry, pdf);
@@ -1641,10 +1655,17 @@ export class PagePainter {
         }
         const owners: Map<TextPiece | BoxFragment, BoxFragment> = this.owners(slice.line);
         const local: Transform = this.lineTransform(slice.transform, slice.line);
-        for (const piece of slice.line.pieces) {
-            if (piece.kind === "box" && owners.get(piece) === entry.fragment && !this.isLayered(piece.box)) {
-                this.outlines(piece, local, entry.frame, pdf, true);
+        const sliced: (into: PdfPage) => void = (into: PdfPage): void => {
+            for (const piece of slice.line.pieces) {
+                if (piece.kind === "box" && owners.get(piece) === entry.fragment && !this.isLayered(piece.box)) {
+                    this.outlines(piece, local, entry.frame, into, true);
+                }
             }
+        };
+        if (slice.line.fade === undefined) {
+            sliced(pdf);
+        } else {
+            this.faded(slice.line, slice.transform, pdf, sliced);
         }
     }
 
@@ -1671,10 +1692,17 @@ export class PagePainter {
             }
             const owners: Map<TextPiece | BoxFragment, BoxFragment> = this.owners(child);
             const local: Transform = this.lineTransform(inner, child);
-            for (const piece of child.pieces) {
-                if (piece.kind === "box" && !owners.has(piece) && !this.isLayered(piece.box)) {
-                    this.outlines(piece, local, within, pdf, true);
+            const lineOutlines: (into: PdfPage) => void = (into: PdfPage): void => {
+                for (const piece of child.pieces) {
+                    if (piece.kind === "box" && !owners.has(piece) && !this.isLayered(piece.box)) {
+                        this.outlines(piece, local, within, into, true);
+                    }
                 }
+            };
+            if (child.fade === undefined) {
+                lineOutlines(pdf);
+            } else {
+                this.faded(child, inner, pdf, lineOutlines);
             }
         }
         if (clipped) {
@@ -1784,6 +1812,11 @@ export class PagePainter {
         // Appendix E.2: floats, atomic inlines and positioned boxes with z-index auto paint "as if it created a new stacking
         // context", their positioned and stacking descendants staying in the parent stacking context.
         if (this.veiled(entry.fragment)) {
+            return;
+        }
+        const fading: InlineSlice | undefined = entry.fading;
+        if (fading !== undefined && !this.fadingLines.has(fading.line)) {
+            this.faded(fading.line, fading.transform, pdf, (target: PdfPage): void => this.atomically(entry, target));
             return;
         }
         this.enter(entry.clips, pdf);
@@ -2790,6 +2823,11 @@ export class PagePainter {
                 if (layer !== undefined && layer.fragment === piece && !piece.box.replaced && this.displays.isInlineBox(piece.box.display)) {
                     layer.line = { line: child, transform: inner, decorators: decorating };
                 }
+                if (child.fade !== undefined) {
+                    for (let index: number = at; index < layers.length; index++) {
+                        layers[index].fading = { line: child, transform: inner, decorators: decorating };
+                    }
+                }
             }
         }
         this.walkedFragments.pop();
@@ -2909,6 +2947,10 @@ export class PagePainter {
 
     private linePieces(line: LineFragment, pieces: ReadonlyArray<TextPiece | BoxFragment>, transform: Transform, frame: number, pdf: PdfPage,
         decorators: ReadonlyArray<ComputedStyle>): void {
+        if (line.fade !== undefined && !this.fadingLines.has(line)) {
+            this.faded(line, transform, pdf, (target: PdfPage): void => this.linePieces(line, pieces, transform, frame, target, decorators));
+            return;
+        }
         // CSS Text Decoration 4 §5.1: line-throughs go over all the text painted.
         const local: Transform = this.lineTransform(transform, line);
         const texts: ReadonlyArray<TextPiece> = line.pieces.filter((piece: TextPiece | BoxFragment): piece is TextPiece => piece.kind === "text");
@@ -2933,6 +2975,46 @@ export class PagePainter {
         this.text.runs(line, texts, runs, transform, decorators, pdf);
         this.text.decorate(line, texts, shown, transform, decorators, pdf, true);
         this.text.innerShadows(line, texts, shown, transform, decorators, pdf);
+    }
+
+    private faded(line: LineFragment, transform: Transform, pdf: PdfPage, draw: (target: PdfPage) => void): void {
+        // CSS Overflow 4 §4.1: fade clips the content at the line box edge and fades it out to transparent as it approaches that edge.
+        const [start, end, inlineSize]: readonly [number, number, number] = line.fade as readonly [number, number, number];
+        const local: Transform = this.lineTransform(transform, line);
+        const area: Box = [this.reach.x, this.reach.y, this.reach.width, this.reach.height];
+        const group: PdfPage = this.document.startForm(area[2], area[3], false);
+        const base: Matrix = this.base;
+        this.base = PathGeometry.IDENTITY;
+        this.fadingLines.add(line);
+        try {
+            draw(group);
+        } finally {
+            this.base = base;
+            this.fadingLines.delete(line);
+        }
+        // Only the inline axis is clipped, so the mask reaches past the page in the block axis, and past an edge that does not fade.
+        const far: number = 2 * (area[2] + area[3]);
+        const band: (from: number, to: number) => readonly [number, number, number, number] = (from: number, to: number): readonly [number, number, number, number] =>
+            this.sizes.mapped(local, from, -far, to - from, 2 * far);
+        const mask: PdfPage = this.document.startForm(area[2], area[3], false);
+        this.grayArea(mask, [...band(start > 0 ? 0 : -far, end > 0 ? inlineSize : inlineSize + far)], 1);
+        for (const [edge, distance] of [[0, start], [inlineSize, -end]]) {
+            if (distance === 0) {
+                continue;
+            }
+            const from: readonly [number, number] = this.sizes.apply(local, edge, 0);
+            const to: readonly [number, number] = this.sizes.apply(local, edge + distance, 0);
+            mask.content.save();
+            mask.content.rectangle(...band(Math.min(edge, edge + distance), Math.max(edge, edge + distance)));
+            mask.content.clip(false);
+            mask.content.graphicsState(mask.useState(1, 1, "Multiply"));
+            mask.content.shade(mask.useShading(this.document.shadings.axial(PdfColorSpaces.GRAY, [from[0], from[1], to[0], to[1]], FADE_RAMP, [true, true])));
+            mask.content.restore();
+        }
+        pdf.content.save();
+        this.document.applyMask(pdf, mask, area, true, PdfColorSpaces.GRAY);
+        pdf.content.paintXObject(pdf.useImage(this.document.finishForm(group, area, PathGeometry.IDENTITY)));
+        pdf.content.restore();
     }
 
     private lineTransform(transform: Transform, line: LineFragment): Transform {
@@ -3200,12 +3282,19 @@ export class PagePainter {
                         continue;
                     }
                     const local: Transform = this.lineTransform(inner, child);
-                    for (const piece of child.pieces) {
-                        if (piece.kind === "text") {
-                            this.text.shapes(child, piece, inner, decorating, form);
-                        } else if (this.isInFlow(piece.box) && !this.displays.isInlineBox(piece.box.display) && !this.veiled(piece)) {
-                            this.transformedShapes(piece, local, form, (target: PdfPage) => walk(piece, local, own, [], target));
+                    const lineShapes: (into: PdfPage) => void = (into: PdfPage): void => {
+                        for (const piece of child.pieces) {
+                            if (piece.kind === "text") {
+                                this.text.shapes(child, piece, inner, decorating, into);
+                            } else if (this.isInFlow(piece.box) && !this.displays.isInlineBox(piece.box.display) && !this.veiled(piece)) {
+                                this.transformedShapes(piece, local, into, (target: PdfPage) => walk(piece, local, own, [], target));
+                            }
                         }
+                    };
+                    if (child.fade === undefined) {
+                        lineShapes(form);
+                    } else {
+                        this.faded(child, inner, form, lineShapes);
                     }
                 }
             };

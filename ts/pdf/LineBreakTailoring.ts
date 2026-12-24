@@ -117,9 +117,10 @@ export class LineBreakTailoring {
         }
     }
 
-    refine(codepoints: ReadonlyArray<number>, breaks: Uint8Array, start: number, end: number, style: WrapStyle, wrapsBefore: boolean): void {
-        // The breaks of the characters from start to end, which have one style, after the rules have run. The last argument
-        // tells whether the nearest common ancestor of this run and of the text before it wraps.
+    refine(codepoints: ReadonlyArray<number>, breaks: Uint8Array, start: number, end: number, style: WrapStyle, wrapsBefore: boolean,
+        spaceWraps: boolean): void {
+        // The breaks of the characters from start to end, which have one style, after the rules have run. The last arguments tell
+        // whether the nearest common ancestor of this run and of the text before it wraps, and whether that text does.
         if (style.lineBreak === "anywhere") {
             this.anywhere(codepoints, breaks, start, end);
         } else {
@@ -133,10 +134,10 @@ export class LineBreakTailoring {
             this.hyphenate(codepoints, breaks, start, end, style);
         }
         // CSS Text 4 §5.1: with nowrap "Lines only break at forced line breaks". §6.5: the box of a space controls the break
-        // after it, and the nearest common ancestor of two characters the break between them.
+        // after it, and the nearest common ancestor of two characters or atomic inlines the break between them.
         const spaceBefore: boolean = start > 0 && this.breaker.classOf(codepoints[start - 1]) === this.sp;
         const spaceAtEnd: boolean = end > start && this.breaker.classOf(codepoints[end - 1]) === this.sp;
-        if (!wrapsBefore && !spaceBefore && breaks[start] !== LineBreaker.MANDATORY) {
+        if (!wrapsBefore && !(spaceBefore && spaceWraps) && breaks[start] !== LineBreaker.MANDATORY) {
             breaks[start] = LineBreaker.NONE;
         }
         for (let position: number = start + 1; position <= end && !style.wrap; position++) {

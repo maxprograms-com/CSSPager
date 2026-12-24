@@ -145,6 +145,86 @@
                     <p>The properties <codeph>overflow-inline</codeph> and <codeph>overflow-block</codeph> name the two directions by the way the text runs. <codeph>overflow-clip-margin</codeph> also has properties for one side or one direction, listed in the reference of this chapter. The cut follows the rounded corners of the box.</p>
                 </info>
             </step>
+            <step id="mark-the-cut-lines">
+                <cmd>Show that a line was cut</cmd>
+                <info>
+                    <p>A line that does not wrap, or a word that is longer than its line, can run out of a block. When the <codeph>overflow</codeph> of the block is not <codeph>visible</codeph>, the line is cut. The <codeph>text-overflow</codeph> property tells how the cut looks. Its initial value, <codeph>clip</codeph>, cuts at the edge, and the last character can be partial. The value <codeph>ellipsis</codeph> hides the characters that do not fit and ends the line with an ellipsis, <codeph>…</codeph>:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">heading {
+    display: block;
+    width: 180pt;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>You can write your own string instead. The spaces in it are kept:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">summary {
+    display: block;
+    width: 180pt;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: " [more]";
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The value <codeph>fade</codeph> lets the line fade away at the edge, over a distance of 1em. With <codeph>fade()</codeph> you set the distance, as a length or as a percentage of the width of the line:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">teaser {
+    display: block;
+    width: 180pt;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: fade;
+}
+
+caption {
+    display: block;
+    width: 180pt;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: fade(60pt);
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>One value applies to the end of the line, which is the left side in right-to-left text. With two values, the first one applies to the left side and the second one to the right side. In vertical text, they apply to the two ends of the line. Here a negative <codeph>text-indent</codeph> pushes the start of a long path out of the box, so the line is cut on both sides:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">path {
+    display: block;
+    width: 180pt;
+    white-space: nowrap;
+    overflow: hidden;
+    text-indent: -40pt;
+    text-overflow: ellipsis ellipsis;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <fig id="text-overflow-figure">
+                        <title>The values of text-overflow</title>
+                        <image href="../images/text-overflow.svg" placement="break" scale="100">
+                            <alt>Five boxes with lines that are too long. With clip the last character is cut in half. With ellipsis the line ends with an ellipsis, and with the string it ends with the word more in brackets. With fade(60pt) the last words fade away. With two ellipsis values the line has an ellipsis at both ends.</alt>
+                        </image>
+                    </fig>
+                    <p>The text keeps its place: <codeph>text-overflow</codeph> changes only what is painted. It has these rules:</p>
+                    <ul>
+                        <li>The first character of a line is never replaced. When the box is too narrow for it, it is cut.</li>
+                        <li>An image or an inline block that does not fit is hidden as a whole.</li>
+                        <li>Ruby annotations are cut with their line.</li>
+                        <li>The ellipsis or the string has the font and the color of the block. When it replaces part of a link, it is a link too.</li>
+                    </ul>
+                    <p>The property is not inherited. Set it on the block that holds the lines. It also works in page margin boxes.</p>
+                </info>
+            </step>
             <step id="align-the-content">
                 <cmd>Place the content in a box that is taller than its content</cmd>
                 <info>

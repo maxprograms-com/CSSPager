@@ -55,6 +55,7 @@ export class BreakOpportunities {
         // CSS Text 4 §6.5: the nearest common ancestor of two characters controls the break between them; it is the lowest
         // box left open since the character before.
         let shared: number = 0;
+        let wrapping: boolean = true;
         for (const [index, item] of items.entries()) {
             if (item.kind === "open") {
                 open.push(item.node as ElementBox);
@@ -68,7 +69,8 @@ export class BreakOpportunities {
             const style: WrapStyle | undefined = styles.get(index);
             if (style !== undefined) {
                 const ancestor: ComputedStyle = shared > 0 ? open[shared - 1].style : sequence.style;
-                this.tailoring.refine(codepoints, breaks, starts[index], starts[index + 1], style, this.wraps(ancestor));
+                this.tailoring.refine(codepoints, breaks, starts[index], starts[index + 1], style, this.wraps(ancestor), wrapping);
+                wrapping = style.wrap;
                 shared = open.length;
             }
         }

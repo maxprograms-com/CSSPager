@@ -15,7 +15,7 @@ import type { TextPiece } from "./Fragment.js";
 
 export class PieceSpans {
 
-    of(text: InlineText, piece: TextPiece): Array<readonly [number, number]> {
+    of(text: InlineText, piece: TextPiece, cells: boolean = false): Array<readonly [number, number]> {
         // Where the glyphs of each character of a piece are along its line, from the start of the piece, as they are placed: a
         // right-to-left run is placed from its last character, and shifts move a glyph within the room its character takes.
         const run: TextRun = piece.run;
@@ -47,7 +47,7 @@ export class PieceSpans {
             natural += piece.extras?.[index] ?? 0;
             const used: number = piece.advances === undefined ? natural : piece.advances[index];
             const start: number = pen + (reversed ? text.spacingAfter[position] : text.spacingBefore[position]) + (piece.shifts?.[index] ?? 0);
-            spans[index] = [start, start + glyphs];
+            spans[index] = cells ? [pen, pen + used] : [start, start + glyphs];
             pen += used;
         }
         return spans;

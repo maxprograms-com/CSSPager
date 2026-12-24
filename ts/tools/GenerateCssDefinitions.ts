@@ -71,6 +71,7 @@ const SUPERSESSIONS: ReadonlyArray<Supersession> = [
     { by: "css-text-decor-4", replaces: "css-text-decor-3" },
     { by: "css-gaps-1", replaces: "css-multicol-1", names: ["column-rule", "column-rule-color", "column-rule-style", "column-rule-width"] },
     { by: "css-ui-4", replaces: "css-ui-3" },
+    { by: "css-overflow-4", replaces: "css-ui-3", names: ["text-overflow"] },
     { by: "css-sizing-3", replaces: "css-ui-3", names: ["box-sizing"] },
     { by: "css-position-3", replaces: "css-logical-1", names: ["inset", "inset-block", "inset-inline", "inset-block-start", "inset-block-end", "inset-inline-start", "inset-inline-end"] },
     { by: "mediaqueries-5", replaces: "mediaqueries-4" },
@@ -109,7 +110,9 @@ const VALUE_PREREQUISITES: ReadonlyArray<ValuePrerequisite> = [
 ];
 
 const PROSE_GRAMMARS: ReadonlyMap<string, readonly [string, string]> = new Map<string, readonly [string, string]>([
-    ["css-content-3 string-set", ["none | [ <custom-ident> <string>+ ]#",
+    ["css-overflow-4 text-overflow", ["[ clip | ellipsis | <string> | fade | <fade()> ]{1,2}",
+        "[ clip | ellipsis | <string> | fade | fade( [ <length> | <percentage> ] ) ]{1,2}"]],
+    ["css-content-3 string-set",["none | [ <custom-ident> <string>+ ]#",
         "none | [ <custom-ident> [ <string> | <counter()> | <counters()> | <content()> | <attr()> | contents ]+ ]#"]],
     ["css-page-floats-3 float", ["block-start | block-end | inline-start | inline-end | snap-block | snap-inline | left | right | top | bottom | none",
         "block-start | block-end | inline-start | inline-end | snap-block | snap-block( <length>{1,2} [ , [ start | end | near ] ]? ) | snap-inline"

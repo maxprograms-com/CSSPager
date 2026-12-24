@@ -87,7 +87,7 @@ export class WhiteSpaceProcessor {
 
     process(root: ElementBox): Array<InlineSequence> {
         this.sequences = [];
-        this.container(root, false, false, root.style);
+        this.container(root, false, false, root.style, root);
         return this.sequences;
     }
 
@@ -146,7 +146,9 @@ export class WhiteSpaceProcessor {
         return result.substring(start, Math.max(start, result.endsWith(" ") ? result.length - 1 : result.length));
     }
 
-    private container(box: ElementBox, sharedStart: boolean, sharedEnd: boolean, style: ComputedStyle): void {
+    private container(box: ElementBox, sharedStart: boolean, sharedEnd: boolean, style: ComputedStyle, source: ElementBox): void {
+        // CSS Overflow 4 §4.1: anonymous block containers "are ignored", and text-overflow is that of the box around them.
+        const holder: ElementBox = box.element !== undefined || box.pseudoElement !== undefined ? box : source;
         // CSS Text 4 §4.3.1: white space is processed "For each inline ... within an inline formatting context". An anonymous
         // block box at an edge of a block container holds the text at that edge of the container, for §4.2 discard-inner.
         const blockContainer: boolean = this.displays.isBlockContainer(box.display);
@@ -161,7 +163,7 @@ export class WhiteSpaceProcessor {
                 // CSS Writing Modes 4 §2.2: the override of a block container "is applied to an anonymous inline box that
                 // surrounds all of its content", so its anonymous block boxes take the style that decides it.
                 const anonymous: boolean = child.element === undefined && blockContainer;
-                this.container(child, anonymous && trimStart && index === 0, anonymous && trimEnd && index === children.length - 1, anonymous ? style : child.style);
+                this.container(child, anonymous && trimStart && index === 0, anonymous && trimEnd && index === children.length - 1, anonymous ? style : child.style, holder);
                 index++;
                 continue;
             }
@@ -172,14 +174,14 @@ export class WhiteSpaceProcessor {
                 this.collect(children[index]);
                 index++;
             }
-            this.resolve(box, style, trimStart && first === 0, trimEnd && index === children.length);
+            this.resolve(box, style, trimStart && first === 0, trimEnd && index === children.length, holder);
             // The boxes found in the text have their own formatting contexts, which are processed once this text is done.
             while (this.nested.length > base || this.levels.length > levelBase) {
                 if (this.levels.length > levelBase) {
                     this.annotationLevel(this.levels.pop() as AnnotationLevel);
                 } else {
                     const nested: ElementBox = this.nested.pop() as ElementBox;
-                    this.container(nested, false, false, nested.style);
+                    this.container(nested, false, false, nested.style, holder);
                 }
             }
         }
@@ -420,10 +422,27 @@ export class WhiteSpaceProcessor {
         return trim;
     }
 
-    private resolve(owner: ElementBox, style: ComputedStyle, trimStart: boolean, trimEnd: boolean): void {
+    private textOverflow(box: ElementBox): CssValue | undefined {
+        // CSS Overflow 3 §3.3: the overflow of the root element goes to the viewport.
+        const value: CssValue | undefined = box.style.values["text-overflow"];
+        if (value === undefined || !this.displays.isBlockContainer(box.display)
+            || (box.element !== undefined && box.pseudoElement === undefined && box.element.getParent() === undefined)) {
+            return undefined;
+        }
+        const items: ReadonlyArray<CssValue> = value.kind === "list" ? value.items : [value];
+        const horizontal: boolean = this.keyword("horizontal-tb", box.style.values["writing-mode"]) === "horizontal-tb";
+        const overflow: string = this.keyword("visible", box.style.values[horizontal ? "overflow-x" : "overflow-y"]);
+        return overflow === "visible" || items.every((item: CssValue) => item.kind === "ident" && item.lower === "clip") ? undefined : value;
+    }
+
+    private resolve(owner: ElementBox, style: ComputedStyle, trimStart: boolean, trimEnd: boolean, holder?: ElementBox): void {
         if (this.items.length > 0) {
             // The inline content of the box, in order, for the stages that prepare and lay out its text.
             const sequence: InlineSequence = { style, items: this.items };
+            const overflow: CssValue | undefined = holder === undefined ? undefined : this.textOverflow(holder);
+            if (overflow !== undefined) {
+                sequence.textOverflow = overflow;
+            }
             owner.inline = owner.inline ?? [];
             owner.inline.push(sequence);
             this.sequences.push(sequence);

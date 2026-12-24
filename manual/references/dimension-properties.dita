@@ -267,6 +267,13 @@
                             <entry><codeph>0px</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-overflow-4/#overflow-clip-margin" scope="external" format="html">CSS Overflow 4 §3.2</xref></entry>
                         </row>
+                        <row>
+                            <entry><codeph>text-overflow</codeph></entry>
+                            <entry>Says how a line that runs out of its block is cut, in a block whose <codeph>overflow</codeph> is not <codeph>visible</codeph>. <codeph>clip</codeph> cuts at the edge, <codeph>ellipsis</codeph> and a string replace what does not fit, and <codeph>fade</codeph> and <codeph>fade()</codeph> fade the line away, over 1em or over the distance given. A percentage is of the width of the line. One value applies to the end of the line, two apply to its left and its right side. It is not inherited.</entry>
+                            <entry>One or two of <codeph>clip</codeph>, <codeph>ellipsis</codeph>, a string, <codeph>fade</codeph> and <codeph>fade()</codeph> with a length or a percentage</entry>
+                            <entry><codeph>clip</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-overflow-4/#text-overflow" scope="external" format="html">CSS Overflow 4 §4.1</xref></entry>
+                        </row>
                     </tbody>
                 </tgroup>
             </table>

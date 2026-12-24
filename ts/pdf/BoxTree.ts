@@ -257,6 +257,7 @@ export interface InlineSequence {
     style: ComputedStyle;
     items: Array<InlineItem>;
     firstLine?: InlineSequence;
+    textOverflow?: CssValue;
     backgrounds?: Array<ElementBox>;
     text?: InlineText;
     ruby?: Array<RubySegment>;

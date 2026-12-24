@@ -122,6 +122,8 @@ export interface BoxFragment {
     unrendered?: boolean;
     textClip?: LineFragment;
     motion?: MotionFrame;
+    ellipsis?: boolean;
+    annotation?: readonly [number, number];
 }
 
 export interface TextPiece {
@@ -160,4 +162,5 @@ export interface LineFragment {
     initial?: ObjectArea;
     content?: readonly [number, number];
     span?: readonly [number, number];
+    fade?: readonly [number, number, number];
 }
