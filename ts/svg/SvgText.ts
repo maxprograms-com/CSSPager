@@ -62,7 +62,10 @@ const KAPPA: number = 4 / 3 * (Math.SQRT2 - 1);
 
 const DECORATION_PAINT: ReadonlyArray<readonly [string, string]> = [["fill-color", "fill"], ["fill-opacity", "fill-opacity"], ["stroke-color", "stroke"], ["stroke-width", "stroke-width"],
     ["stroke-opacity", "stroke-opacity"], ["stroke-linecap", "stroke-linecap"], ["stroke-linejoin", "stroke-linejoin"], ["stroke-miterlimit", "stroke-miterlimit"],
-    ["stroke-dasharray", "stroke-dasharray"], ["stroke-dashoffset", "stroke-dashoffset"]];
+    ["stroke-dasharray", "stroke-dasharray"], ["stroke-dashoffset", "stroke-dashoffset"], ["stroke-align", "stroke-align"], ["stroke-dash-corner", "stroke-dash-corner"],
+    ["stroke-dash-justify", "stroke-dash-justify"], ["fill-image", "fill-image"], ["fill-position", "fill-position"], ["fill-size", "fill-size"], ["fill-repeat", "fill-repeat"],
+    ["fill-origin", "fill-origin"], ["stroke-image", "stroke-image"], ["stroke-position", "stroke-position"], ["stroke-size", "stroke-size"],
+    ["stroke-repeat", "stroke-repeat"], ["stroke-origin", "stroke-origin"]];
 
 type Span = readonly [Matrix, number, number, number, number, number, number];
 type Outline = readonly [Array<number>, Array<boolean>, boolean];
@@ -205,12 +208,20 @@ export class SvgText {
             if (this.invisible(this.owner[from])) {
                 continue;
             }
-            this.decorate(from, to, node, style, false);
+            this.decorate(from, to, node, false);
             // The characters of glyphs without outlines are written once, with the fill or, when there is none, with the stroke.
             const unfilled: boolean = this.keyword(ownerStyle.values["fill"]) === "none";
             for (const operation of this.painter.paintOrder(ownerStyle)) {
                 const stroking: boolean = operation === "stroke";
                 if (operation === "markers") {
+                    continue;
+                }
+                const images: ReadonlyArray<CssValue | undefined> = this.painter.imageList(this.owner[from], ownerStyle, operation + "-image");
+                if (images.some((image: CssValue | undefined) => image !== undefined) || (stroking && this.painter.shapedStroke(ownerStyle))) {
+                    this.paintLayers(from, to, stroking, node, style, images, !stroking || unfilled);
+                    if (!stroking && images[images.length - 1] === undefined) {
+                        this.paintColored(from, to, this.painter.fraction(ownerStyle.values["fill-opacity"]));
+                    }
                     continue;
                 }
                 this.painter.pdf.content.save();
@@ -232,7 +243,7 @@ export class SvgText {
                     this.paintColored(from, to, this.painter.fraction(ownerStyle.values["fill-opacity"]));
                 }
             }
-            this.decorate(from, to, node, style, true);
+            this.decorate(from, to, node, true);
         }
         if (area !== undefined) {
             this.painter.pdf.content.restore();
@@ -240,6 +251,86 @@ export class SvgText {
         if (shaped !== undefined) {
             this.painter.pdf.content.restore();
         }
+    }
+
+    private paintLayers(from: number, to: number, stroking: boolean, node: SvgNode, style: ComputedStyle, images: ReadonlyArray<CssValue | undefined>, asText: boolean): void {
+        // Glyphs with outlines are painted as shapes are; those of a standard font are the viewer's, so masks cut what they paint.
+        const owner: SvgNode = this.owner[from];
+        const ownerStyle: ComputedStyle = this.nodeStyles.get(owner) as ComputedStyle;
+        const content: ContentStream = this.painter.pdf.content;
+        // A color glyph is shown instead of its outline, so the fill color leaves it out.
+        const outline: SvgPath | undefined = this.outlinePath(from, to, !stroking && images[images.length - 1] === undefined);
+        if (outline !== undefined) {
+            if (asText) {
+                content.save();
+                this.glyphs(from, to, INVISIBLE, false, true);
+                content.restore();
+            }
+            if (stroking) {
+                this.painter.stroke(outline, node, ownerStyle, owner);
+            } else {
+                this.painter.fill(outline, node, ownerStyle, owner);
+            }
+            return;
+        }
+        const align: string = stroking ? this.painter.align(ownerStyle) : "center";
+        const draw: () => void = (): void => {
+            if (stroking && this.painter.strokeStyle(ownerStyle, undefined)) {
+                this.painter.pdf.content.lineWidth(this.painter.shapeWidth(ownerStyle));
+            }
+            this.glyphs(from, to, stroking ? STROKE : 0, false, true);
+        };
+        const colored: (value: CssValue | undefined, opacity: number) => void = (value: CssValue | undefined, opacity: number): void => {
+            this.painter.pdf.content.save();
+            if (this.painter.paintWith(value, opacity, stroking, node, style, undefined, owner) && !this.painter.masked(draw)) {
+                draw();
+            }
+            this.painter.pdf.content.restore();
+        };
+        const paint: () => void = (): void => {
+            const operation: string = stroking ? "stroke" : "fill";
+            if (images[images.length - 1] === undefined) {
+                colored(ownerStyle.values[operation], this.painter.fraction(ownerStyle.values[operation + "-opacity"]));
+            }
+            const box: Box | undefined = this.painter.bboxOf(node, style, stroking);
+            this.painter.paintImages(images, operation, owner, ownerStyle, box, colored, (tiles: () => void) => this.painter.underMask(draw, tiles));
+        };
+        content.save();
+        if (align === "center") {
+            paint();
+        } else {
+            this.painter.cut(() => this.glyphs(from, to, 0, false, true), paint, align === "outset");
+        }
+        content.restore();
+    }
+
+    private outlinePath(from: number, to: number, uncolored: boolean): SvgPath | undefined {
+        const result: SvgPath = { verbs: [], points: [] };
+        let whole: boolean = true;
+        const append: (path: SvgPath) => void = (path: SvgPath): void => {
+            for (const verb of path.verbs) {
+                result.verbs.push(verb);
+            }
+            for (const coordinate of path.points) {
+                result.points.push(coordinate);
+            }
+        };
+        this.placements(from, to, (instance: FontInstance, glyph: number, size: number, matrix: Matrix): void => {
+            if (uncolored && this.colorPainter().colored(instance, glyph)) {
+                return;
+            }
+            const outline: SvgPath | undefined = this.outlines.overlapping(instance, glyph) ?? this.outlines.path(instance, glyph);
+            if (outline === undefined) {
+                whole = false;
+                return;
+            }
+            append(this.glyphPath(outline, instance, size, matrix));
+        });
+        const warped: SvgPath | undefined = this.warpedPath(from, to);
+        if (warped !== undefined) {
+            append(warped);
+        }
+        return whole ? result : undefined;
     }
 
     bbox(node: SvgNode, style: ComputedStyle, within?: XMLElement): Box | undefined {
@@ -1871,31 +1962,16 @@ export class SvgText {
         return String.fromCodePoint(...text.codepoints.slice(index, end));
     }
 
-    private decorate(from: number, to: number, node: SvgNode, style: ComputedStyle, through: boolean): void {
+    private decorate(from: number, to: number, node: SvgNode, through: boolean): void {
         // SVG 2 §11.11: the decorations of an element are painted with its own fill and stroke across its characters.
         for (const [owner, path] of this.decorations(from, to, through)) {
             const ownerStyle: ComputedStyle = this.decorationStyle(this.nodeStyles.get(owner) as ComputedStyle);
-            // Decorations are paths, so through a projection a stroked one is its stroke's shape filled.
-            const projected: boolean = this.painter.isProjected();
             for (const operation of this.painter.paintOrder(ownerStyle).filter((name: string) => name !== "markers")) {
-                const stroking: boolean = operation === "stroke";
-                this.painter.pdf.content.save();
-                if ((!stroking || this.painter.strokeStyle(ownerStyle, undefined))
-                    && this.painter.paintWith(ownerStyle.values[operation], this.painter.fraction(ownerStyle.values[operation + "-opacity"]), stroking && !projected, node, style,
-                        undefined)) {
-                    if (stroking && projected) {
-                        if (this.painter.strokeArea(path, ownerStyle)) {
-                            this.painter.painted(false);
-                        }
-                    } else if (this.painter.outline(path)) {
-                        if (stroking) {
-                            this.painter.pdf.content.stroke();
-                        } else {
-                            this.painter.painted(false);
-                        }
-                    }
+                if (operation === "stroke") {
+                    this.painter.stroke(path, node, ownerStyle, owner);
+                } else {
+                    this.painter.fill(path, node, ownerStyle, owner);
                 }
-                this.painter.pdf.content.restore();
             }
         }
     }
@@ -1971,6 +2047,8 @@ export class SvgText {
                 values[target] = own as CssValue;
             }
         }
+        // The shapes of the lines can overlap, and each is a whole area of its own.
+        values["fill-rule"] = { kind: "ident", name: "nonzero", lower: "nonzero" };
         return { ...style, values };
     }
 

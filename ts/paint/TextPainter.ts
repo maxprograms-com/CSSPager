@@ -1622,7 +1622,36 @@ export class TextPainter {
         const text: InlineText = line.sequence.text as InlineText;
         const style: ComputedStyle = line.sequence.items[this.itemAt(line.sequence, text, text.clusters[piece.from])].node.style;
         const placement: Placement = this.pieceGlyphs(line, piece, transform);
-        return this.mapped(this.ink(placement.glyphs, stroked ? this.strokeReach(style, "") : 0), placement.matrix);
+        const filled: Box | undefined = this.ink(placement.glyphs, 0);
+        return this.mapped(stroked ? this.union(filled, this.strokeBounds(placement.glyphs, style)) : filled, placement.matrix);
+    }
+
+    private strokeBounds(glyphs: ReadonlyArray<PlacedGlyph>, style: ComputedStyle): Box | undefined {
+        // CSS Fill and Stroke 3 §3.3.3: the stroke-box is "the bounding box of the text glyph stroke outlines"; an inset
+        // stroke stays inside the glyphs, and only a reach bounds the strokes that the viewer draws for a standard font.
+        const align: string = this.keywords(this.paintValue(style, "", "stroke-align"))[0] ?? "center";
+        if (align === "inset") {
+            return undefined;
+        }
+        const widths: ReadonlyArray<CssValue> = this.items(this.paintValue(style, "", "stroke-width"));
+        if (widths.length === 0) {
+            return undefined;
+        }
+        const layers: number = Math.max(this.items(this.paintValue(style, "", "stroke-color")).length, this.items(this.paintValue(style, "", "stroke-image")).length);
+        let box: Box | undefined;
+        for (let layer: number = 0; layer < layers; layer++) {
+            const width: number = this.sizes.pixels(widths[layer % widths.length], this.scaledViewport());
+            if (width <= 0) {
+                continue;
+            }
+            const stroke: StrokeStyle = this.strokeOf(style, "", layer, align === "center" ? width : 2 * width, false);
+            for (const placed of glyphs) {
+                const path: PathData | undefined = this.glyphPath(placed);
+                box = this.union(box, path === undefined ? this.ink([placed], this.reach(stroke))
+                    : this.pathsInk([this.geometry.strokeOutline(path, stroke, FLATNESS, PathGeometry.IDENTITY3)]));
+            }
+        }
+        return box;
     }
 
     lineInk(line: LineFragment, transform: Transform, decorators: ReadonlyArray<ComputedStyle>): Box | undefined {
@@ -1700,8 +1729,8 @@ export class TextPainter {
         return [left, top, Math.max(first[0] + first[2], second[0] + second[2]) - left, Math.max(first[1] + first[3], second[1] + second[3]) - top];
     }
 
-    glyphsInk(glyphs: ReadonlyArray<SingleGlyph>, transform: Transform): Box | undefined {
-        return this.ink(this.singleGlyphs(glyphs, transform), 0);
+    glyphsInk(glyphs: ReadonlyArray<SingleGlyph>, transform: Transform, style: ComputedStyle): Box | undefined {
+        return this.ink(this.singleGlyphs(glyphs, transform), this.strokeReach(style, ""));
     }
 
     private singleGlyphs(glyphs: ReadonlyArray<SingleGlyph>, transform: Transform): Array<PlacedGlyph> {
@@ -1713,21 +1742,15 @@ export class TextPainter {
     }
 
     paintGlyphs(glyphs: ReadonlyArray<SingleGlyph>, style: ComputedStyle, transform: Transform, pdf: PdfPage): void {
-        // Glyphs placed one by one, such as the parts of a stretched symbol, are painted with the color of the style when it
-        // is visible; a glyph that is not painted is still written, invisible, for its text.
+        // Glyphs placed one by one, such as the parts of a stretched symbol, are filled and stroked as the other text is.
         if (this.hidden(style) || glyphs.length === 0) {
             return;
         }
         const placed: Array<PlacedGlyph> = this.singleGlyphs(glyphs, transform);
-        const images: Array<CssValue | undefined> = this.layerImages(style, "", "fill");
-        pdf.content.save();
-        const filled: boolean = !this.imaged(images) && this.colors.fill(style.values["color"], style, pdf);
-        this.show(placed, pdf, filled ? FILL : INVISIBLE, false);
-        pdf.content.restore();
-        const area: Box | undefined = images.some((image: CssValue | undefined) => image !== undefined) ? this.ink(placed, 0) : undefined;
-        if (area !== undefined) {
-            this.paintImages((target: PdfPage): void => this.show(placed, target, CLIP, true), area, images, 0, "fill", "", style, this.opacity(style.values["fill-opacity"]), pdf);
-        }
+        this.placedLine = undefined;
+        this.placedPiece = undefined;
+        const filled: boolean = this.fillText(placed, style.values["fill-color"], this.opacity(style.values["fill-opacity"]), style, false, pdf);
+        this.strokeText(placed, style, filled, pdf);
     }
 
     singleShapes(glyphs: ReadonlyArray<SingleGlyph>, transform: Transform, pdf: PdfPage): void {
@@ -1741,10 +1764,12 @@ export class TextPainter {
     }
 
     private layerImages(style: ComputedStyle, prefix: string, kind: string): Array<CssValue | undefined> {
-        // CSS Fill and Stroke 3 §3.1: none is a layer too, so it keeps its place in the list.
+        // CSS Fill and Stroke 3 §3.1: none is a layer too, so it keeps its place in the list; §2.1: child names a paint server
+        // child, which a box of the document never has, so it behaves as none.
         const painter: ImagePainter | undefined = this.painter;
         return this.items(this.paintValue(style, prefix, kind + "-image")).map((image: CssValue): CssValue | undefined =>
-            painter === undefined || image.kind === "ident" || painter.natural(image, style) === undefined ? undefined : image);
+            painter === undefined || image.kind === "ident" || (image.kind === "function" && image.name.toLowerCase() === "child") || painter.natural(image, style) === undefined
+                ? undefined : image);
     }
 
     private tileAt(style: ComputedStyle, prefix: string, kind: string, index: number, painter: ImagePainter): TileLayer {
@@ -1933,7 +1958,7 @@ export class TextPainter {
             // §4.4.1: "Stroke colors are only drawn if the stroke-image on the corresponding layer is none or an invalid image."
             const picture: CssValue | undefined = pictures[layer - count + pictures.length];
             if (picture !== undefined) {
-                this.strokeImage(picture, layer - count + pictures.length, layer, width, opacity, style, prefix, ink, draw, pdf);
+                this.strokeImage(picture, layer, width, opacity, style, prefix, ink, draw, pdf);
             } else if (color !== undefined) {
                 pdf.content.save();
                 draw(layer, width, color, opacity, pdf);
@@ -1942,7 +1967,7 @@ export class TextPainter {
         }
     }
 
-    private strokeImage(picture: CssValue, index: number, layer: number, width: number, opacity: number, style: ComputedStyle, prefix: string,
+    private strokeImage(picture: CssValue, layer: number, width: number, opacity: number, style: ComputedStyle, prefix: string,
         ink: (reach: number) => Box | undefined, draw: (layer: number, width: number, color: CssValue, opacity: number, target: PdfPage) => void, pdf: PdfPage): void {
         // PDF cannot clip to a stroke, so the alpha of a group that holds it is a soft mask (ISO 32000-2 §11.6.5.2).
         const align: string = this.keywords(this.paintValue(style, prefix, "stroke-align"))[0] ?? "center";
@@ -1957,7 +1982,7 @@ export class TextPainter {
         const mask: ImageResource = this.document.finishForm(form, area, PathGeometry.IDENTITY);
         this.paintImages((target: PdfPage): void => {
             target.content.graphicsState(target.useMask(mask.object, false));
-        }, area, [picture], index, "stroke", prefix, style, opacity, pdf);
+        }, area, [picture], layer, "stroke", prefix, style, opacity, pdf);
     }
 
     private outline(glyphs: ReadonlyArray<PlacedGlyph>, style: ComputedStyle, prefix: string, layer: number, width: number, color: CssValue, opacity: number,

@@ -1025,6 +1025,27 @@ export class SvgGeometry extends PathGeometry {
         return vertices;
     }
 
+    centers(path: SvgPath): Array<readonly [number, number, number] | undefined> {
+        // SVG Markers §5: one entry for each of the vertices, holding the middle of the segment that ends there, if any.
+        const centers: Array<readonly [number, number, number] | undefined> = [];
+        let piece: SvgPath | undefined;
+        this.segments(path, (verb: number, start: readonly [number, number], points: ReadonlyArray<number>) => {
+            if (verb === MOVE) {
+                centers.push(undefined);
+                return;
+            }
+            piece = piece ?? { verbs: [MOVE], points: [start[0], start[1]] };
+            piece.verbs.push(verb === CLOSE ? LINE : verb);
+            piece.points.push(...points);
+            if (verb !== ARC_PART) {
+                const length: number = this.length(piece);
+                centers.push(length > 0 ? this.along(piece, length / 2) : undefined);
+                piece = undefined;
+            }
+        });
+        return centers;
+    }
+
     private direction(vectors: ReadonlyArray<number>): number {
         for (let index: number = 0; index < vectors.length; index += 2) {
             if (vectors[index] !== 0 || vectors[index + 1] !== 0) {

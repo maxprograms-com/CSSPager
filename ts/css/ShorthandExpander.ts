@@ -123,6 +123,8 @@ const DECORATION_SKIP_LONGHANDS: ReadonlyArray<string> = [
     "text-decoration-skip-self", "text-decoration-skip-box", "text-decoration-skip-inset", "text-decoration-skip-spaces", "text-decoration-skip-ink"
 ];
 
+const MARKER_LONGHANDS: ReadonlyArray<string> = ["marker-start", "marker-segment", "marker-mid", "marker-end", "marker-pattern"];
+
 const RADIUS_CORNERS: Four = ["border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"];
 
 const SHAPE_CORNERS: Four = ["corner-top-left-shape", "corner-top-right-shape", "corner-bottom-right-shape", "corner-bottom-left-shape"];
@@ -166,8 +168,9 @@ export class ShorthandExpander {
 
     constructor(table: PropertyTable) {
         this.table = table;
-        for (const [name, targets] of table.sameValueShorthands()) {
-            this.expansions.set(name, { kind: "same", targets });
+        // Only the definitions an SVG image reads have the marker shorthand.
+        if (table.definition("marker") !== undefined) {
+            this.expansions.set("marker", { kind: "special", targets: MARKER_LONGHANDS });
         }
         for (const prefix of PAINT_PREFIXES) {
             // CSS Fill and Stroke 3 makes fill and stroke shorthands, and §5 their text-decoration-* and text-emphasis-* copies;
@@ -372,6 +375,8 @@ export class ShorthandExpander {
             return this.expandPaint(property, matched, top, indexOf);
         }
         switch (property) {
+            case "marker":
+                return this.expandMarker(top);
             case "list-style":
                 return this.expandListStyle(matched, top, indexOf);
             case "font":
@@ -798,7 +803,7 @@ export class ShorthandExpander {
         const fill: boolean = property.endsWith(FILL);
         const color: string = fill ? property + "-color" : "color";
         const terms: Readonly<Record<string, string>> = {
-            "paint": property + "-image", "position": property + "-position", "bg-size": property + "-size", "repeat-style": property + "-repeat",
+            "paint": property + "-image", "bg-position": property + "-position", "bg-size": property + "-size", "repeat-style": property + "-repeat",
             [property + "-origin"]: property + "-origin", [color]: property + "-color"
         };
         const segments: Array<Segment> = this.segments(matched, new Set<string>(Object.keys(terms)), indexOf);
@@ -820,6 +825,22 @@ export class ShorthandExpander {
             return result;
         }
         return [...result, { property: color, value: layers[layers.length - 1].get(color) as CssValue }];
+    }
+
+    private expandMarker(top: ReadonlyArray<CssNode>): Array<Longhand> {
+        // SVG Markers §7: one to four references, with a pattern after a slash; a value that holds a length is a pattern alone.
+        const slash: number = top.findIndex((node: CssNode) => node.type === "Operator" && node.value.trim() === "/");
+        const head: ReadonlyArray<CssNode> = slash < 0 ? top : top.slice(0, slash);
+        const gaps: boolean = head.some((node: CssNode) => node.type === "Number" || node.type === "Dimension" || node.type === "Percentage"
+            || (node.type === "Function" && node.name.toLowerCase() !== "select"));
+        const references: ReadonlyArray<CssNode> = gaps ? [] : head;
+        const none: CssNode = { type: "Identifier", name: "none" };
+        const [start, segment, mid, end]: ReadonlyArray<CssNode> = references.length === 4 ? references
+            : [references[0] ?? none, none, references.length === 2 ? none : references[references.length === 3 ? 1 : 0] ?? none,
+                references[references.length - 1] ?? none];
+        const pattern: ReadonlyArray<CssNode> = gaps ? top : (slash < 0 ? [none] : top.slice(slash + 1));
+        return [this.longhand("marker-start", [start]), this.longhand("marker-segment", [segment]), this.longhand("marker-mid", [mid]),
+            this.longhand("marker-end", [end]), this.longhand("marker-pattern", pattern)];
     }
 
     private expandFlex(matched: MatchNode, top: ReadonlyArray<CssNode>, indexOf: Map<CssNode, number>): Array<Longhand> | undefined {

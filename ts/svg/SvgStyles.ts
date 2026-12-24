@@ -10,7 +10,7 @@
  *     Maxprograms - initial API and implementation
  *******************************************************************************/
 
-import type { CssNode, Declaration as CssTreeDeclaration, MediaQueryList } from "css-tree";
+import type { CssNode, Declaration as CssTreeDeclaration, MediaQueryList, Selector } from "css-tree";
 import { parse, tokenize, tokenTypes } from "css-tree";
 import type { XMLAttribute, XMLDocument, XMLNode } from "typesxml";
 import { ProcessingInstruction, TextNode, XMLElement } from "typesxml";
@@ -18,6 +18,7 @@ import { AnPlusBParser } from "../css/AnPlusBParser.js";
 import type { AttributeMatcher, CompiledSelector, CompiledSelectorStep, CompoundSelector, NthMatcher, RelativeSelector } from "../css/CompiledSelector.js";
 import { ConditionEvaluator } from "../css/ConditionEvaluator.js";
 import { DeclarationReader } from "../css/DeclarationReader.js";
+import { SelectorCompiler } from "../css/SelectorCompiler.js";
 import type { PropertyTable } from "../css/PropertyTable.js";
 import { ShorthandExpander } from "../css/ShorthandExpander.js";
 import type { TriState } from "../css/ConditionEvaluator.js";
@@ -82,6 +83,7 @@ const SIZE_FACTORS: ReadonlyMap<string, number> = new Map<string, number>([
     ["xx-small", 3 / 5], ["x-small", 3 / 4], ["small", 8 / 9], ["medium", 1], ["large", 6 / 5], ["x-large", 3 / 2], ["xx-large", 2], ["xxx-large", 3]
 ]);
 const USER_AGENT_SHEET: string = "@namespace url(" + SVG_NAMESPACE + "); @namespace xml url(" + XML_NAMESPACE + ");"
+    + " svg { fill-origin: content-box; stroke-origin: content-box }"
     + " svg:not(:root), image, marker, pattern, symbol { overflow: hidden }"
     + " *:not(svg), *:not(foreignObject) > svg { transform-origin: 0 0 }"
     + " *[xml|space=preserve] { white-space-collapse: preserve-spaces }"
@@ -90,7 +92,7 @@ const PRESENTATION: ReadonlySet<string> = new Set<string>([
     "alignment-baseline", "baseline-shift", "clip-path", "clip-rule", "color", "color-interpolation", "color-interpolation-filters", "cursor", "direction",
     "display", "dominant-baseline", "fill", "fill-opacity", "fill-rule", "filter", "flood-color", "flood-opacity", "font-family", "font-size",
     "font-size-adjust", "font-stretch", "font-style", "font-variant", "font-weight", "glyph-orientation-vertical", "image-rendering", "inline-size", "letter-spacing",
-    "lighting-color", "marker-end", "marker-mid", "marker-start", "mask", "mask-type", "opacity", "overflow", "paint-order", "pointer-events",
+    "lighting-color", "marker-end", "marker-mid", "marker-pattern", "marker-segment", "marker-start", "mask", "mask-type", "opacity", "overflow", "paint-order", "pointer-events",
     "shape-rendering", "stop-color", "stop-opacity", "stroke", "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin",
     "stroke-miterlimit", "stroke-opacity", "stroke-width", "text-anchor", "text-decoration", "text-overflow", "text-rendering", "transform-origin",
     "unicode-bidi", "vector-effect", "visibility", "white-space", "word-spacing", "writing-mode"
@@ -617,6 +619,37 @@ export class SvgStyles {
     private imageLayer(name: string): string {
         // An anonymous layer of the image is not the one of the same number in the document.
         return name.split(".").map((part: string) => part.startsWith("#") ? "#image" + part.substring(1) : part).join(".");
+    }
+
+    specifier(node: SvgNode, property: string): SvgNode {
+        // The element where an inherited value is specified.
+        let current: SvgNode = node;
+        while (current.parent !== undefined) {
+            const declared: DeclaredValue | undefined = this.cascade(current).get(property);
+            if (declared !== undefined && !(declared.kind === "keyword" && (declared.keyword === "unset" || declared.keyword === "inherit"))) {
+                break;
+            }
+            current = current.parent;
+        }
+        return current;
+    }
+
+    selected(context: SvgNode, selectors: string): XMLElement | undefined {
+        // SVG Markers §3: the first descendant, in document order, that one of the compound selectors matches.
+        const list: CssNode = parse(selectors, { context: "selectorList" });
+        const compiler: SelectorCompiler = new SelectorCompiler();
+        const compiled: ReadonlyArray<CompiledSelector> = list.type !== "SelectorList" ? [] : list.children.toArray()
+            .map((selector: CssNode) => compiler.compile(selector as Selector, new Map<string, string>()))
+            .filter((selector: CompiledSelector | undefined): selector is CompiledSelector => selector !== undefined);
+        const pending: Array<SvgNode> = context.element.getChildren().map((element: XMLElement): SvgNode => ({ element, parent: context })).reverse();
+        while (pending.length > 0) {
+            const node: SvgNode = pending.pop() as SvgNode;
+            if (this.specificity(node, compiled) !== undefined) {
+                return node.element;
+            }
+            pending.push(...node.element.getChildren().map((element: XMLElement): SvgNode => ({ element, parent: node })).reverse());
+        }
+        return undefined;
     }
 
     style(node: SvgNode, parent?: ComputedStyle): ComputedStyle {

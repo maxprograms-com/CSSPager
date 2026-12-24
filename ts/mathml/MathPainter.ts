@@ -60,7 +60,7 @@ export class MathPainter {
             },
             ink: (fragment: BoxFragment, inner: Transform): Area | undefined => {
                 const drawn: MathGraphics | undefined = graphics.get(fragment);
-                return drawn === undefined ? undefined : this.ink(drawn, inner);
+                return drawn === undefined ? undefined : this.ink(drawn, fragment.box.style, inner);
             },
             shapes: (fragment: BoxFragment, inner: Transform, pdf: PdfPage): void => {
                 const drawn: MathGraphics | undefined = graphics.get(fragment);
@@ -114,7 +114,7 @@ export class MathPainter {
         }
     }
 
-    private ink(drawn: MathGraphics, transform: Transform): Area | undefined {
+    private ink(drawn: MathGraphics, style: ComputedStyle, transform: Transform): Area | undefined {
         // ISO 32000-2 §8.4.3.5: a miter reaches half the line width times the miter limit, whose default of §8.4.1 applies here; a curve
         // stays inside its control points.
         let area: Area | undefined;
@@ -130,7 +130,7 @@ export class MathPainter {
                 }
             }
         }
-        return drawn.glyphs === undefined ? area : this.union(area, this.text.glyphsInk(drawn.glyphs, transform));
+        return drawn.glyphs === undefined ? area : this.union(area, this.text.glyphsInk(drawn.glyphs, transform, style));
     }
 
     private union(first: Area | undefined, second: Area | undefined): Area | undefined {

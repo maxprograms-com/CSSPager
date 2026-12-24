@@ -4,7 +4,6 @@
     <title>Font selection and sizing</title>
     <shortdesc>Choose the font family, the size and the face of your text, and control the height of its lines. Put the declarations in rules that select the <xref href="../glossaries/XML.dita">XML</xref> elements that you want to style.</shortdesc>
     <taskbody>
-        <!-- TODO: fill-image, stroke-image and text-decoration-fill-image (CSS Fill and Stroke 3) are not painted on text; document them with the text color when they are -->
 
         <context>
             <p>The element names in the examples, such as <codeph>chapter</codeph> and <codeph>term</codeph>, are placeholders. Use the names that occur in your XML.</p>
@@ -300,10 +299,11 @@ note {
 </pre>
                 </stepxmp>
                 <info>
-                    <p><codeph>stroke-dasharray</codeph> breaks the outline into dashes. <codeph>stroke-dash-corner</codeph> adds a dash of the length you give at every corner of each letter:</p>
+                    <p><codeph>stroke-dasharray</codeph> breaks the outline into dashes. <codeph>stroke-dash-corner</codeph> adds a dash of the length you give at every corner of each letter. CSSPager places these dashes on the outlines of the glyphs, so the text must use a font that you load from a file, with <codeph>@font-face</codeph> or from the fonts folder. The default font, Helvetica, is one of the standard fonts of PDF, so name your font in the rule:</p>
                 </info>
                 <stepxmp>
                     <pre outputclass="language-css21">letters {
+    font-family: "Noto Sans";
     fill-color: #eeeeee;
     stroke-color: #c00000;
     stroke-width: 2pt;
@@ -313,10 +313,11 @@ note {
 </pre>
                 </stepxmp>
                 <info>
-                    <p>The last dash of an outline can be cut short. <codeph>stroke-dash-justify</codeph> changes the lengths so that the pattern fits a whole number of times. Write <codeph>stretch</codeph> or <codeph>compress</codeph> to make them longer or shorter, and <codeph>dashes</codeph>, <codeph>gaps</codeph> or both to say what changes:</p>
+                    <p>The last dash of an outline can be cut short. <codeph>stroke-dash-justify</codeph> changes the lengths so that the pattern fits a whole number of times. Write <codeph>stretch</codeph> or <codeph>compress</codeph> to make them longer or shorter, and <codeph>dashes</codeph>, <codeph>gaps</codeph> or both to say what changes. This property also needs a font that you load from a file:</p>
                 </info>
                 <stepxmp>
                     <pre outputclass="language-css21">fitted {
+    font-family: "Noto Sans";
     fill-color: #eeeeee;
     stroke-color: #c00000;
     stroke-width: 2pt;

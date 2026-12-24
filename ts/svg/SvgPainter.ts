@@ -37,6 +37,8 @@ import type { ImageResource, PageRectangle } from "../writer/PdfPage.js";
 import { PdfPage } from "../writer/PdfPage.js";
 import type { ColorStop, PdfShadings, ShadingRepeat, ShadingResource } from "../writer/PdfShadings.js";
 import { PdfSyntax } from "../writer/PdfSyntax.js";
+import type { KnockoutPoint } from "./MarkerKnockout.js";
+import { MarkerKnockout } from "./MarkerKnockout.js";
 import { MotionPath } from "./MotionPath.js";
 import type { MotionFrame, Placement } from "./MotionPath.js";
 import type { Box, Facet, Homography, Matrix, Matrix4, SvgPath } from "./SvgGeometry.js";
@@ -75,9 +77,28 @@ const CONTAINERS: ReadonlySet<string> = new Set<string>(["svg", "g", "a", "switc
 const RENDERABLE: ReadonlySet<string> = new Set<string>([...CONTAINERS, ...SHAPES, "use", "image", "text"]);
 const STACKING_PROPERTIES: ReadonlyArray<string> = ["clip-path", "mask", "mask-image", "mask-border", "mask-border-source", "filter", "transform", "translate",
     "rotate", "scale", "offset-path", "perspective"];
-const REFERRING_PROPERTIES: ReadonlyArray<string> = ["mask-image", "mask", "mask-border-source", "clip-path", "fill", "stroke", "marker-start", "marker-mid",
-    "marker-end"];
+const REFERRING_PROPERTIES: ReadonlyArray<string> = ["mask-image", "mask", "mask-border-source", "clip-path", "fill", "stroke", "fill-image", "stroke-image",
+    "marker-start", "marker-mid", "marker-end"];
+const PAINT_SERVERS: ReadonlySet<string> = new Set<string>(["linearGradient", "radialGradient", "pattern"]);
 const REFERRING_ELEMENTS: ReadonlySet<string> = new Set<string>(["use", "pattern", "linearGradient", "radialGradient", "textPath"]);
+
+const KNOCKOUT_REACH: number = 100000;
+const LENGTH_TOLERANCE: number = 1e-6;
+
+type MarkerTarget = readonly [XMLElement, SvgStyles];
+
+type MarkerVisit = (target: MarkerTarget, vertex: readonly [number, number, number], start: boolean) => void;
+
+interface MarkerPlacement {
+    matrix: Matrix;
+    fit: Matrix;
+    width: number;
+    height: number;
+    anchor: Matrix;
+    scale: number;
+    backward: boolean;
+    viewport: readonly [number, number];
+}
 
 interface ElementPlace {
     node: SvgNode;
@@ -130,6 +151,8 @@ export class SvgPainter {
     private maskPainter?: ImagePainter;
     private readonly sizes: BoxSizes = new BoxSizes(() => undefined);
     private readonly active: Set<XMLElement> = new Set<XMLElement>();
+    private readonly hosts: Map<XMLElement, readonly [SvgNode, ComputedStyle, SvgStyles, Matrix]> = new Map<XMLElement, readonly [SvgNode, ComputedStyle, SvgStyles, Matrix]>();
+    private readonly viewports: WeakMap<XMLElement, Box> = new WeakMap<XMLElement, Box>();
 
     constructor(document: PdfDocument, formats: ImageFormats, colors: ColorOutput, images: SvgImage) {
         this.document = document;
@@ -740,6 +763,10 @@ export class SvgPainter {
         if (placement === undefined) {
             return;
         }
+        const inverse: Matrix | undefined = this.geometry.invert(placement[0]);
+        if (inverse !== undefined) {
+            this.viewports.set(node.element, this.geometry.transformBox(inverse, box));
+        }
         this.pdf.content.save();
         if (!this.clips(style) || this.clipTo(this.geometry.rectangle(box[0], box[1], box[2], box[3], 0, 0))) {
             this.transformed(placement[0], () => this.inDocument(this.styles, placement[1], placement[2], this.context, this.contextBox,
@@ -1104,22 +1131,40 @@ export class SvgPainter {
             return false;
         }
         delete this.tiling;
+        this.underMask(draw, tiling);
+        return true;
+    }
+
+    underMask(draw: () => void, paint: () => void, outside: boolean = false): void {
+        // What draw covers, or with outside what it leaves, keeps what paint paints.
         const area: Box | undefined = this.localArea();
         if (area === undefined) {
-            return true;
+            return;
         }
         const form: PdfPage = this.document.startForm(area[2], area[3], false);
         this.drawIn(form, SvgGeometry.IDENTITY, area, () => {
+            if (outside) {
+                this.fillArea(area, 1);
+            }
             const gray: string = this.pdf.useColorSpace(PdfColorSpaces.GRAY);
             this.pdf.content.fillSpace(gray);
-            this.pdf.content.fillColor([1]);
+            this.pdf.content.fillColor([outside ? 0 : 1]);
             this.pdf.content.strokeSpace(gray);
-            this.pdf.content.strokeColor([1]);
+            this.pdf.content.strokeColor([outside ? 0 : 1]);
             draw();
         });
         this.document.applyMask(this.pdf, form, area, true);
-        tiling();
-        return true;
+        paint();
+    }
+
+    cut(draw: () => void, paint: () => void, outside: boolean): void {
+        // A soft mask replaces the one set before, so what may set its own goes under this one as a group.
+        this.underMask(draw, () => {
+            const group: ImageResource | undefined = this.group(paint);
+            if (group !== undefined) {
+                this.pdf.content.paintXObject(this.pdf.useImage(group));
+            }
+        }, outside);
     }
 
     private group(draw: () => void): ImageResource | undefined {
@@ -1322,14 +1367,25 @@ export class SvgPainter {
         const name: string = styles.localName(element);
         const translation: Matrix = this.offset(style);
         const size: readonly [number, number] = [this.styles.pixels(style.values["width"], this.width), this.styles.pixels(style.values["height"], this.height)];
+        const host: SvgStyles = this.styles;
         const instanced: () => void = () => this.inDocument(styles, this.width, this.height, this.context, this.contextBox, () => {
-            if (name !== "symbol" && name !== "svg") {
-                this.render(instance, style);
-                return;
+            const outer: readonly [SvgNode, ComputedStyle, SvgStyles, Matrix] | undefined = this.hosts.get(element);
+            this.hosts.set(element, [node, style, host, translation]);
+            try {
+                if (name !== "symbol" && name !== "svg") {
+                    this.render(instance, style);
+                    return;
+                }
+                const instanceStyle: ComputedStyle = styles.style(instance, style);
+                const [box, reference]: readonly [Box, readonly [number | undefined, number | undefined] | undefined] = this.usedViewport(instance, instanceStyle, style, size);
+                this.effects(instance, instanceStyle, SvgGeometry.IDENTITY, () => this.viewport(instance, instanceStyle, box, reference));
+            } finally {
+                if (outer === undefined) {
+                    this.hosts.delete(element);
+                } else {
+                    this.hosts.set(element, outer);
+                }
             }
-            const instanceStyle: ComputedStyle = styles.style(instance, style);
-            const [box, reference]: readonly [Box, readonly [number | undefined, number | undefined] | undefined] = this.usedViewport(instance, instanceStyle, style, size);
-            this.effects(instance, instanceStyle, SvgGeometry.IDENTITY, () => this.viewport(instance, instanceStyle, box, reference));
         });
         // The effects of the use element read its bounding box, which is the one of the element it references, so that element is guarded only
         // while it is drawn and not while the effects are set up.
@@ -1401,7 +1457,7 @@ export class SvgPainter {
                     this.fill(path, node, style);
                 }
             } else if (operation === "stroke") {
-                this.stroke(path, node, style);
+                this.knockedStroke(path, node, style);
             } else {
                 this.markers(path, node, style);
             }
@@ -1474,19 +1530,231 @@ export class SvgPainter {
         return [x, autoY ? x : this.styles.pixels(ry, height)];
     }
 
-    private fill(path: SvgPath, node: SvgNode, style: ComputedStyle): void {
+    fill(path: SvgPath, node: SvgNode, style: ComputedStyle, holder: SvgNode = node): void {
         // A shape grown by the thin stroke is one path only for nonzero; with evenodd the stroke around it is filled apart.
         const evenOdd: boolean = this.keyword(style.values["fill-rule"]) === "evenodd";
         const shapes: ReadonlyArray<readonly [SvgPath, boolean]> = this.growth <= 0 ? [[path, evenOdd]] : (evenOdd
             ? [[path, true], [this.geometry.strokeOutline(path, this.thinStroke(), this.tolerance(), PathGeometry.IDENTITY3), false]]
             : [[this.geometry.thickened(path, this.thinStroke(), this.tolerance()), false]]);
+        const layers: ReadonlyArray<CssValue | undefined> = this.imageList(holder, style, "fill-image");
         for (const [shape, rule] of shapes) {
+            // CSS Fill and Stroke 3 §3.3.1: "the fill color must only be drawn if the final layer of fill-image is none" or invalid.
+            if (layers[layers.length - 1] === undefined) {
+                this.pdf.content.save();
+                if (this.paintWith(style.values["fill"], this.fraction(style.values["fill-opacity"]), false, node, style, undefined) && this.outline(shape)) {
+                    this.painted(rule);
+                }
+                this.pdf.content.restore();
+            }
+            this.paintShapeImages(layers, "fill", node, holder, style, () => this.outline(shape), rule, this.geometry.bounds(shape, SvgGeometry.IDENTITY));
+        }
+    }
+
+    private paintShapeImages(layers: ReadonlyArray<CssValue | undefined>, prefix: string, node: SvgNode, holder: SvgNode, style: ComputedStyle, emit: () => boolean,
+        evenOdd: boolean, painting: Box | undefined): void {
+        this.paintImages(layers, prefix, holder, style, painting, (item: CssValue, opacity: number): void => {
+            if (this.paintWith(item, opacity, false, node, style, undefined, holder) && emit()) {
+                this.painted(evenOdd);
+            }
+        }, (paint: () => void): void => {
+            if (emit()) {
+                this.pdf.content.clip(evenOdd);
+                paint();
+            }
+        });
+    }
+
+    imageList(node: SvgNode, style: ComputedStyle, property: string): ReadonlyArray<CssValue | undefined> {
+        // §3.1: none and an invalid image are layers too, so they keep their places in the list.
+        const value: CssValue | undefined = style.values[property];
+        if (value === undefined) {
+            return [];
+        }
+        const items: ReadonlyArray<CssValue> = value.kind === "list" && value.separator === "comma" ? value.items : [value];
+        return items.map((item: CssValue): CssValue | undefined => {
+            const child: number | undefined = this.childIndex(item);
+            // §2.1: "If there is no such child, behaves as none."
+            const none: boolean = this.keyword(item) === "none" || (child !== undefined ? this.childServer(node, child) === undefined
+                : this.isImage(item) && this.imagePainter(node.element).natural(item, style) === undefined);
+            return none ? undefined : item;
+        });
+    }
+
+    private isImage(value: CssValue): boolean {
+        // What is not painted as an <image> is an SVG paint server, named by its URL or as a child of the element.
+        if (value.kind === "url") {
+            // A paint server is named by a fragment; a file read to look for one without it would be parsed as XML.
+            const hash: number = value.href.indexOf("#");
+            if (hash < 0 || value.href.startsWith("xywh=", hash + 1)) {
+                return true;
+            }
+            const target: readonly [XMLElement, SvgStyles] | undefined = this.lookup(value.href);
+            return target === undefined || !target[1].isSvg(target[0]) || !PAINT_SERVERS.has(target[1].localName(target[0]));
+        }
+        return this.childIndex(value) === undefined;
+    }
+
+    private childIndex(value: CssValue | undefined): number | undefined {
+        // §2.1: child(n) is 1-indexed; 0 stands here for child, which is the last one.
+        if (value !== undefined && value.kind === "function" && value.name.toLowerCase() === "child") {
+            const argument: CssValue | undefined = value.args[0];
+            return argument !== undefined && argument.kind === "number" ? argument.value : undefined;
+        }
+        return this.keyword(value) === "child" ? 0 : undefined;
+    }
+
+    private childServer(node: SvgNode, index: number): XMLElement | undefined {
+        const servers: Array<XMLElement> = node.element.getChildren().filter((child: XMLElement) => this.styles.isSvg(child) && PAINT_SERVERS.has(this.styles.localName(child)));
+        return servers[index === 0 ? servers.length - 1 : index - 1];
+    }
+
+    paintImages(layers: ReadonlyArray<CssValue | undefined>, prefix: string, holder: SvgNode, style: ComputedStyle, painting: Box | undefined,
+        server: (item: CssValue, opacity: number) => void, cover: (paint: () => void) => void): void {
+        // §3.3.3: "the fill color/images are intersected with" the glyphs or the shape, which cover does, and a paint server paints them.
+        const opacity: number = this.fraction(style.values[prefix + "-opacity"]);
+        if (opacity <= 0 || this.collecting || painting === undefined) {
+            return;
+        }
+        for (let index: number = layers.length - 1; index >= 0; index--) {
+            const item: CssValue | undefined = layers[index];
+            if (item === undefined) {
+                continue;
+            }
             this.pdf.content.save();
-            if (this.paintWith(style.values["fill"], this.fraction(style.values["fill-opacity"]), false, node, style, undefined) && this.outline(shape)) {
-                this.painted(rule);
+            if (!this.isImage(item)) {
+                server(item, opacity);
+            } else {
+                const origin: Box | undefined = this.originArea(holder, style, prefix);
+                if (origin !== undefined && origin[2] > 0 && origin[3] > 0) {
+                    cover((): void => {
+                        this.alpha(opacity, false);
+                        this.tileImage(item, index, holder, style, prefix, origin, painting);
+                    });
+                }
             }
             this.pdf.content.restore();
         }
+    }
+
+    private tileImage(image: CssValue, index: number, node: SvgNode, style: ComputedStyle, prefix: string, origin: Box, painting: Box): void {
+        const painter: ImagePainter = this.imagePainter(node.element);
+        const layer: TileLayer = painter.maskTile(this.layerOf(style.values[prefix + "-position"], index), this.layerOf(style.values[prefix + "-size"], index),
+            this.layerOf(style.values[prefix + "-repeat"], index));
+        const draw: () => void = (): void => painter.tile(image, layer, { x: origin[0], y: origin[1], width: origin[2], height: origin[3] },
+            { x: painting[0], y: painting[1], width: painting[2], height: painting[3] }, SvgGeometry.IDENTITY, style, this.pdf);
+        if (this.projection === undefined) {
+            draw();
+        } else {
+            this.projectedPaint(painting, style, draw);
+        }
+    }
+
+    private projectedPaint(area: Box, style: ComputedStyle, draw: () => void): void {
+        // PDF draws only affine maps, so what a projection shows is rasterized and then resampled through it.
+        if (area[2] <= 0 || area[3] <= 0) {
+            return;
+        }
+        const projection: Homography = this.projection as Homography;
+        const density: number = Math.min(this.scale / FINEST_PIXEL, Math.sqrt(LARGEST_IMAGE / (area[2] * area[3])));
+        let found: Coverage;
+        delete this.projection;
+        try {
+            found = this.rasterize(area, density, draw);
+        } finally {
+            this.setProjection(projection);
+        }
+        const pixels: Buffer = Buffer.alloc(found.alpha.length * 3);
+        const alpha: Buffer = Buffer.alloc(found.alpha.length);
+        for (let index: number = 0; index < found.alpha.length; index++) {
+            const covered: number = Math.min(1, Math.max(0, found.alpha[index]));
+            alpha[index] = Math.round(covered * 255);
+            for (let channel: number = 0; covered > 0 && channel < 3; channel++) {
+                pixels[index * 3 + channel] = Math.round(Math.min(1, Math.max(0, found.color[index * 3 + channel] / covered)) * 255);
+            }
+        }
+        const samples: ImageSamples = { width: found.width, height: found.height, channels: 3, bits: 8, pixels, alpha };
+        this.transformed([1, 0, 0, 1, area[0], area[1]], () => this.resampledSamples(samples, PdfColorSpaces.RGB, area[2], area[3], style));
+    }
+
+    private originArea(node: SvgNode, style: ComputedStyle, prefix: string): Box | undefined {
+        // §3.3.3: match-parent uses the positioning area of the parent; what an ancestor names is brought to the user space
+        // of the element through the transforms between them.
+        let current: SvgNode = node;
+        let own: ComputedStyle = style;
+        let matrix: Matrix = SvgGeometry.IDENTITY;
+        let styles: SvgStyles = this.styles;
+        let keyword: string = this.keyword(own.values[prefix + "-origin"]) ?? "match-parent";
+        while (keyword === "match-parent") {
+            // SVG 2 §5.5: the parent of an instance is its use element, which also moves it by x and y.
+            const host: readonly [SvgNode, ComputedStyle, SvgStyles, Matrix] | undefined = this.hosts.get(current.element);
+            if (host === undefined && current.parent === undefined) {
+                break;
+            }
+            // SVG 2 §8.5: a transform does not apply to the elements inside a text.
+            if (this.textRoot(current, styles) === undefined) {
+                matrix = this.geometry.concat(this.transform(current, own), matrix);
+            }
+            if (host !== undefined) {
+                matrix = this.geometry.concat(host[3], matrix);
+                [current, own, styles] = host;
+            } else {
+                [current, own] = styles.placed((current.parent as SvgNode).element);
+            }
+            keyword = this.keyword(own.values[prefix + "-origin"]) ?? "match-parent";
+        }
+        const stroked: boolean = keyword === "stroke-box" || keyword === "border-box";
+        const name: string = styles.localName(current.element);
+        const viewport: boolean = keyword === "match-parent" || ((name === "svg" || name === "symbol") && keyword !== "fill-box" && keyword !== "stroke-box");
+        const kind: string = stroked ? "stroke" : "fill";
+        const root: SvgNode | undefined = viewport ? undefined : this.textRoot(current, styles);
+        if (current === node && !viewport && root === undefined) {
+            return this.ownBox(node, style, kind);
+        }
+        let box: Box | undefined;
+        if (viewport) {
+            box = this.viewports.get(current.element) ?? [0, 0, this.width, this.height];
+        } else {
+            this.inDocument(styles, this.width, this.height, this.context, this.contextBox, () => {
+                if (root !== undefined) {
+                    const cells: Box | undefined = this.text.bbox(root, styles.placed(root.element)[1], current.element);
+                    const half: number = stroked ? this.strokeHalf(own) : 0;
+                    box = cells === undefined ? undefined : [cells[0] - half, cells[1] - half, cells[2] + 2 * half, cells[3] + 2 * half];
+                } else if (name === "svg" || name === "symbol") {
+                    box = this.childrenBox(current, own, kind);
+                } else {
+                    box = this.boxOfAncestor(current, own, kind);
+                }
+            });
+        }
+        const inverse: Matrix | undefined = this.geometry.invert(matrix);
+        return box === undefined || inverse === undefined ? undefined : this.geometry.transformBox(inverse, box);
+    }
+
+    private boxOfAncestor(node: SvgNode, style: ComputedStyle, kind: string): Box | undefined {
+        // The element that a use element instances is being drawn, and its box is still part of that of the use element.
+        const target: readonly [XMLElement, SvgStyles] | undefined = this.styles.localName(node.element) === "use" ? this.target(node.element) : undefined;
+        const held: boolean = target !== undefined && this.active.delete(target[0]);
+        try {
+            return this.bbox(node, style, kind);
+        } finally {
+            if (held) {
+                this.active.add((target as readonly [XMLElement, SvgStyles])[0]);
+            }
+        }
+    }
+
+    private textRoot(node: SvgNode, styles: SvgStyles): SvgNode | undefined {
+        for (let current: SvgNode | undefined = node.parent; current !== undefined; current = current.parent) {
+            if (styles.localName(current.element) === "text") {
+                return current;
+            }
+        }
+        return undefined;
+    }
+
+    private strokeHalf(style: ComputedStyle): number {
+        // CSS Fill and Stroke 3 §4.2.2: an inset stroke stays inside the glyphs, and an outset one reaches its whole width out of them.
+        return this.align(style) === "inset" ? 0 : this.shapeWidth(style) / 2;
     }
 
     private thinStroke(): StrokeStyle {
@@ -1494,7 +1762,31 @@ export class SvgPainter {
         return { width: this.growth, cap: "butt", extension: "miter", shape: "fallback", limit: MITER_LIMIT };
     }
 
-    private stroke(path: SvgPath, node: SvgNode, style: ComputedStyle): void {
+    stroke(path: SvgPath, node: SvgNode, style: ComputedStyle, holder: SvgNode = node): void {
+        // CSS Fill and Stroke 3 §4.4.1: stroke is the colour of the final layer, drawn only if stroke-image has no image there.
+        const layers: ReadonlyArray<CssValue | undefined> = this.imageList(holder, style, "stroke-image");
+        if (layers[layers.length - 1] === undefined) {
+            this.colorStroke(path, node, style);
+        }
+        if (layers.every((layer: CssValue | undefined) => layer === undefined)) {
+            return;
+        }
+        const nonScaling: boolean = this.keyword(style.values["vector-effect"]) === "non-scaling-stroke";
+        const limit: CssValue | undefined = style.values["stroke-miterlimit"];
+        const reach: number = this.growth + this.shapeWidth(style) * Math.max(Math.SQRT2, limit !== undefined && limit.kind === "number" ? limit.value : MITER_LIMIT);
+        const bounds: Box | undefined = this.geometry.bounds(path, SvgGeometry.IDENTITY);
+        const painting: Box | undefined = nonScaling ? this.localArea()
+            : (bounds === undefined ? undefined : [bounds[0] - reach, bounds[1] - reach, bounds[2] + 2 * reach, bounds[3] + 2 * reach]);
+        this.paintShapeImages(layers, "stroke", node, holder, style, () => {
+            const align: string = this.align(style);
+            if (align !== "center") {
+                this.sideOf(path, style, align === "inset");
+            }
+            return this.growth > 0 && this.projection === undefined && !nonScaling ? this.grownStroke(path, style) : this.strokeArea(path, style);
+        }, false, painting);
+    }
+
+    private colorStroke(path: SvgPath, node: SvgNode, style: ComputedStyle): void {
         // SVG 2 §13.6: a non-scaling stroke is drawn in the coordinates of the image, not of the element; through a projection
         // the stroke's shape is filled, since the projection changes its width from place to place.
         this.pdf.content.save();
@@ -1587,11 +1879,28 @@ export class SvgPainter {
         return items.flatMap((item: CssValue): Array<string> => item.kind === "ident" ? [item.lower] : []);
     }
 
-    private align(style: ComputedStyle): string {
-        return this.keyword(style.values["stroke-align"]) ?? "center";
+    shapedStroke(style: ComputedStyle): boolean {
+        return this.align(style) !== "center" || this.shaped(this.outlineStyle(style, 1, this.dashes(undefined, style)));
     }
 
-    private shapeWidth(style: ComputedStyle): number {
+    align(style: ComputedStyle): string {
+        // Fill and Stroke 3 and SVG Strokes name these strokes differently; the newer specification's property wins unless it is at its
+        // initial value.
+        const own: string | undefined = this.keyword(style.values["stroke-align"]);
+        if (own !== undefined && own !== "center") {
+            return own;
+        }
+        const alignment: string | undefined = this.keyword(style.values["stroke-alignment"]);
+        return alignment === "inner" ? "inset" : (alignment === "outer" ? "outset" : "center");
+    }
+
+    private cornerLength(style: ComputedStyle): number | undefined {
+        const own: CssValue | undefined = style.values["stroke-dash-corner"];
+        const corner: CssValue | undefined = own === undefined || this.keyword(own) === "none" ? style.values["stroke-dashcorner"] : own;
+        return corner === undefined || this.keyword(corner) === "none" ? undefined : this.styles.pixels(corner, 0);
+    }
+
+    shapeWidth(style: ComputedStyle): number {
         // CSS Fill and Stroke 3 §4.2.2: an inset or outset stroke lies on one side of the outline, so it is drawn twice as wide and cut to that side.
         return this.strokeWidth(style) * (this.align(style) === "center" ? 1 : 2);
     }
@@ -1627,15 +1936,17 @@ export class SvgPainter {
             return stroke;
         }
         stroke.dashes = dashes;
-        const corner: CssValue | undefined = style.values["stroke-dash-corner"];
-        if (corner !== undefined && this.keyword(corner) !== "none") {
-            stroke.corner = this.styles.pixels(corner, 0);
+        const corner: number | undefined = this.cornerLength(style);
+        if (corner !== undefined) {
+            stroke.corner = corner;
         }
-        const justify: ReadonlyArray<string> = this.words(style.values["stroke-dash-justify"]);
+        const own: ReadonlyArray<string> = this.words(style.values["stroke-dash-justify"]);
+        const strict: boolean = own.length === 0 || own.includes("none");
+        const justify: ReadonlyArray<string> = strict ? this.words(style.values["stroke-dashadjust"]) : own;
         if (justify.length > 0 && !justify.includes("none")) {
             stroke.justify = {
                 mode: justify.includes("stretch") ? "stretch" : (justify.includes("compress") ? "compress" : ""), dashes: justify.includes("dashes"),
-                gaps: justify.includes("gaps")
+                gaps: justify.includes("gaps"), strict
             };
         }
         return stroke;
@@ -1667,8 +1978,7 @@ export class SvgPainter {
 
     private onlyEmptyDashes(dashes: readonly [ReadonlyArray<number>, number] | undefined, style: ComputedStyle): boolean {
         // CSS Fill and Stroke 3 §4.3.3: a corner dash is painted whatever the pattern between the corners is.
-        const corner: CssValue | undefined = style.values["stroke-dash-corner"];
-        if (corner !== undefined && this.keyword(corner) !== "none") {
+        if (this.cornerLength(style) !== undefined) {
             return false;
         }
         return dashes !== undefined && this.buttCaps(style) && dashes[0].every((length: number, index: number) => index % 2 === 1 || length === 0);
@@ -1741,7 +2051,8 @@ export class SvgPainter {
         return this.withoutEmptyDashes(lengths.map((length: number) => length * scale), this.styles.pixels(style.values["stroke-dashoffset"], diagonal) * scale, style);
     }
 
-    paintWith(value: CssValue | undefined, opacity: number, stroking: boolean, node: SvgNode | undefined, style: ComputedStyle, box: Box | undefined): boolean {
+    paintWith(value: CssValue | undefined, opacity: number, stroking: boolean, node: SvgNode | undefined, style: ComputedStyle, box: Box | undefined,
+        holder: SvgNode | undefined = node): boolean {
         // SVG 2 §13.2: none, a colour, context-fill and context-stroke, or a paint server with an optional fallback colour,
         // which a reference to anything but a paint server falls back to.
         delete this.tiling;
@@ -1758,20 +2069,30 @@ export class SvgPainter {
             return this.paintWith(context.values[fill ? "fill" : "stroke"], opacity * this.fraction(context.values[fill ? "fill-opacity" : "stroke-opacity"]), stroking,
                 node, context, this.contextBox ?? [0, 0, 0, 0]);
         }
+        const child: number | undefined = this.childIndex(value);
+        if (child !== undefined) {
+            const server: XMLElement | undefined = holder === undefined ? undefined : this.childServer(holder, child);
+            return server !== undefined && this.serverPaint([server, this.styles], opacity, stroking, node, style, box);
+        }
         const items: ReadonlyArray<CssValue> = value.kind === "list" ? value.items : [value];
         const url: CssValue | undefined = items.find((item: CssValue) => item.kind === "url");
         if (url === undefined || url.kind !== "url") {
             return this.color(value, style, opacity, stroking);
         }
         const target: readonly [XMLElement, SvgStyles] | undefined = this.lookup(url.href);
-        const name: string = target === undefined || !target[1].isSvg(target[0]) ? "" : target[1].localName(target[0]);
-        if (target !== undefined && (name === "linearGradient" || name === "radialGradient" || name === "pattern")) {
-            const bounds: Box | undefined = box ?? (node === undefined ? undefined : this.bbox(node, style));
-            return name === "pattern" ? this.pattern(target[0], target[1], opacity, stroking, bounds, this.projection === undefined || node === undefined ? undefined : this.bbox(node, style, "stroke"))
-                : this.gradient(target[0], target[1], opacity, stroking, bounds);
+        if (target !== undefined && target[1].isSvg(target[0]) && PAINT_SERVERS.has(target[1].localName(target[0]))) {
+            return this.serverPaint(target, opacity, stroking, node, style, box);
         }
         const fallback: CssValue | undefined = items.find((item: CssValue) => item !== url);
         return fallback !== undefined && this.keyword(fallback) !== "none" && this.color(fallback, style, opacity, stroking);
+    }
+
+    private serverPaint(target: readonly [XMLElement, SvgStyles], opacity: number, stroking: boolean, node: SvgNode | undefined, style: ComputedStyle,
+        box: Box | undefined): boolean {
+        const bounds: Box | undefined = box ?? (node === undefined ? undefined : this.bbox(node, style));
+        return target[1].localName(target[0]) === "pattern"
+            ? this.pattern(target[0], target[1], opacity, stroking, bounds, this.projection === undefined || node === undefined ? undefined : this.bbox(node, style, "stroke"))
+            : this.gradient(target[0], target[1], opacity, stroking, bounds);
     }
 
     private color(value: CssValue, style: ComputedStyle, opacity: number, stroking: boolean): boolean {
@@ -2078,17 +2399,62 @@ export class SvgPainter {
 
     private markers(path: SvgPath, node: SvgNode, style: ComputedStyle): void {
         let box: Box | undefined;
-        this.markerTargets(path, style, (target: readonly [XMLElement, SvgStyles], vertex: readonly [number, number, number], start: boolean) => {
+        this.markerTargets(path, node, style, (target: readonly [XMLElement, SvgStyles], vertex: readonly [number, number, number], start: boolean) => {
             box = box ?? this.bbox(node, style);
             this.marker(target[0], target[1], vertex, start, style, box);
         });
     }
 
-    private markerBox(path: SvgPath, style: ComputedStyle, kind: string): Box | undefined {
+    private knockedStroke(path: SvgPath, node: SvgNode, style: ComputedStyle): void {
+        const holes: ReadonlyArray<SvgPath> = this.knockouts(path, node, style);
+        if (holes.length === 0) {
+            this.stroke(path, node, style);
+            return;
+        }
+        this.pdf.content.save();
+        const bounds: Box = this.geometry.bounds(path, SvgGeometry.IDENTITY) ?? [0, 0, 0, 0];
+        for (const hole of holes) {
+            // Each shape is clipped out on its own, so shapes that overlap stay knocked out.
+            const around: SvgPath = this.geometry.rectangle(bounds[0] - KNOCKOUT_REACH, bounds[1] - KNOCKOUT_REACH,
+                bounds[2] + 2 * KNOCKOUT_REACH, bounds[3] + 2 * KNOCKOUT_REACH, 0, 0);
+            if (this.outline({ verbs: [...around.verbs, ...hole.verbs], points: [...around.points, ...hole.points] })) {
+                this.pdf.content.clip(true);
+            }
+        }
+        this.stroke(path, node, style);
+        this.pdf.content.restore();
+    }
+
+    private knockouts(path: SvgPath, node: SvgNode, style: ComputedStyle): ReadonlyArray<SvgPath> {
+        const holes: Array<SvgPath> = [];
+        this.markerTargets(path, node, style, (target: readonly [XMLElement, SvgStyles], vertex: readonly [number, number, number], start: boolean) => {
+            const placement: MarkerPlacement | undefined = this.markerPlacement(target[0], target[1], vertex, start, style);
+            if (placement === undefined) {
+                return;
+            }
+            const styles: SvgStyles = target[1];
+            const values: Readonly<Record<string, CssValue>> = styles.placed(target[0])[1].values;
+            const knockout: MarkerKnockout = new MarkerKnockout((value: CssValue, basis: number): number => styles.pixels(value, basis));
+            // SVG Markers §8: the shape is in the units of the marker's contents, and its left side is towards the start of the path.
+            const fit: Matrix = placement.fit;
+            const unit: number = placement.scale * Math.hypot(fit[2], fit[3]);
+            const region: ReadonlyArray<KnockoutPoint> | undefined = unit > 0 ? knockout.region(values["marker-knockout-left"],
+                values["marker-knockout-right"], this.strokeWidth(style) / unit, placement.viewport) : undefined;
+            if (region === undefined) {
+                return;
+            }
+            const frame: Matrix = this.geometry.concat(placement.anchor, [placement.backward ? -fit[0] : fit[0], fit[1], fit[2], fit[3], 0, 0]);
+            const hole: SvgPath = this.geometry.polygonPath(region.map((point: KnockoutPoint) => this.geometry.point(frame, point[0], point[1])));
+            holes.push(hole);
+        });
+        return holes;
+    }
+
+    private markerBox(path: SvgPath, node: SvgNode, style: ComputedStyle, kind: string): Box | undefined {
         // SVG 2 §8.10: the decorated bounding box counts the content of each marker drawn on the element.
         let box: Box | undefined;
-        this.markerTargets(path, style, (target: readonly [XMLElement, SvgStyles], vertex: readonly [number, number, number], start: boolean) => {
-            const placement: readonly [Matrix, Matrix, number, number] | undefined = this.markerPlacement(target[0], target[1], vertex, start, style);
+        this.markerTargets(path, node, style, (target: readonly [XMLElement, SvgStyles], vertex: readonly [number, number, number], start: boolean) => {
+            const placement: MarkerPlacement | undefined = this.markerPlacement(target[0], target[1], vertex, start, style);
             if (placement === undefined || this.active.has(target[0])) {
                 return;
             }
@@ -2097,43 +2463,155 @@ export class SvgPainter {
             this.inDocument(target[1], this.width, this.height, style, undefined, () => this.guarded(target[0], () => {
                 content = this.childrenBox(markerNode, markerStyle, kind);
             }));
-            box = this.geometry.union(box, content === undefined ? undefined : this.geometry.transformBox(this.geometry.concat(placement[0], placement[1]), content));
+            box = this.geometry.union(box, content === undefined ? undefined : this.geometry.transformBox(this.geometry.concat(placement.matrix, placement.fit), content));
         });
         return box;
     }
 
-    private markerTargets(path: SvgPath, style: ComputedStyle, visit: (target: readonly [XMLElement, SvgStyles], vertex: readonly [number, number, number], start: boolean) => void): void {
-        // SVG 2 §13.7.2: marker-start on the first vertex, marker-end on the last and marker-mid on the others; a path of one
-        // vertex has both its start and its end there.
-        const vertices: Array<readonly [number, number, number]> = this.geometry.vertices(path);
+    private markerTargets(path: SvgPath, node: SvgNode, style: ComputedStyle, visit: MarkerVisit): void {
+        // SVG Markers §1: marker-start, then the middle and segment markers along the path, the repeating markers,
+        // marker-end and the positioned markers.
+        const start: MarkerTarget | undefined = this.markerReference(node, "marker-start", style.values["marker-start"]);
+        const mid: MarkerTarget | undefined = this.markerReference(node, "marker-mid", style.values["marker-mid"]);
+        const end: MarkerTarget | undefined = this.markerReference(node, "marker-end", style.values["marker-end"]);
+        const segment: MarkerTarget | undefined = this.markerReference(node, "marker-segment", style.values["marker-segment"]);
+        const vertices: Array<readonly [number, number, number]> = start === undefined && mid === undefined && end === undefined && segment === undefined
+            ? [] : this.geometry.vertices(path);
+        if (start !== undefined && vertices.length > 0) {
+            visit(start, vertices[0], true);
+        }
+        const centers: ReadonlyArray<readonly [number, number, number] | undefined> = segment === undefined ? [] : this.geometry.centers(path);
         vertices.forEach((vertex: readonly [number, number, number], index: number) => {
-            const properties: Array<string> = [];
-            if (index === 0) {
-                properties.push("marker-start");
+            const center: readonly [number, number, number] | undefined = centers[index];
+            if (segment !== undefined && center !== undefined) {
+                visit(segment, center, false);
             }
-            if (index > 0 && index < vertices.length - 1) {
-                properties.push("marker-mid");
-            }
-            if (index === vertices.length - 1) {
-                properties.push("marker-end");
-            }
-            for (const property of properties) {
-                const value: CssValue | undefined = style.values[property];
-                const target: readonly [XMLElement, SvgStyles] | undefined = value !== undefined && value.kind === "url" ? this.lookup(value.href) : undefined;
-                if (target !== undefined && target[1].isSvg(target[0], "marker")) {
-                    visit(target, vertex, property === "marker-start");
-                }
+            if (mid !== undefined && index > 0 && index < vertices.length - 1) {
+                visit(mid, vertex, false);
             }
         });
+        this.repeatingMarkers(path, node, style, visit);
+        if (end !== undefined && vertices.length > 0) {
+            visit(end, vertices[vertices.length - 1], false);
+        }
+        this.positionedMarkers(path, node, style, visit);
+    }
+
+    private markerReference(node: SvgNode, property: string, value: CssValue | undefined): MarkerTarget | undefined {
+        // SVG Markers §3: a URL, the last child marker of the element where the property is specified, or the first of
+        // its descendants that a selector matches.
+        let target: MarkerTarget | undefined;
+        if (value?.kind === "url") {
+            target = this.lookup(value.href);
+        } else if (this.keyword(value) === "child") {
+            const markers: Array<XMLElement> = this.styles.specifier(node, property).element.getChildren()
+                .filter((child: XMLElement) => this.styles.isSvg(child, "marker"));
+            target = markers.length === 0 ? undefined : [markers[markers.length - 1], this.styles];
+        } else if (value?.kind === "function" && value.name === "select" && value.args[0]?.kind === "string") {
+            const element: XMLElement | undefined = this.styles.selected(this.styles.specifier(node, property), value.args[0].value);
+            target = element === undefined ? undefined : [element, this.styles];
+        }
+        return target !== undefined && target[1].isSvg(target[0], "marker") ? target : undefined;
+    }
+
+    private pathScale(path: SvgPath, style: ComputedStyle): number {
+        // SVG 2 §9.6.1: path-length is the author's measure of the path, in which distances along it are given.
+        const authored: CssValue | undefined = style.values["path-length"];
+        if (authored === undefined || this.keyword(authored) === "none") {
+            return 1;
+        }
+        const pathLength: number = this.styles.pixels(authored, 0);
+        return pathLength === 0 ? Number.POSITIVE_INFINITY : this.geometry.length(path) / pathLength;
+    }
+
+    private pathDistance(resolve: (basis: number) => number | undefined, total: number, factor: number): number | undefined {
+        // SVG 2 §9.6.1: percentages are not scaled; with a factor of infinity zero stays zero and other lengths are infinite.
+        if (factor !== Number.POSITIVE_INFINITY) {
+            const scaled: number | undefined = resolve(total / factor);
+            return scaled === undefined ? undefined : scaled * factor;
+        }
+        const fixed: number | undefined = resolve(0);
+        if (fixed === undefined || fixed === 0) {
+            return fixed === undefined ? undefined : resolve(total);
+        }
+        return fixed * factor;
+    }
+
+    private repeatingMarkers(path: SvgPath, node: SvgNode, style: ComputedStyle, visit: MarkerVisit): void {
+        // SVG Markers §6: gaps and groups of markers, repeated along the whole length of the path.
+        const value: CssValue | undefined = style.values["marker-pattern"];
+        if (value === undefined || this.keyword(value) === "none") {
+            return;
+        }
+        const total: number = this.geometry.length(path);
+        const factor: number = this.pathScale(path, style);
+        const items: ReadonlyArray<CssValue> = value.kind === "list" ? value.items : [value];
+        const marks: Array<readonly [number, MarkerTarget]> = [];
+        let sum: number = 0;
+        let lowest: number = 0;
+        for (const item of items) {
+            if (item.kind === "ident" || item.kind === "url" || item.kind === "function") {
+                const target: MarkerTarget | undefined = this.markerReference(node, "marker-pattern", item);
+                if (target !== undefined) {
+                    marks.push([sum, target]);
+                }
+            } else {
+                sum += this.pathDistance((basis: number): number => this.styles.pixels(item, basis), total, factor) as number;
+                lowest = Math.min(lowest, sum);
+            }
+        }
+        if (!(sum > 0) || marks.length === 0) {
+            return;
+        }
+        const limit: number = total + LENGTH_TOLERANCE;
+        const placed: Array<readonly [number, MarkerTarget]> = [];
+        for (let repeat: number = 0; repeat === 0 || repeat * sum + lowest <= limit; repeat++) {
+            for (const [offset, target] of marks) {
+                const distance: number = repeat === 0 ? offset : repeat * sum + offset;
+                if (distance >= 0 && distance <= limit) {
+                    placed.push([distance, target]);
+                }
+            }
+        }
+        placed.sort((first: readonly [number, MarkerTarget], second: readonly [number, MarkerTarget]) => first[0] - second[0]);
+        for (const [distance, target] of placed) {
+            const point: readonly [number, number, number] | undefined = this.geometry.along(path, Math.min(distance, total));
+            if (point !== undefined) {
+                visit(target, point, false);
+            }
+        }
+    }
+
+    private positionedMarkers(path: SvgPath, node: SvgNode, style: ComputedStyle, visit: MarkerVisit): void {
+        // SVG Markers §2: a child marker with a position is painted that far along the path; its href names the definition.
+        for (const child of node.element.getChildren()) {
+            const position: string | undefined = this.styles.isSvg(child, "marker") ? this.styles.attribute(child, "position") : undefined;
+            if (position === undefined) {
+                continue;
+            }
+            const href: string | undefined = this.styles.href(child);
+            const target: MarkerTarget | undefined = href === undefined ? [child, this.styles] : this.lookup(href);
+            const total: number = this.geometry.length(path);
+            const factor: number = this.pathScale(path, style);
+            const own: ComputedStyle = this.styles.placed(child)[1];
+            const distance: number = this.pathDistance((basis: number): number | undefined => this.styles.length(position, own, basis), total, factor) ?? -1;
+            if (target === undefined || !target[1].isSvg(target[0], "marker") || distance < 0 || distance > total + LENGTH_TOLERANCE) {
+                continue;
+            }
+            const point: readonly [number, number, number] | undefined = this.geometry.along(path, Math.min(distance, total));
+            if (point !== undefined) {
+                visit(target, point, false);
+            }
+        }
     }
 
     private marker(element: XMLElement, styles: SvgStyles, vertex: readonly [number, number, number], start: boolean, context: ComputedStyle, box: Box | undefined): void {
         // SVG 2 §13.7.4: the marker clips to its viewport unless overflow lets it show.
-        const placement: readonly [Matrix, Matrix, number, number] | undefined = this.markerPlacement(element, styles, vertex, start, context);
+        const placement: MarkerPlacement | undefined = this.markerPlacement(element, styles, vertex, start, context);
         if (placement === undefined) {
             return;
         }
-        const [matrix, fit, width, height]: readonly [Matrix, Matrix, number, number] = placement;
+        const { matrix, fit, width, height }: MarkerPlacement = placement;
         const [markerNode, markerStyle]: readonly [SvgNode, ComputedStyle] = styles.placed(element);
         this.pdf.content.save();
         this.transformed(matrix, () => {
@@ -2144,7 +2622,7 @@ export class SvgPainter {
         this.pdf.content.restore();
     }
 
-    private markerPlacement(element: XMLElement, styles: SvgStyles, vertex: readonly [number, number, number], start: boolean, context: ComputedStyle): readonly [Matrix, Matrix, number, number] | undefined {
+    private markerPlacement(element: XMLElement, styles: SvgStyles, vertex: readonly [number, number, number], start: boolean, context: ComputedStyle): MarkerPlacement | undefined {
         // SVG 2 §13.7.4: the marker's user space is at the vertex, turned by orient, scaled by markerUnits and fitted with
         // its viewBox so that refX and refY fall on the vertex.
         const markerStyle: ComputedStyle = styles.placed(element)[1];
@@ -2175,8 +2653,10 @@ export class SvgPainter {
         const angle: number = follows ? Math.atan2(direction[1], direction[0]) * 180 / Math.PI + (orient !== "auto" && start ? 180 : 0) : this.angle(orient);
         let matrix: Matrix = this.geometry.translation(vertex[0], vertex[1]);
         matrix = this.geometry.concat(stretch === undefined ? matrix : this.geometry.concat(matrix, stretch[1]), this.geometry.rotation(angle));
-        matrix = this.geometry.concat(this.geometry.concat(matrix, [scale, 0, 0, scale, 0, 0]), this.geometry.translation(-reference[0], -reference[1]));
-        return [matrix, fit, width, height];
+        const anchor: Matrix = this.geometry.concat(matrix, [scale, 0, 0, scale, 0, 0]);
+        matrix = this.geometry.concat(anchor, this.geometry.translation(-reference[0], -reference[1]));
+        const backward: boolean = Math.cos(angle * Math.PI / 180 - Math.atan2(direction[1], direction[0])) < -LENGTH_TOLERANCE;
+        return { matrix, fit, width, height, anchor, scale, backward, viewport: viewBox === undefined ? [width, height] : [viewBox[2], viewBox[3]] };
     }
 
     private stretch(): readonly [Matrix, Matrix] | undefined {
@@ -2304,11 +2784,17 @@ export class SvgPainter {
 
     private resampled(url: string, width: number, height: number, style: ComputedStyle): void {
         const decoded: readonly [ImageSamples, ColorSpaceResource] | undefined = this.formats.samples(url);
-        const area: Box | undefined = this.localArea();
-        if (decoded === undefined || area === undefined) {
+        if (decoded === undefined) {
             return;
         }
-        const [image, space]: readonly [ImageSamples, ColorSpaceResource] = decoded;
+        this.resampledSamples(decoded[0], decoded[1], width, height, style);
+    }
+
+    private resampledSamples(image: ImageSamples, space: ColorSpaceResource, width: number, height: number, style: ComputedStyle): void {
+        const area: Box | undefined = this.localArea();
+        if (area === undefined) {
+            return;
+        }
         const map: Homography = this.geometry.composeHomography(this.projection as Homography,
             this.geometry.planarHomography([width / image.width, 0, 0, height / image.height, 0, 0]));
         const inverse: Homography | undefined = this.geometry.invertHomography(map);
@@ -3045,14 +3531,15 @@ export class SvgPainter {
         // "ink" box, what a plane paints, is the decorated one with the ink of glyphs, which can reach out of their cells.
         const styles: SvgStyles = this.styles;
         const name: string = styles.localName(node.element);
-        const stroke: boolean = kind !== "fill" && this.keyword(style.values["stroke"]) !== "none";
+        const stroke: boolean = kind !== "fill" && (this.keyword(style.values["stroke"]) !== "none"
+            || this.imageList(node, style, "stroke-image").some((layer: CssValue | undefined) => layer !== undefined));
         if (SHAPES.has(name)) {
             const path: SvgPath | undefined = this.path(node, style);
             if (path === undefined) {
                 return undefined;
             }
             const box: Box | undefined = this.geometry.union(this.geometry.bounds(path, SvgGeometry.IDENTITY), stroke ? this.strokeShape(path, style) : undefined);
-            return kind === "decorated" || kind === "ink" ? this.geometry.union(box, this.markerBox(path, style, kind)) : box;
+            return kind === "decorated" || kind === "ink" ? this.geometry.union(box, this.markerBox(path, node, style, kind)) : box;
         }
         if (name === "image") {
             return this.rectangle(style);
@@ -3060,7 +3547,7 @@ export class SvgPainter {
         if (name === "text") {
             const cells: Box | undefined = this.text.bbox(node, style);
             const box: Box | undefined = kind === "ink" ? this.geometry.union(cells, this.text.ink(node, style)) : cells;
-            const half: number = stroke ? this.strokeWidth(style) / 2 : 0;
+            const half: number = stroke ? this.strokeHalf(style) : 0;
             return box === undefined ? undefined : [box[0] - half, box[1] - half, box[2] + 2 * half, box[3] + 2 * half];
         }
         if (name === "svg" && !this.boxless(style)) {
@@ -3090,6 +3577,10 @@ export class SvgPainter {
             return inner === undefined ? undefined : this.geometry.transformBox(translation, inner);
         }
         return this.childrenBox(node, style, kind);
+    }
+
+    bboxOf(node: SvgNode, style: ComputedStyle, stroked: boolean): Box | undefined {
+        return this.bbox(node, style, stroked ? "stroke" : "fill");
     }
 
     private ownBox(node: SvgNode, style: ComputedStyle, kind: string = "fill"): Box | undefined {
@@ -3142,7 +3633,11 @@ export class SvgPainter {
     private strokeShape(path: SvgPath, style: ComputedStyle): Box | undefined {
         // SVG 2 §13.6: a non-scaling stroke has its width in the coordinates of the image, so its shape is found there; §8.10:
         // the stroke shape counts "with the assumption that the element has no dash pattern".
-        const stroke: StrokeStyle = this.outlineStyle(style, this.strokeWidth(style), undefined);
+        // CSS Fill and Stroke 3 §4.2.2: an inset stroke adds nothing to the box, and an outset one its whole width.
+        if (this.align(style) === "inset") {
+            return undefined;
+        }
+        const stroke: StrokeStyle = this.outlineStyle(style, this.shapeWidth(style), undefined);
         if (this.keyword(style.values["vector-effect"]) !== "non-scaling-stroke") {
             return this.geometry.bounds(this.geometry.strokeOutline(path, stroke, this.tolerance(), SvgGeometry.IDENTITY3), SvgGeometry.IDENTITY);
         }

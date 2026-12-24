@@ -368,14 +368,14 @@
                         </row>
                         <row>
                             <entry><codeph>stroke-dash-corner</codeph></entry>
-                            <entry>Adds a dash of this length at every corner of a dashed line. It is inherited.</entry>
+                            <entry>Adds a dash of this length at every corner of a dashed line. On text, it takes a font loaded from a file. It is inherited.</entry>
                             <entry><codeph>none</codeph> or a length</entry>
                             <entry><codeph>none</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#propdef-stroke-dash-corner" scope="external" format="html">CSS Fill and Stroke 3 §4.3.3</xref></entry>
                         </row>
                         <row>
                             <entry><codeph>stroke-dash-justify</codeph></entry>
-                            <entry>Changes the lengths of a dash pattern so that it fits a whole number of times. It is inherited.</entry>
+                            <entry>Changes the lengths of a dash pattern so that it fits a whole number of times. On text, it takes a font loaded from a file. It is inherited.</entry>
                             <entry><codeph>none</codeph>, or <codeph>stretch</codeph> or <codeph>compress</codeph> and one or both of <codeph>dashes</codeph> and <codeph>gaps</codeph></entry>
                             <entry><codeph>none</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#propdef-stroke-dash-justify" scope="external" format="html">CSS Fill and Stroke 3 §4.3.3</xref></entry>

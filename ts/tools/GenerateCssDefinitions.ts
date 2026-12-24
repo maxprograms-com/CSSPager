@@ -37,6 +37,8 @@ const SPEC_URL: RegExp = /\/TR\/([A-Za-z0-9-]+)\/?$/;
 const LEVEL: RegExp = /-(\d+)$/;
 const CSS2_SHORTNAME: string = "CSS2";
 const BATCH_SIZE: number = 8;
+const FETCH_RETRIES: number = 6;
+const FETCH_BACKOFF_SECONDS: number = 30;
 const LEFT_SINGLE_QUOTE: string = '\u2018';
 const RIGHT_SINGLE_QUOTE: string = '\u2019';
 const INVISIBLE: RegExp = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Zs}]/u;
@@ -118,14 +120,20 @@ const PROSE_GRAMMARS: ReadonlyMap<string, readonly [string, string]> = new Map<s
         "block-start | block-end | inline-start | inline-end | snap-block | snap-block( <length>{1,2} [ , [ start | end | near ] ]? ) | snap-inline"
         + " | snap-inline( <length>{1,2} [ , [ left | right | near ] ]? ) | left | right | top | bottom | none"]],
     ["SVG2 path-length", ["none | <length> [0,\u221E]", "none | <length [0,\u221E]>"]],
+    ["SVG2 <marker-ref>", ["<url>", "<url> | child | select( <compound-selector># )"]],
+    ["SVG2 marker", ["none | <marker-ref>", "[ none | <marker-ref> ]{1,4} [ / <'marker-pattern'> ]? | <marker-ref>{0,4} [ <length-percentage> | <number> ]"
+        + " [ <length-percentage> | <number> | <marker-ref> ]*"]],
     ["css-shapes-1 shape()", ["shape( <'fill-rule'>? from <position> <shape-command># )", "shape( <'fill-rule'>? from <position> , <shape-command># )"]],
     ["css-round-display-1 shape-inside", ["auto | outside-shape | [ <basic-shape> || shape-box ] | <image> | display",
         "auto | outside-shape | [ <basic-shape> || <shape-box> ] | <image> | display"]],
     ["css-images-3 image-rendering", ["auto | smooth | high-quality | pixelated | crisp-edges",
         "auto | smooth | high-quality | pixelated | crisp-edges | optimizeSpeed | optimizeQuality"]],
     ["fill-stroke-3 fill", ["<background> with modifications",
-        "[ <paint> || <position> [ / <bg-size> ]? || <repeat-style> || <'fill-origin'> ]#? , [ <paint> || <position> [ / <bg-size> ]? || <repeat-style> || <'fill-origin'> || <'fill-color'> ]"]],
-    ["fill-stroke-3 stroke", ["<background> with modifications", "[ <paint> || <position> [ / <bg-size> ]? || <repeat-style> || <'stroke-origin'> || <color> ]#"]],
+        "[ <paint> || <bg-position> [ / <bg-size> ]? || <repeat-style> || <'fill-origin'> ]#? , [ <paint> || <bg-position> [ / <bg-size> ]? || <repeat-style> || <'fill-origin'> || <'fill-color'> ]"]],
+    ["fill-stroke-3 stroke", ["<background> with modifications", "[ <paint> || <bg-position> [ / <bg-size> ]? || <repeat-style> || <'stroke-origin'> || <color> ]#"]],
+    ["fill-stroke-3 fill-position", ["<position>#", "<bg-position>#"]],
+    ["fill-stroke-3 stroke-position", ["<position>#", "<bg-position>#"]],
+    ["fill-stroke-3 <svg-paint>", ["child | child( <integer> )", "child | child( <integer [1,\u221E]> )"]],
     ["fill-stroke-3 stroke-width", ["<length-percentage>#", "<length-percentage [0,\u221E]>#"]],
     ["fill-stroke-3 stroke-linejoin", ["[ crop | arcs | miter ] || [ bevel | round | stupid ]", "[ crop | arcs | miter ] || [ bevel | round | fallback ]"]],
     ["fill-stroke-3 stroke-miterlimit", ["<number>", "<number [1,\u221E]>"]],
@@ -140,7 +148,12 @@ const KEPT_VALUES: ReadonlyArray<readonly [string, string, string]> = [["css-pag
 
 const PROSE_TYPES: ReadonlyArray<readonly [string, string, string]> = [
     ["css-shapes-1", "<basic-shape>", "<basic-shape-rect> | <circle()> | <ellipse()> | <polygon()> | <path()> | <shape()>"],
-    ["css-images-4", "<radial-size>", "<radial-extent>{1,2} | <length-percentage [0,\u221E]>{1,2}"]
+    ["css-images-4", "<radial-size>", "<radial-extent>{1,2} | <length-percentage [0,\u221E]>{1,2}"],
+    ["svg-markers", "<marker-gap>", "<length-percentage> | <number>"],
+    ["svg-markers", "<marker-ref-group>", "none | <marker-ref>+"],
+    ["svg-markers", "<knockout-offset>", "<length-percentage> | <number>"],
+    ["svg-markers", "<knockout-shape>",
+        "<knockout-offset> inverted? circle | <knockout-offset>{2} inverted? ellipse | <knockout-offset>{1,2} inverted? [ rectangle | triangle ]"]
 ];
 
 interface WebrefValue {
@@ -705,10 +718,19 @@ class CssDefinitionsGenerator {
         return [others.length === 0 ? undefined : this.best(name, others), chosen];
     }
 
-    private propertyEntry(name: string, chosen: Candidate<WebrefProperty>, all: ReadonlyMap<string, Candidate<WebrefProperty>>): string {
+    private inlined(grammar: string, productions: ReadonlyMap<string, string>): string {
+        let result: string = grammar;
+        for (const [name, production] of productions) {
+            result = result === name ? production : result.split(name).join("[ " + production + " ]");
+        }
+        return result;
+    }
+
+    private propertyEntry(name: string, chosen: Candidate<WebrefProperty>, all: ReadonlyMap<string, Candidate<WebrefProperty>>,
+        productions: ReadonlyMap<string, string> = new Map<string, string>()): string {
         const property: WebrefProperty = chosen.item;
         const base: string = this.proseGrammar(name, chosen.source.shortname, chosen.grammar as string);
-        const value: string = this.withAlternatives(base, this.extensionsOf(name, chosen, base, all));
+        const value: string = this.inlined(this.withAlternatives(base, this.extensionsOf(name, chosen, base, all)), productions);
         return "    { name: " + this.literal(name) + ", value: " + this.literal(value) + this.field("initial", property.initial)
             + this.field("appliesTo", property.appliesTo) + this.field("inherited", property.inherited) + this.field("percentages", property.percentages)
             + this.field("computedValue", property.computedValue) + this.field("logicalPropertyGroup", property.logicalPropertyGroup)
@@ -776,13 +798,20 @@ class CssDefinitionsGenerator {
         text += "export const CSS_DESCRIPTORS: ReadonlyArray<CssDescriptorDefinition> = [\n" + descriptorEntries.join(",\n") + "\n];\n\n";
         text += "export const CSS_DESCRIPTOR_ALIASES: ReadonlyArray<readonly [string, string, string]> = [\n" + descriptorAliasEntries.join(",\n") + "\n];\n\n";
         const typeEntries: Array<string> = [];
-        const svgTypeEntries: Array<string> = [];
+        const svgTypes: Array<readonly [string, string]> = [];
+        const redefined: Map<string, string> = new Map<string, string>();
         for (const name of [...this.types.keys()].sort()) {
             const candidates: Array<Candidate<string>> = this.types.get(name) as Array<Candidate<string>>;
             const [chosen, svg]: readonly [Candidate<string> | undefined, Candidate<string> | undefined] = this.split(name, candidates);
             if (svg !== undefined) {
                 const own: Array<Candidate<string>> = candidates.filter((candidate: Candidate<string>) => SVG_SPECIFICATIONS.has(candidate.source.shortname));
-                svgTypeEntries.push("    [" + this.literal(name) + ", " + this.literal(this.typeGrammar(name, own)) + "]");
+                // The table of SVG images replaces types by name, which would also change the document's properties that use one
+                // both define, as fill-image does <paint>; SVG's own properties take its production in place of the reference.
+                if (chosen === undefined) {
+                    svgTypes.push([name, this.typeGrammar(name, own)]);
+                } else {
+                    redefined.set(name, this.typeGrammar(name, own));
+                }
             }
             if (chosen !== undefined) {
                 const others: Array<Candidate<string>> = candidates.filter((candidate: Candidate<string>) => !SVG_SPECIFICATIONS.has(candidate.source.shortname));
@@ -791,7 +820,10 @@ class CssDefinitionsGenerator {
         }
         text += "export const CSS_TYPES: ReadonlyArray<readonly [string, string]> = [\n" + typeEntries.join(",\n") + "\n];\n";
         let svgText: string = this.header() + "import type { CssPropertyDefinition } from \"../../css/generated/CssDefinitions.js\";\n\n";
-        const svgEntries: Array<string> = [...svgProperties].map(([name, chosen]: [string, Candidate<WebrefProperty>]) => this.propertyEntry(name, chosen, svgProperties));
+        const svgEntries: Array<string> = [...svgProperties].map(([name, chosen]: [string, Candidate<WebrefProperty>]) =>
+            this.propertyEntry(name, chosen, svgProperties, redefined));
+        const svgTypeEntries: Array<string> = svgTypes.map(([name, grammar]: readonly [string, string]) =>
+            "    [" + this.literal(name) + ", " + this.literal(this.inlined(grammar, redefined)) + "]");
         svgText += "export const SVG_PROPERTIES: ReadonlyArray<CssPropertyDefinition> = [\n" + svgEntries.join(",\n") + "\n];\n\n";
         svgText += "export const SVG_TYPES: ReadonlyArray<readonly [string, string]> = [\n" + svgTypeEntries.join(",\n") + "\n];\n";
         return [text, svgText];
@@ -823,7 +855,7 @@ class CssDefinitionsGenerator {
 
     private proseGrammar(name: string, shortname: string, line: string): string {
         // Where the grammar line does not say what the text does: CSS Content 3 §2.7.1 with GCPM 3 §1.1.1, CSS Page Floats 3 §3.2, SVG 2 §9.6.2, CSS Shapes 1 §3.1.1,
-        // Round Display 1 §5.1, Images 3 §5.2, Fill and Stroke 3 §3.3.7 to §4.4.7, Writing Modes 4 §9.1, Backgrounds 3 §6.1, Text Decoration 4 §4.
+        // Round Display 1 §5.1, Images 3 §5.2, Fill and Stroke 3 §2.1 and §3.3.7 to §4.4.7, Writing Modes 4 §9.1, Backgrounds 3 §6.1, Text Decoration 4 §4.
         const prose: readonly [string, string] | undefined = PROSE_GRAMMARS.get(shortname + " " + name);
         if (prose === undefined) {
             return line;
@@ -919,7 +951,16 @@ class CssDefinitionsGenerator {
     }
 
     private async fetchOk(url: string): Promise<Response> {
-        const response: Response = await fetch(url);
+        let response: Response = await fetch(url);
+        // RFC 6585 §4: a server that refuses requests for coming too fast can say in Retry-After how long to wait.
+        for (let attempt: number = 1; response.status === 429 && attempt <= FETCH_RETRIES; attempt++) {
+            const header: string | null = response.headers.get("retry-after");
+            const seconds: number = header === null ? Number.NaN : (/^\d+$/.test(header) ? Number(header) : (Date.parse(header) - Date.now()) / 1000);
+            const wait: number = seconds > 0 ? seconds : FETCH_BACKOFF_SECONDS * attempt;
+            console.log("Too many requests for " + url + "; waiting " + Math.ceil(wait) + " seconds");
+            await new Promise<void>((resolve: () => void) => setTimeout(resolve, wait * 1000));
+            response = await fetch(url);
+        }
         if (!response.ok) {
             throw new Error("Failed to fetch " + url + ": " + response.status + " " + response.statusText);
         }

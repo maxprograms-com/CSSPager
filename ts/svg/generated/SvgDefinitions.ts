@@ -17,10 +17,10 @@ export const SVG_PROPERTIES: ReadonlyArray<CssPropertyDefinition> = [
     { name: "cx", value: "<length-percentage>", initial: "0", appliesTo: "‘circle’ and ‘ellipse’ elements", inherited: "no", percentages: "refer to the width of the current SVG viewport (see Units)", computedValue: "an absolute length or percentage", spec: "SVG2" },
     { name: "cy", value: "<length-percentage>", initial: "0", appliesTo: "‘circle’ and ‘ellipse’ elements", inherited: "no", percentages: "refer to the height of the current SVG viewport (see Units)", computedValue: "an absolute length or percentage", spec: "SVG2" },
     { name: "d", value: "none | <string>", initial: "none", appliesTo: "‘path’", inherited: "no", percentages: "N/A", computedValue: "as specified", spec: "SVG2" },
-    { name: "fill", value: "<paint>", initial: "black", appliesTo: "shapes and text content elements", inherited: "yes", percentages: "N/A", computedValue: "as specified, but with <color> values computed and <url> values made absolute", spec: "SVG2" },
+    { name: "fill", value: "none | <color> | <url> [none | <color>]? | context-fill | context-stroke", initial: "black", appliesTo: "shapes and text content elements", inherited: "yes", percentages: "N/A", computedValue: "as specified, but with <color> values computed and <url> values made absolute", spec: "SVG2" },
     { name: "fill-opacity", value: "<'opacity'>", initial: "1", appliesTo: "shapes and text content elements", inherited: "yes", percentages: "N/A", computedValue: "the specified value converted to a number, clamped to the range [0,1]", spec: "SVG2" },
     { name: "fill-rule", value: "nonzero | evenodd", initial: "nonzero", appliesTo: "shapes and text content elements", inherited: "yes", percentages: "N/A", computedValue: "as specified", spec: "SVG2" },
-    { name: "marker", value: "none | <marker-ref>", initial: "not defined for shorthand properties", appliesTo: "shapes", inherited: "yes", percentages: "N/A", computedValue: "see individual properties", spec: "SVG2" },
+    { name: "marker", value: "[ none | <marker-ref> ]{1,4} [ / <'marker-pattern'> ]? | <marker-ref>{0,4} [ <length-percentage> | <number> ] [ <length-percentage> | <number> | <marker-ref> ]*", initial: "not defined for shorthand properties", appliesTo: "shapes", inherited: "yes", percentages: "N/A", computedValue: "see individual properties", spec: "SVG2" },
     { name: "marker-end", value: "none | <marker-ref>", initial: "none", appliesTo: "shapes", inherited: "yes", percentages: "N/A", computedValue: "as specified, but with <url> values (that are part of a <marker-ref>) made absolute", spec: "SVG2" },
     { name: "marker-knockout-left", value: "<knockout-offset> | <knockout-shape> [ at <knockout-offset> ]?", initial: "0", appliesTo: "‘marker’", inherited: "no", percentages: "see prose", computedValue: "as specified", spec: "svg-markers" },
     { name: "marker-knockout-right", value: "<knockout-offset> | <knockout-shape> [ at <knockout-offset> ]?", initial: "0", appliesTo: "‘marker’", inherited: "no", percentages: "see prose", computedValue: "as specified", spec: "svg-markers" },
@@ -36,7 +36,7 @@ export const SVG_PROPERTIES: ReadonlyArray<CssPropertyDefinition> = [
     { name: "shape-rendering", value: "auto | optimizeSpeed | crispEdges | geometricPrecision", initial: "auto", appliesTo: "shapes", inherited: "yes", percentages: "N/A", computedValue: "as specified", spec: "SVG2" },
     { name: "stop-color", value: "<'color'>", initial: "black", appliesTo: "‘stop’ elements", inherited: "no", percentages: "N/A", spec: "SVG2" },
     { name: "stop-opacity", value: "<'opacity'>", initial: "1", appliesTo: "‘stop’ elements", inherited: "no", percentages: "N/A", computedValue: "the specified value converted to a number, clamped to the range [0,1]", spec: "SVG2" },
-    { name: "stroke", value: "<paint>", initial: "none", appliesTo: "shapes and text content elements", inherited: "yes", percentages: "N/A", computedValue: "as specified, but with <color> values computed and <url> values made absolute", spec: "SVG2" },
+    { name: "stroke", value: "none | <color> | <url> [none | <color>]? | context-fill | context-stroke", initial: "none", appliesTo: "shapes and text content elements", inherited: "yes", percentages: "N/A", computedValue: "as specified, but with <color> values computed and <url> values made absolute", spec: "SVG2" },
     { name: "stroke-alignment", value: "center | inner | outer", initial: "center", appliesTo: "shapes and text content elements", inherited: "yes", percentages: "N/A", computedValue: "as specified", spec: "svg-strokes" },
     { name: "stroke-dashadjust", value: "none | [stretch | compress] [dashes | gaps]?", initial: "none", appliesTo: "shapes and text content elements", inherited: "yes", percentages: "N/A", computedValue: "as specified", spec: "svg-strokes" },
     { name: "stroke-dasharray", value: "none | <dasharray>", initial: "none", appliesTo: "shapes and text content elements", inherited: "yes", percentages: "refer to the normalized diagonal of the current SVG viewport (see Units)", computedValue: "as comma separated list of absolute lengths or percentages, numbers converted to absolute lengths first, or keyword specified", spec: "SVG2" },
@@ -56,7 +56,10 @@ export const SVG_PROPERTIES: ReadonlyArray<CssPropertyDefinition> = [
 
 export const SVG_TYPES: ReadonlyArray<readonly [string, string]> = [
     ["<dasharray>", "[ [ <length-percentage> | <number> ]+ ]#"],
-    ["<marker-ref>", "<url>"],
-    ["<paint>", "none | <color> | <url> [none | <color>]? | context-fill | context-stroke"],
+    ["<knockout-offset>", "<length-percentage> | <number>"],
+    ["<knockout-shape>", "<knockout-offset> inverted? circle | <knockout-offset>{2} inverted? ellipse | <knockout-offset>{1,2} inverted? [ rectangle | triangle ]"],
+    ["<marker-gap>", "<length-percentage> | <number>"],
+    ["<marker-ref-group>", "none | <marker-ref>+"],
+    ["<marker-ref>", "<url> | child | select( <compound-selector># )"],
     ["<points>", "[ <number>+ ]#"]
 ];

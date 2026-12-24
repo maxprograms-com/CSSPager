@@ -47,7 +47,7 @@ import { SvgParser } from "./SvgParser.js";
 import { SvgStyles } from "./SvgStyles.js";
 
 const SCALE_STEPS: number = 4;
-const SVG_DEFINITIONS: DefinitionOverlay = { properties: SVG_PROPERTIES, types: SVG_TYPES, shorthands: [["marker", ["marker-start", "marker-mid", "marker-end"]]] };
+const SVG_DEFINITIONS: DefinitionOverlay = { properties: SVG_PROPERTIES, types: SVG_TYPES };
 const SVG_NAMESPACE: string = "http://www.w3.org/2000/svg";
 const SVG_ROOT: string = "svg";const DISPLAY_NONE: CssValue = { kind: "ident", name: "none", lower: "none" };
 const NO_DEPENDENCIES: ElementDependencies = { ids: [], elements: [] };

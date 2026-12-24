@@ -107,7 +107,7 @@
                         <row>
                             <entry><xref href="https://www.w3.org/TR/SVG2/painting.html#MarkerElement" scope="external" format="html"><codeph>marker</codeph></xref></entry>
                             <entry>A mark that is drawn on the vertices of a shape.</entry>
-                            <entry><codeph>markerWidth</codeph>, <codeph>markerHeight</codeph>, <codeph>refX</codeph>, <codeph>refY</codeph>, <codeph>orient</codeph>, <codeph>markerUnits</codeph>, <codeph>viewBox</codeph>, <codeph>preserveAspectRatio</codeph></entry>
+                            <entry><codeph>markerWidth</codeph>, <codeph>markerHeight</codeph>, <codeph>refX</codeph>, <codeph>refY</codeph>, <codeph>orient</codeph>, <codeph>markerUnits</codeph>, <codeph>viewBox</codeph>, <codeph>preserveAspectRatio</codeph>; on a marker inside a shape, <codeph>position</codeph> and <codeph>href</codeph></entry>
                         </row>
                         <row>
                             <entry><xref href="https://www.w3.org/TR/css-masking-1/#ClipPathElement" scope="external" format="html"><codeph>clipPath</codeph></xref></entry>
@@ -415,17 +415,66 @@
                         </row>
                         <row>
                             <entry><codeph>marker</codeph></entry>
-                            <entry>Sets <codeph>marker-start</codeph>, <codeph>marker-mid</codeph> and <codeph>marker-end</codeph> at once.</entry>
-                            <entry><codeph>none</codeph> or <codeph>url(#id)</codeph></entry>
+                            <entry>A shorthand of the marker properties. One reference sets start, mid and end; two set start and end; three set start, mid and end; four set start, segment, mid and end. A pattern follows a slash, or is written alone.</entry>
+                            <entry>One to four of <codeph>none</codeph>, <codeph>url(#id)</codeph>, <codeph>child</codeph> or <codeph>select()</codeph>, a pattern, or both</entry>
                             <entry><codeph>none</codeph></entry>
-                            <entry><xref href="https://www.w3.org/TR/SVG2/painting.html#MarkerProperty" scope="external" format="html">SVG 2</xref></entry>
+                            <entry><xref href="https://www.w3.org/TR/svg-markers/" scope="external" format="html">SVG Markers</xref></entry>
                         </row>
                         <row>
                             <entry><codeph>marker-start</codeph>, <codeph>marker-mid</codeph>, <codeph>marker-end</codeph></entry>
                             <entry>Name the marker that is drawn on the first vertex, on the vertices between, and on the last vertex of a shape.</entry>
-                            <entry><codeph>none</codeph> or <codeph>url(#id)</codeph></entry>
+                            <entry><codeph>none</codeph>, <codeph>url(#id)</codeph>, <codeph>child</codeph> or <codeph>select()</codeph></entry>
                             <entry><codeph>none</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/SVG2/painting.html#MarkerStartProperty" scope="external" format="html">SVG 2</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>marker-segment</codeph></entry>
+                            <entry>Names the marker that is drawn in the middle of every segment of a shape.</entry>
+                            <entry><codeph>none</codeph>, <codeph>url(#id)</codeph>, <codeph>child</codeph> or <codeph>select()</codeph></entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/svg-markers/" scope="external" format="html">SVG Markers</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>marker-pattern</codeph></entry>
+                            <entry>Repeats markers along a shape, at the distances of the list.</entry>
+                            <entry><codeph>none</codeph>, or distances and marker references in turn. A percentage is a part of the length of the shape.</entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/svg-markers/" scope="external" format="html">SVG Markers</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>marker-knockout-left</codeph>, <codeph>marker-knockout-right</codeph></entry>
+                            <entry>Set on a marker, cut the outline of the shape on each side of the marker.</entry>
+                            <entry>A distance, or <codeph>circle</codeph>, <codeph>ellipse</codeph>, <codeph>rectangle</codeph> or <codeph>triangle</codeph> after its sizes, with an optional <codeph>inverted</codeph> and <codeph>at</codeph> distance</entry>
+                            <entry><codeph>0</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/svg-markers/" scope="external" format="html">SVG Markers</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>stroke-alignment</codeph></entry>
+                            <entry>Places the outline of a shape, or of the letters of a text in a drawing, on its edge, inside it or outside it.</entry>
+                            <entry><codeph>center</codeph>, <codeph>inner</codeph> or <codeph>outer</codeph></entry>
+                            <entry><codeph>center</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/svg-strokes/#SpecifyingStrokeAlignment" scope="external" format="html">SVG Strokes</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>stroke-dashcorner</codeph></entry>
+                            <entry>Draws a dash of this length at every corner of a dashed outline. On text, it takes a font loaded from a file.</entry>
+                            <entry><codeph>none</codeph> or a length</entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/svg-strokes/" scope="external" format="html">SVG Strokes</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>stroke-dashadjust</codeph></entry>
+                            <entry>Changes the lengths of a dash pattern so that it fits a whole number of times. On text, it takes a font loaded from a file.</entry>
+                            <entry><codeph>none</codeph>, or <codeph>stretch</codeph> or <codeph>compress</codeph>, optionally with <codeph>dashes</codeph> or <codeph>gaps</codeph></entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/svg-strokes/" scope="external" format="html">SVG Strokes</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>fill-image</codeph>, <codeph>stroke-image</codeph></entry>
+                            <entry>Paint the inside or the outline with images or paint servers, the first on top. <codeph>child</codeph> is the last paint server inside the element, and <codeph>child(n)</codeph> the one at position n.</entry>
+                            <entry>A comma-separated list of <codeph>none</codeph>, <codeph>url()</codeph>, a gradient, <codeph>child</codeph> or <codeph>child(n)</codeph></entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#propdef-fill-image" scope="external" format="html">CSS Fill and Stroke 3</xref></entry>
                         </row>
                     </tbody>
                 </tgroup>

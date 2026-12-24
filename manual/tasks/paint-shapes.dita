@@ -48,7 +48,50 @@
                 </stepxmp>
                 <info>
                     <p>The property <codeph>vector-effect: non-scaling-stroke</codeph> keeps the thickness of the outline when a transform scales the shape.</p>
+                    <p>The outline is centered on the edge of the shape. With <codeph>stroke-alignment: inner</codeph> all of it is inside the shape, and with <codeph>outer</codeph> all of it is outside:</p>
                 </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">.inside {
+    stroke-alignment: inner;
+}
+
+.outside {
+    stroke-alignment: outer;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>stroke-dashcorner</codeph> draws a dash of the length you give at every corner of a dashed shape:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">.corners {
+    stroke-dasharray: 4px 8px;
+    stroke-dashcorner: 20px;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>stroke-dashadjust</codeph> changes the lengths of the dashes and gaps so that the pattern fits a whole number of times. Write <codeph>stretch</codeph> or <codeph>compress</codeph> to make them longer or shorter, and add <codeph>dashes</codeph> or <codeph>gaps</codeph> to change only those:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">.fitted {
+    stroke-dasharray: 30px 10px;
+    stroke-dashadjust: stretch dashes;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>Shapes also take <codeph>fill-image</codeph> and <codeph>stroke-image</codeph>, which paint with an image, a gradient, a paint server named with <codeph>url(#id)</codeph>, or a paint server written inside the shape. <codeph>child</codeph> is the last paint server inside it, and <codeph>child(2)</codeph> is the second one:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-xml">&lt;rect width="140" height="70" style="fill-image: child">
+    &lt;linearGradient>
+        &lt;stop offset="0" stop-color="#cfe3f5"/>
+        &lt;stop offset="1" stop-color="#1d4f7a"/>
+    &lt;/linearGradient>
+&lt;/rect>
+</pre>
+                </stepxmp>
             </step>
             <step id="use-gradients">
                 <cmd>Fill with a gradient</cmd>
@@ -97,7 +140,7 @@
             <step id="add-markers">
                 <cmd>Mark the vertices</cmd>
                 <info>
-                    <p>A <codeph>marker</codeph> is a small drawing that CSSPager repeats on the vertices of a line, a polyline, a polygon or a path. Define it in <codeph>defs</codeph> and name it in these properties of the shape: <codeph>marker-start</codeph> for the first vertex, <codeph>marker-mid</codeph> for the ones between and <codeph>marker-end</codeph> for the last. The property <codeph>marker</codeph> sets the three at once.</p>
+                    <p>A <codeph>marker</codeph> is a small drawing that CSSPager repeats on the vertices of a line, a polyline, a polygon or a path. Define it in <codeph>defs</codeph> and name it in these properties of the shape: <codeph>marker-start</codeph> for the first vertex, <codeph>marker-mid</codeph> for the ones between and <codeph>marker-end</codeph> for the last. The property <codeph>marker-segment</codeph> draws a marker in the middle of every segment.</p>
                     <p>These attributes of the <codeph>marker</codeph> element control the mark:</p>
                     <ul>
                         <li><codeph>markerWidth</codeph> and <codeph>markerHeight</codeph> give its size, 3 by 3 initially. A <codeph>viewBox</codeph> scales the drawing to that size.</li>
@@ -121,8 +164,53 @@
 &lt;path d="M230 80 Q 260 10 300 60" fill="none" stroke="#555555" stroke-width="3" marker-end="url(#arrow)"/>
 </pre>
                 </stepxmp>
+                <info>
+                    <p>The property <codeph>marker</codeph> is the short form. One reference marks the start, the vertices between and the end. Two mark the start and the end. Three mark the start, the vertices between and the end. Four mark the start, the segments, the vertices between and the end.</p>
+                    <p><codeph>marker-pattern</codeph> repeats markers along the whole shape. It is a list of distances and references: each marker is placed at its distance from the one before, and the list is repeated until the shape ends. A percentage is a part of the length of the shape. This line has a tick and then a dot every 20 units:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-xml">&lt;path d="M20 90 Q 140 40 340 90" fill="none" stroke="#555555"
+      style="marker-pattern: 20px url(#tick) 20px url(#dot)"/>
+</pre>
+                </stepxmp>
+                <info>
+                    <p>In <codeph>marker</codeph>, the pattern is written after a slash, as in <codeph>url(#red) / 40px url(#blue)</codeph>.</p>
+                    <p>A <codeph>marker</codeph> element can also be written inside the shape. With a <codeph>position</codeph> attribute it is drawn at that distance along the shape. Its <codeph>href</codeph> names the marker to draw, or you write the drawing inside it:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-xml">&lt;path d="M20 40 Q 180 0 340 40" fill="none" stroke="#555555">
+    &lt;marker href="#spot" position="0"/>
+    &lt;marker href="#spot" position="25%"/>
+    &lt;marker href="#spot" position="100%"/>
+&lt;/path>
+</pre>
+                </stepxmp>
+                <info>
+                    <p>A marker inside a shape can be named without an <codeph>id</codeph>. <codeph>child</codeph> is the last marker inside the shape, and <codeph>select()</codeph> takes a selector and names the first marker that it matches. The marker properties are inherited, so set <codeph>marker: none</codeph> on a marker written inside a shape to keep its own drawing unmarked:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-xml">&lt;path d="M20 20 H200" fill="none" stroke="#555555" style="marker-end: child">
+    &lt;marker markerWidth="12" markerHeight="12" refX="10" refY="6"
+            markerUnits="userSpaceOnUse" orient="auto" style="marker: none">
+        &lt;path d="M0 0 L12 6 L0 12 Z" fill="#1d4f7a" stroke="none"/>
+    &lt;/marker>
+&lt;/path>
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>marker-knockout-left</codeph> and <codeph>marker-knockout-right</codeph>, set on a marker, cut a gap in the outline of the shape where the marker is. A length is how far the cut goes to that side. After one or two sizes you can name a shape for the cut: <codeph>circle</codeph>, <codeph>ellipse</codeph>, <codeph>rectangle</codeph> or <codeph>triangle</codeph>:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-xml">&lt;path d="M20 30 H340" fill="none" stroke="#1d4f7a" stroke-width="20">
+    &lt;marker position="60" markerUnits="userSpaceOnUse"
+            style="marker-knockout-left: 6px; marker-knockout-right: 6px"/>
+    &lt;marker position="160" markerUnits="userSpaceOnUse"
+            style="marker-knockout-left: 14px circle; marker-knockout-right: 14px circle"/>
+&lt;/path>
+</pre>
+                </stepxmp>
             </step>
         </steps>
-        <!-- TODO: stroke-alignment, stroke-dashadjust, stroke-dashcorner, marker-pattern, marker-segment and the knockout properties of markers are read and not painted; the vector-effect values non-scaling-size, non-rotation and fixed-position have no effect -->
+        <!-- TODO: the vector-effect values non-scaling-size, non-rotation and fixed-position have no effect -->
     </taskbody>
 </task>

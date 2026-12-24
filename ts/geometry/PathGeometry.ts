@@ -32,6 +32,7 @@ interface DashJustify {
     mode: string;
     dashes: boolean;
     gaps: boolean;
+    strict?: boolean;
 }
 
 export interface StrokeStyle {
@@ -1167,17 +1168,36 @@ export class PathGeometry {
 
     outline(path: PathData, width: number, tolerance: number): PathData {
         // The edge of the stroke of smooth open subpaths with butt ends: each side offset by half the width, without the loops
-        // that the inner side makes where the curve turns tighter than that.
+        // that the inner side makes where the curve turns tighter than that. Fill and Stroke 3 §4.3.3 counts the ends of its segments
+        // as vertices and not the points where they were flattened, so the pieces inside a segment are written as parts of one.
         const half: number = width / 2;
         const result: PathData = { verbs: [], points: [] };
         for (const subpath of this.subpaths(path, tolerance, PathGeometry.IDENTITY3)) {
             if (subpath.points.length < 2) {
                 continue;
             }
-            const left: Array<Point> = this.untangled(this.offset(subpath.points, half), half);
-            const right: Array<Point> = this.untangled(this.offset(subpath.points, -half), half);
-            [...left, ...right.reverse()].forEach((point: Point, index: number) => {
-                result.verbs.push(index === 0 ? MOVE : LINE);
+            const ends: Set<Point> = new Set<Point>();
+            const side: (distance: number) => Array<Point> = (distance: number): Array<Point> => {
+                const moved: Array<Point> = this.offset(subpath.points, distance);
+                for (const index of subpath.vertices.keys()) {
+                    ends.add(moved[index]);
+                }
+                const kept: Array<Point> = this.untangled(moved, half);
+                ends.add(kept[0]).add(kept[kept.length - 1]);
+                return kept;
+            };
+            const contour: Array<Point> = [...side(half), ...side(-half).reverse()];
+            contour.forEach((point: Point, index: number) => {
+                if (index === 0) {
+                    result.verbs.push(MOVE);
+                } else if (ends.has(point)) {
+                    result.verbs.push(LINE);
+                } else {
+                    const from: Point = contour[index - 1];
+                    result.verbs.push(ARC_PART);
+                    result.points.push(from[0] + (point[0] - from[0]) / 3, from[1] + (point[1] - from[1]) / 3,
+                        from[0] + (point[0] - from[0]) * 2 / 3, from[1] + (point[1] - from[1]) * 2 / 3);
+                }
                 result.points.push(point[0], point[1]);
             });
             result.verbs.push(CLOSE);
@@ -1358,12 +1378,13 @@ export class PathGeometry {
 
     private justified(lengths: ReadonlyArray<number>, target: number, justify?: DashJustify): ReadonlyArray<number> {
         // §4.3.3: the adjusted lengths are scaled by the factor nearest to 1 that fits the pattern a whole number of times,
-        // stretched up or compressed down; with neither dashes nor gaps named the gaps are adjusted, as the issue there proposes.
+        // stretched up or compressed down. Fill and Stroke leaves the unnamed default open, and SVG Strokes §2 gives it: both are adjusted.
         if (justify === undefined || target <= 0) {
             return lengths;
         }
+        const dashes: boolean = justify.dashes || !justify.gaps;
         const gaps: boolean = justify.gaps || !justify.dashes;
-        const adjusted: (index: number) => boolean = (index: number): boolean => index % 2 === 0 ? justify.dashes : gaps;
+        const adjusted: (index: number) => boolean = (index: number): boolean => index % 2 === 0 ? dashes : gaps;
         let adjustable: number = 0;
         let fixed: number = 0;
         lengths.forEach((length: number, index: number) => {
@@ -1379,8 +1400,14 @@ export class PathGeometry {
         }
         const factor: (repetitions: number) => number = (repetitions: number): number => (target / repetitions - fixed) / adjustable;
         const whole: number = Math.floor(target / sum);
-        const stretched: number | undefined = whole >= 1 ? factor(whole) : undefined;
-        const compressed: number = Math.max(0, factor(Math.ceil(target / sum)));
+        // A stretching factor lies between 1 and 2, and SVG Strokes §2 makes no adjustment where no factor serves, while §4.3.3
+        // of Fill and Stroke sets to zero what cannot be compressed enough.
+        const stretched: number | undefined = whole >= 1 && factor(whole) <= 2 + 1e-9 ? factor(whole) : undefined;
+        const fitting: number = factor(Math.ceil(target / sum));
+        if (justify.strict === true && justify.mode === "compress" && fitting < 0) {
+            return lengths;
+        }
+        const compressed: number = Math.max(0, fitting);
         let scale: number;
         if (justify.mode === "stretch") {
             if (stretched === undefined) {

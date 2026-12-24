@@ -55,7 +55,31 @@ export class DeclarationReader {
         // self-alignment properties, position-anchor and position-area; §3.2: anchor() "is only allowed in the inset properties".
         const declarations: Array<Declaration> | undefined = this.readDeclaration(declaration, baseUrl, namespaces);
         return declarations?.some((read: Declaration) => (!this.acceptsAnchors(read.property) && this.holdsAnchor(read.value))
-            || (this.table.definition(read.property)?.logicalPropertyGroup !== "inset" && this.holdsAnchor(read.value, "anchor"))) === true ? undefined : declarations;
+            || (this.table.definition(read.property)?.logicalPropertyGroup !== "inset" && this.holdsAnchor(read.value, "anchor"))
+            || (read.property === "marker-pattern" && read.value.kind === "value" && this.emptyPattern(read.value.value))) === true ? undefined : declarations;
+    }
+
+    private emptyPattern(value: CssValue): boolean {
+        // SVG Markers §6: a value other than none whose gaps do not add up to a positive length is invalid; gaps in units that
+        // are compared only at layout are left to it.
+        if (value.kind === "ident" && value.lower === "none") {
+            return false;
+        }
+        const units: Set<string> = new Set<string>();
+        let sum: number = 0;
+        let positive: boolean = false;
+        for (const item of value.kind === "list" ? value.items : [value]) {
+            if (item.kind === "calc") {
+                return false;
+            }
+            if (item.kind === "number" || item.kind === "percentage" || item.kind === "dimension" || item.kind === "length") {
+                const gap: number = item.kind === "length" ? item.px : item.value;
+                units.add(item.kind === "percentage" ? "%" : (item.kind === "dimension" ? item.unit : "px"));
+                sum += gap;
+                positive = positive || gap > 0;
+            }
+        }
+        return !positive || (units.size === 1 && !(sum > 0));
     }
 
     private acceptsAnchors(property: string): boolean {
@@ -112,23 +136,29 @@ export class DeclarationReader {
         if (whole !== undefined) {
             return this.readWholeValue(property, shorthand, whole, tokens, baseUrl, namespaces, important);
         }
-        if (declaration.value.type !== "Value") {
+        const selecting: readonly [Value, ReadonlyArray<string>] | undefined = declaration.value.type === "Raw" && property.startsWith("marker")
+            ? this.readSelectors(declaration.value.value) : undefined;
+        const source: CssTreeDeclaration["value"] = selecting?.[0] ?? declaration.value;
+        if (source.type !== "Value") {
             return undefined;
         }
-        this.resolveUrls(declaration.value, baseUrl);
-        const result: LexerMatchResult | undefined = this.table.matchProperty(property, declaration.value);
+        this.resolveUrls(source, baseUrl);
+        const result: LexerMatchResult | undefined = this.table.matchProperty(property, source);
         if (result === undefined) {
             return undefined;
         }
         this.table.zeroLengths(result.matched as MatchNode);
+        if (selecting !== undefined) {
+            this.restoreSelectors(source, selecting[1]);
+        }
         if (!shorthand) {
-            const value: CssValue | undefined = this.values.parse(declaration.value);
+            const value: CssValue | undefined = this.values.parse(source);
             return value === undefined ? undefined : [{ property, value: { kind: "value", value }, important }];
         }
         if (this.expander.isIgnored(property)) {
             return undefined;
         }
-        const longhands: Array<Longhand> | undefined = this.expander.expand(property, declaration.value, result.matched as MatchNode);
+        const longhands: Array<Longhand> | undefined = this.expander.expand(property, source, result.matched as MatchNode);
         if (longhands === undefined) {
             return undefined;
         }
@@ -347,6 +377,59 @@ export class DeclarationReader {
         }
         const name: string = this.asciiCase.foldLower(this.escaping.unescape(only.name));
         return DeclarationReader.CSS_WIDE_KEYWORDS.has(name) ? name as CssWideKeyword : undefined;
+    }
+
+    private readSelectors(text: string): readonly [Value, ReadonlyArray<string>] | undefined {
+        // css-tree does not read the delimiters and colons of a selector in a value, so each select() holds a placeholder
+        // while the value is matched.
+        const tokens: Array<Token> = this.syntax.tokens(text);
+        const selectors: Array<string> = [];
+        let rewritten: string = "";
+        for (let index: number = 0; index < tokens.length; index++) {
+            if (tokens[index].type !== tokenTypes.Function || this.asciiCase.foldLower(this.syntax.functionName(tokens[index])) !== "select") {
+                rewritten += tokens[index].text;
+                continue;
+            }
+            const end: number = this.syntax.closing(tokens, index);
+            const inner: string = tokens.slice(index + 1, end < 0 ? tokens.length : end).map((token: Token) => token.text).join("").trim();
+            if (!this.isCompoundList(inner)) {
+                return undefined;
+            }
+            selectors.push(inner);
+            rewritten += "select(x)";
+            index = end < 0 ? tokens.length : end;
+        }
+        if (selectors.length === 0) {
+            return undefined;
+        }
+        try {
+            const value: CssNode = parse(rewritten, { context: "value" });
+            return value.type === "Value" ? [value, selectors] : undefined;
+        } catch {
+            return undefined;
+        }
+    }
+
+    private isCompoundList(text: string): boolean {
+        try {
+            const list: CssNode = parse(text, { context: "selectorList" });
+            return list.type === "SelectorList" && list.children.toArray().every((selector: CssNode) => selector.type === "Selector"
+                && !selector.children.toArray().some((part: CssNode) => part.type === "Combinator" || part.type === "PseudoElementSelector"));
+        } catch {
+            return false;
+        }
+    }
+
+    private restoreSelectors(value: Value, selectors: ReadonlyArray<string>): void {
+        let next: number = 0;
+        walk(value, {
+            visit: "Function",
+            enter: (node: FunctionNode) => {
+                if (this.asciiCase.foldLower(node.name) === "select") {
+                    node.children = new List<CssNode>().fromArray([{ type: "Identifier", name: selectors[next++] }]);
+                }
+            }
+        });
     }
 
     private uses(value: CssTreeDeclaration["value"], test: (name: string) => boolean): boolean {

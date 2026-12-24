@@ -11,6 +11,7 @@
  *******************************************************************************/
 
 import type { CssNode, FunctionNode, Value } from "css-tree";
+import { generate } from "css-tree";
 import { AsciiCase } from "../AsciiCase.js";
 import { CssIdentifierEscaping } from "../CssIdentifierEscaping.js";
 import { LinkParameters } from "../LinkParameters.js";
@@ -126,6 +127,9 @@ export class CssValueParser {
         }
         if (name === "calc-size") {
             return this.parseCalcSize(nodes);
+        }
+        if (name === "select") {
+            return { kind: "function", name, args: [{ kind: "string", value: nodes.map((part: CssNode) => generate(part)).join("") }] };
         }
         const content: CssValue | undefined = this.parseSequence(nodes, this.relativeChannels(name, nodes));
         if (content === undefined) {

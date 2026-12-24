@@ -412,7 +412,8 @@ export class ImagePainter {
         const groups: Array<Array<CssValue>> = [];
         for (const item of items) {
             const last: Array<CssValue> | undefined = groups[groups.length - 1];
-            if (item.kind !== "ident" && last !== undefined && last.length === 1 && last[0].kind === "ident" && last[0].lower !== "center") {
+            // Backgrounds 3 §2.6: a length is an offset from the edge a keyword names only in three or four values; "left 15px" is two axes.
+            if (items.length > 2 && item.kind !== "ident" && last !== undefined && last.length === 1 && last[0].kind === "ident" && last[0].lower !== "center") {
                 last.push(item);
             } else {
                 groups.push([item]);

@@ -34,14 +34,12 @@ export interface DescriptorDefinition {
 export interface DefinitionOverlay {
     properties: ReadonlyArray<CssPropertyDefinition>;
     types: ReadonlyArray<readonly [string, string]>;
-    shorthands: ReadonlyArray<readonly [string, ReadonlyArray<string>]>;
 }
 
 interface SharedTables {
     properties: Map<string, PropertyDefinition>;
     descriptors: Map<string, DescriptorDefinition>;
     lexer: Lexer;
-    shorthands: ReadonlyMap<string, ReadonlyArray<string>>;
 }
 
 const URL_TYPES: Readonly<Record<string, string>> = { "url": "<url-token> | <src()>" };
@@ -148,7 +146,6 @@ export class PropertyTable {
 
     private readonly properties: Map<string, PropertyDefinition>;
     private readonly descriptors: Map<string, DescriptorDefinition>;
-    private readonly shorthands: ReadonlyMap<string, ReadonlyArray<string>>;
     private readonly aliases: Map<string, string> = new Map<string, string>(CSS_PROPERTY_ALIASES);
     private readonly descriptorAliases: Map<string, string> = new Map<string, string>(
         CSS_DESCRIPTOR_ALIASES.map(([atRule, name, target]: readonly [string, string, string]): [string, string] => [atRule + " " + name, target])
@@ -165,20 +162,12 @@ export class PropertyTable {
                 : [...PropertyTable.ALL_PROPERTIES.filter((property: CssPropertyDefinition) => !replaced(property.name)), ...overlay.properties];
             const types: ReadonlyArray<readonly [string, string]> = overlay === undefined ? CSS_TYPES
                 : [...CSS_TYPES.filter(([name]: readonly [string, string]) => !overlay.types.some((type: readonly [string, string]) => type[0] === name)), ...overlay.types];
-            shared = {
-                properties: this.buildProperties(properties), descriptors: this.buildDescriptors(), lexer: this.buildLexer(properties, types),
-                shorthands: new Map<string, ReadonlyArray<string>>(overlay?.shorthands ?? [])
-            };
+            shared = { properties: this.buildProperties(properties), descriptors: this.buildDescriptors(), lexer: this.buildLexer(properties, types) };
             PropertyTable.built.set(overlay, shared);
         }
         this.properties = shared.properties;
         this.descriptors = shared.descriptors;
         this.lexer = shared.lexer;
-        this.shorthands = shared.shorthands;
-    }
-
-    sameValueShorthands(): ReadonlyMap<string, ReadonlyArray<string>> {
-        return this.shorthands;
     }
 
     canonicalName(name: string): string {
