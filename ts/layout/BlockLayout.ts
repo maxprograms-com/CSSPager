@@ -3822,13 +3822,14 @@ export class BlockLayout {
         // (balance, found by trying), or what the fragmentainer around has left (column-fill: auto).
         const region: ReadonlyArray<string> = this.fragmenting?.region === undefined || this.fragmenting.kinds.includes(REGION) ? [] : [REGION];
         const kinds: ReadonlyArray<string> = [...(this.fragmenting?.kinds ?? []), ...region, "column"];
-        const lay: (height: number, endless: boolean, bounded?: boolean) => ColumnSet = (height: number, endless: boolean, bounded: boolean = false): ColumnSet => {
-            // A column float whose float-defer puts it in an earlier column than its anchor is found as the columns are laid out, so they are
-            // laid out again with it placed first.
-            const earlier: Map<ElementBox, number> = new Map<ElementBox, number>();
-            const set: ColumnSet = this.columnRun(content, columns, height, endless, kinds, earlier, incoming, false, bounded);
-            return earlier.size === 0 ? set : this.columnRun(content, columns, height, endless, kinds, earlier, incoming, true, bounded);
-        };
+        const lay: (height: number, endless: boolean, bounded?: boolean, limits?: ReadonlyArray<number>) => ColumnSet
+            = (height: number, endless: boolean, bounded: boolean = false, limits?: ReadonlyArray<number>): ColumnSet => {
+                // A column float whose float-defer puts it in an earlier column than its anchor is found as the columns are laid out, so they are
+                // laid out again with it placed first.
+                const earlier: Map<ElementBox, number> = new Map<ElementBox, number>();
+                const set: ColumnSet = this.columnRun(content, columns, height, endless, kinds, earlier, incoming, false, bounded, limits);
+                return earlier.size === 0 ? set : this.columnRun(content, columns, height, endless, kinds, earlier, incoming, true, bounded, limits);
+            };
         // §2: a line of columns that the block size constrains is as tall as the room it gets, whatever its content fills, as "the height of
         // each column will be equivalent to the used height of the multi-column container's content box" with one line.
         const constrained: number | undefined = definite === undefined ? undefined : Math.min(definite, limit);
@@ -3886,15 +3887,41 @@ export class BlockLayout {
         // §8.2: with a declaration that constrains the column height, "additional column boxes are created in the inline direction", and
         // only explicit column breaks and a height the fragmentainer cannot give send columns "to the next fragment(s) for fragmented media".
         const overflowing: boolean = fragmenting && !discarding && bound !== undefined && bound <= limit + TOLERANCE;
-        const set: ColumnSet = lay(Math.max(MINIMUM_FRAGMENTAINER, height), !fragmenting || overflowing, overflowing);
+        let set: ColumnSet = lay(Math.max(MINIMUM_FRAGMENTAINER, height), !fragmenting || overflowing, overflowing);
+        if ((columns.fill !== "auto" || balanced) && set.fragments.length <= columns.count && !this.unfinished(set)) {
+            const even: number = Math.max(MINIMUM_FRAGMENTAINER, height);
+            set = this.evened(columns.count, even, set, (limits: ReadonlyArray<number>): ColumnSet => lay(even, false, false, limits));
+        }
         if (constrained !== undefined) {
             set.height = constrained;
         }
         return set;
     }
 
+    private evened(count: number, height: number, set: ColumnSet, lay: (limits: ReadonlyArray<number>) => ColumnSet): ColumnSet {
+        // CSS Multicol 1 §7: "user agents should try to minimize variations in column height", so each column after the first is as
+        // short as it can be while the columns left still hold the content left.
+        const limits: Array<number> = [height];
+        let result: ColumnSet = set;
+        for (let index: number = 1; index < count - 1; index++) {
+            let low: number = 0;
+            let high: number = limits[index - 1];
+            for (let step: number = 0; step < BALANCING_STEPS && high - low > 0.25; step++) {
+                const middle: number = (low + high) / 2;
+                if (this.unfinished(lay([...limits, ...new Array<number>(count - index).fill(middle)]))) {
+                    low = middle;
+                } else {
+                    high = middle;
+                }
+            }
+            limits.push(high);
+            result = lay([...limits, ...new Array<number>(count - index - 1).fill(high)]);
+        }
+        return result;
+    }
+
     private columnRun(content: ElementBox, columns: Columns, height: number, endless: boolean, kinds: ReadonlyArray<string>, earlier: Map<ElementBox, number>,
-        incoming: BreakToken | undefined, settled: boolean = false, bounded: boolean = false): ColumnSet {
+        incoming: BreakToken | undefined, settled: boolean = false, bounded: boolean = false, limits?: ReadonlyArray<number>): ColumnSet {
         // CSS Page Floats 3 §8: column floats go in document order to the column float-defer gives, or the next one when they do not fit or
         // would push their anchor out of the column.
         const frame: number = this.sizes.frame(content.style);
@@ -3937,7 +3964,8 @@ export class BlockLayout {
                         waiting.push([box, Math.max(column, index + 1)]);
                     }
                 }
-                let fragment: BoxFragment = this.columnPiece(content, columns, height, kinds, begin, placed);
+                const end: number = limits?.[index] ?? height;
+                let fragment: BoxFragment = this.columnPiece(content, columns, height, kinds, begin, placed, end);
                 const own: Array<ElementBox> = [];
                 const looked: Set<ElementBox> = new Set<ElementBox>();
                 for (;;) {
@@ -3947,7 +3975,7 @@ export class BlockLayout {
                         const snapped: number | undefined = this.snapSide(place, columns.width, height, frame);
                         if (snapped !== undefined) {
                             this.snapped.set(place.box, snapped);
-                            fragment = this.columnPiece(content, columns, height, kinds, begin, placed);
+                            fragment = this.columnPiece(content, columns, height, kinds, begin, placed, end);
                         }
                         continue;
                     }
@@ -3970,7 +3998,7 @@ export class BlockLayout {
                         waiting.push([anchor, index + 1]);
                         continue;
                     }
-                    const again: BoxFragment = this.columnPiece(content, columns, height, kinds, begin, trial);
+                    const again: BoxFragment = this.columnPiece(content, columns, height, kinds, begin, trial, end);
                     const held: Array<ElementBox> = this.anchorsIn(again, true, []);
                     if ([...own, anchor].every((box: ElementBox) => held.includes(box))) {
                         placed = trial;
@@ -4082,11 +4110,11 @@ export class BlockLayout {
     }
 
     private columnPiece(content: ElementBox, columns: Columns, height: number, kinds: ReadonlyArray<string>, begin: BreakToken | undefined,
-        placed: ReadonlyArray<StackedFloat>): BoxFragment {
+        placed: ReadonlyArray<StackedFloat>, end: number): BoxFragment {
         // CSS Page Floats 3 §3.2: the content of a column flows on the block-end side of a block-start float, on the line-end side of an
         // inline-start one, and so on.
         const area: FloatArea = this.floatStack.arrange(placed, columns.width, height);
-        const extent: number = Math.max(MINIMUM_FRAGMENTAINER, area.blockSize);
+        const extent: number = Math.max(MINIMUM_FRAGMENTAINER, Math.min(area.blockSize, end - area.blockStart));
         const outer: Array<Overflow> = this.overflows;
         this.overflows = [];
         const fragment: BoxFragment = this.fragmented(kinds, extent, area.inlineSize, begin,

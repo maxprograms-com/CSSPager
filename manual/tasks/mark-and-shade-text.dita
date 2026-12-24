@@ -109,6 +109,7 @@ outside {
 
 faint {
     text-underline-offset: -12pt;
+    text-decoration-skip-ink: none;
     text-decoration-fill-opacity: 0.4;
     text-decoration-stroke-opacity: 0.4;
 }
@@ -196,7 +197,89 @@ cut {
 </pre>
                 </stepxmp>
                 <info>
-                    <p>The lines of an element run across the text of its children. An underline also crosses the parts of the letters that go below the line of text.</p>
+                    <p>The lines of an element run across the text of its children.</p>
+                </info>
+            </step>
+            <step id="break-the-lines">
+                <cmd>Choose where the lines break</cmd>
+                <info>
+                    <p>A line does not have to be continuous. Five properties say what it leaves out:</p>
+                    <fig id="line-skipping-figure">
+                        <title>What a line leaves out</title>
+                        <image href="../images/line-skipping.svg" placement="break" scale="100">
+                            <alt>Four pairs of underlined texts. The first underline breaks around the tails of g and p or crosses them. The second shows two names side by side with their underlines apart or joined. The third underlines the space between two words or leaves it out. The fourth runs through a box around a word or leaves out its margin, border and padding.</alt>
+                        </image>
+                    </fig>
+                    <p><codeph>text-decoration-skip-ink</codeph> is about the letters. It starts at <codeph>auto</codeph>: an underline or an overline stops where it would cross a letter, such as the tail of g or p. A line through the text is never broken this way. With <codeph>none</codeph> the line crosses the letters:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">link {
+    text-decoration: underline;
+    text-decoration-skip-ink: none;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>With <codeph>auto</codeph>, CSSPager needs the shapes of the letters. It has them for the fonts that you give with <codeph>@font-face</codeph> and for the other fonts that it embeds. It does not have them for the 14 standard PDF fonts, such as Helvetica and Times, so their lines are not broken. Lines under Chinese, Japanese and Korean text are not broken either. With <codeph>all</codeph> the lines break in all these cases too. For a standard font the gap is as wide as the box around the letter:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">term {
+    text-decoration: underline;
+    text-decoration-skip-ink: all;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>text-decoration-skip-inset: auto</codeph> makes each line a little shorter at both ends. Two underlined names with no space between them then have two separate lines:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">name {
+    text-decoration: underline;
+    text-decoration-skip-inset: auto;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>text-decoration-skip-spaces</codeph> is about spaces. Its initial value, <codeph>start end</codeph>, leaves out the spaces at the start and at the end of a line of text. You can write <codeph>start</codeph> or <codeph>end</codeph> alone. <codeph>all</codeph> leaves out every space, and <codeph>none</codeph> leaves out nothing. This rule underlines the words and not the spaces between them:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">words {
+    text-decoration: underline;
+    text-decoration-skip-spaces: all;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>text-decoration-skip-box: all</codeph> on an element inside the underlined text leaves out its margin, border and padding. The line stays under its words:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">step {
+    text-decoration: underline;
+}
+
+key {
+    margin: 0 6pt;
+    border: 1pt solid gray;
+    padding: 0 6pt;
+    text-decoration-skip-box: all;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>text-decoration-skip-self</codeph> is for images and other boxes that sit in a line of text. The initial value, <codeph>objects</codeph>, stops the line at them. With <codeph>none</codeph> on the image, the line runs under it:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">note {
+    text-decoration: underline;
+}
+
+icon {
+    text-decoration-skip-self: none;
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p><codeph>text-decoration-skip</codeph> sets all of them together. <codeph>none</codeph> leaves out nothing, and <codeph>auto</codeph> gives each property its initial value. All these properties are inherited.</p>
                 </info>
             </step>
             <step id="choose-an-emphasis-mark">

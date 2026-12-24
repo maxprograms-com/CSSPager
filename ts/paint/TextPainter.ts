@@ -19,10 +19,11 @@ import type { Matrix, PathData, StrokeStyle } from "../geometry/PathGeometry.js"
 import { PathGeometry } from "../geometry/PathGeometry.js";
 import type { ShadowMask } from "../geometry/ShadowRaster.js";
 import { ShadowRaster } from "../geometry/ShadowRaster.js";
-import type { BoxSizes, Transform } from "../layout/BoxSizes.js";
+import type { Transform } from "../layout/BoxSizes.js";
+import { BoxSizes } from "../layout/BoxSizes.js";
 import type { BoxFragment, LineFragment, TextPiece } from "../layout/Fragment.js";
 import { PieceSpans } from "../layout/PieceSpans.js";
-import type { Combination, GlyphRun, Hyphen, InlineSequence, InlineText, TextRun } from "../pdf/BoxTree.js";
+import type { Combination, ElementBox, GlyphRun, Hyphen,InlineSequence, InlineText, TextRun } from "../pdf/BoxTree.js";
 import type { ComputedStyle } from "../pdf/ComputedStyle.js";
 import type { FontMetrics } from "../pdf/FontMetrics.js";
 import type { Rectangle, Size } from "../pdf/PageCanvas.js";
@@ -38,6 +39,8 @@ import { PdfSyntax } from "../writer/PdfSyntax.js";
 import type { PaletteRule } from "./ColorGlyphPainter.js";
 import { ColorGlyphPainter } from "./ColorGlyphPainter.js";
 import type { ColorOutput } from "./ColorOutput.js";
+import type { Interval } from "./DecorationSkipping.js";
+import { DecorationSkipping } from "./DecorationSkipping.js";
 import type { ImagePainter, TileLayer } from "./ImagePainter.js";
 
 type Values = Readonly<Record<string, CssValue>>;
@@ -92,9 +95,26 @@ interface Span {
     baseline: number;
     run: TextRun;
     ideal: number;
-    shown: boolean;
 }
 
+interface LineBoxes {
+    inlines: Map<ElementBox, readonly [number, number]>;
+    atomics: Map<ElementBox, number>;
+}
+
+interface InkShapes {
+    outlines: Array<PathData>;
+    boxes: Array<PathData>;
+}
+
+interface Glyphed {
+    left: number;
+    right: number;
+    position: number;
+    style: ComputedStyle;
+}
+
+const EVERYWHERE: ReadonlyArray<Interval> = [[Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY]];
 const UNITS: number = 1000;
 const TOLERANCE: number = 0.001;
 const HIDDEN: ReadonlySet<string> = new Set<string>(["hidden", "collapse", "force-hidden"]);
@@ -127,6 +147,7 @@ export class TextPainter {
     painter?: ImagePainter;
     areaOf?: (fragment: BoxFragment, transform: Transform, box: string, line: LineFragment | undefined, mode: string) => Rectangle;
     textOf?: (fragment: BoxFragment, transform: Transform, frame: number, line: LineFragment | undefined, stroked: boolean, mode: string) => Rectangle | undefined;
+    layered?: (box: ElementBox) => boolean;
     enclosingFragments: ReadonlyArray<BoxFragment> = [];
     enclosingTransforms: ReadonlyArray<Transform> = [];
     enclosingFrames: ReadonlyArray<number> = [];
@@ -160,6 +181,8 @@ export class TextPainter {
     private readonly chains: WeakMap<InlineSequence, Array<ReadonlyArray<ComputedStyle> | undefined>> = new WeakMap<InlineSequence, Array<ReadonlyArray<ComputedStyle> | undefined>>();
     private readonly shiftParents: WeakMap<InlineSequence, Array<ComputedStyle | undefined>> = new WeakMap<InlineSequence, Array<ComputedStyle | undefined>>();
     private readonly veils: WeakMap<InlineSequence, Array<boolean>> = new WeakMap<InlineSequence, Array<boolean>>();
+    private readonly lineBoxes: WeakMap<InlineSequence, LineBoxes> = new WeakMap<InlineSequence, LineBoxes>();
+    private readonly skipping: DecorationSkipping = new DecorationSkipping();
 
     constructor(document: PdfDocument, colors: ColorOutput, sizes: BoxSizes, metrics: FontMetrics, viewport: Size, palettes: ReadonlyArray<PaletteRule>, images: ImageFormats) {
         this.document = document;
@@ -543,27 +566,31 @@ export class TextPainter {
     }
 
     decorate(line: LineFragment, pieces: ReadonlyArray<TextPiece>, shown: ReadonlyArray<TextPiece>, transform: Transform, decorators: ReadonlyArray<ComputedStyle>, pdf: PdfPage | undefined,
-        through: boolean): void {
+        through: boolean, atomic?: BoxFragment): void {
         // CSS Text Decoration 4 §2.9: each decorating box has "a single thickness and position on each line", so all the text
-        // of the line counts for the position, while only the runs given as shown are decorated now.
+        // of the line counts for the position, while only the runs given as shown, or the atomic inline given, are decorated now.
         const text: InlineText = line.sequence.text as InlineText;
+        const boxes: LineBoxes = this.boxesOf(line.sequence);
+        if (atomic !== undefined ? !boxes.atomics.has(atomic.box) : shown.length === 0 && pieces.length > 0) {
+            return;
+        }
         const owners: Map<ComputedStyle, Array<Span>> = new Map<ComputedStyle, Array<Span>>();
         // In vertical writing modes the lines are measured in the frame of the glyphs, where the text runs along x with its
         // alphabetic baseline at y, and the content stream turns that frame to the page.
         const turn: number = this.turn(line.sequence.style.values);
+        const cells: Array<readonly [TextPiece, Interval]> = [];
         for (const piece of pieces) {
             const index: number = this.itemAt(line.sequence, text, text.clusters[piece.from]);
+            const interval: Interval = this.pieceInterval(line, piece, transform, turn);
+            cells.push([piece, interval]);
             const applying: ReadonlyArray<ComputedStyle> = [...decorators, ...(this.chain(line.sequence)[index] ?? [])];
             if (applying.length === 0 || this.itemHidden(line.sequence, index)) {
                 continue;
             }
-            const inline: number = (line.inline ?? 0) + piece.inline;
-            const block: number = line.block + piece.baseline;
-            const start: readonly [number, number] = this.local(turn, this.sizes.apply(transform, inline, block));
-            const end: readonly [number, number] = this.local(turn, this.sizes.apply(transform, inline + piece.inlineSize, block));
+            const start: readonly [number, number] = this.local(turn, this.sizes.apply(transform, (line.inline ?? 0) + piece.inline, line.block + piece.baseline));
             const parent: ComputedStyle | undefined = this.shiftParent(line.sequence)[index];
             const span: Span = {
-                left: Math.min(start[0], end[0]), right: Math.max(start[0], end[0]), baseline: start[1], run: piece.run, shown: shown.includes(piece),
+                left: interval[0], right: interval[1], baseline: start[1], run: piece.run,
                 ideal: parent === undefined ? this.metrics.runUnderline(piece.run.font, piece.run.size) : this.metrics.underline(parent.values)[0]
             };
             for (const owner of applying) {
@@ -575,13 +602,28 @@ export class TextPainter {
                 }
             }
         }
+        for (const piece of line.pieces) {
+            const index: number | undefined = piece.kind === "box" ? boxes.atomics.get(piece.box) : undefined;
+            if (index === undefined || !this.decoratesAtomic(line.sequence, index)) {
+                continue;
+            }
+            for (const owner of [...decorators, ...(this.chain(line.sequence)[index] ?? [])]) {
+                if (!owners.has(owner)) {
+                    owners.set(owner, []);
+                }
+            }
+        }
         if (owners.size === 0) {
             return;
         }
+        const zone: ReadonlyArray<Interval> = atomic !== undefined ? [this.marginInterval(line, atomic, transform, turn)]
+            : (shown.length === pieces.length ? EVERYWHERE : this.cellsOf(cells, shown));
         this.placedLine = line;
         this.placedPiece = pieces[0];
         this.placedTransform = transform;
-        this.placedIndex = this.itemAt(line.sequence, text, text.clusters[pieces[0].from]);
+        this.placedIndex = pieces.length === 0 ? 0 : this.itemAt(line.sequence, text, text.clusters[pieces[0].from]);
+        const inks: Map<TextPiece, InkShapes> = new Map<TextPiece, InkShapes>();
+        const baseline: number = this.local(turn, this.sizes.apply(transform, line.inline ?? 0, line.block + line.baseline))[1];
         // The shapes collected for a shadow or for the ink stay in the frame of the glyphs, which their collector turns.
         const drawing: PdfPage | undefined = this.collected === undefined ? pdf : undefined;
         drawing?.content.save();
@@ -597,31 +639,344 @@ export class TextPainter {
             const sided: boolean = this.orientation.typographicVertical(owner.values);
             const position: ReadonlyArray<string> = this.keywords(owner.values["text-underline-position"]);
             const over: boolean = sided && position.includes("right");
-            if (through && kinds.includes("line-through")) {
+            const wanted: ReadonlyArray<string> = through ? ["line-through"] : ["underline", "overline"];
+            if (!wanted.some((kind: string) => kinds.includes(kind))) {
+                continue;
+            }
+            const covered: Array<Interval> = this.skipping.intersect(this.covered(line, pieces, owner, transform, turn, thickness, through, atomic), zone);
+            if (covered.length === 0) {
+                continue;
+            }
+            if (through) {
                 // §2.5: a line-through goes through each run at the position its font gives.
-                for (const span of spans.filter((candidate: Span) => candidate.shown)) {
-                    this.line(owner, span.left, span.right, span.baseline - this.metrics.strikeout(span.run.font, span.run.size)[0], thickness, 0, pdf);
+                if (spans.length === 0) {
+                    this.drawLines(owner, covered, baseline - this.metrics.xHeight(owner.values) / 2, thickness, 0, pdf);
+                    continue;
                 }
+                const ordered: Array<Span> = [...spans].sort((a: Span, b: Span) => a.left - b.left);
+                ordered.forEach((span: Span, at: number) => {
+                    const cell: Interval = [at === 0 ? Number.NEGATIVE_INFINITY : span.left, at + 1 < ordered.length ? ordered[at + 1].left : Number.POSITIVE_INFINITY];
+                    this.drawLines(owner, this.skipping.intersect(covered, [cell]), span.baseline - this.metrics.strikeout(span.run.font, span.run.size)[0], thickness, 0, pdf);
+                });
+                continue;
             }
-            if (!through && kinds.includes("underline")) {
-                const top: number = this.underlineTop(owner, spans, thickness, sided, over);
-                for (const span of spans.filter((candidate: Span) => candidate.shown)) {
-                    this.line(owner, span.left, span.right, top, thickness, over ? -1 : 1, pdf);
-                }
+            if (kinds.includes("underline")) {
+                const top: number = spans.length === 0 ? baseline + this.metrics.underline(owner.values)[0] : this.underlineTop(owner, spans, thickness, sided, over);
+                const outward: number = over ? -1 : 1;
+                this.drawLines(owner, this.clearOfInk(line, pieces, owner, covered, top, thickness, outward, transform, turn, inks), top, thickness, outward, pdf);
             }
-            if (!through && kinds.includes("overline")) {
+            if (kinds.includes("overline")) {
                 // §2.5: over lines "with respect to the highest over EM-box edge of the considered text"; when the underline is
                 // on the over side, the overline "also switches sides and is drawn on the 'under' side".
-                const lowest: number = Math.max(...spans.map((span: Span) => span.baseline + this.metrics.fontEmBox(span.run.font, span.run.size, sided, span.run.upright)[1]));
-                const highest: number = Math.min(...spans.map((span: Span) => span.baseline - this.metrics.fontEmBox(span.run.font, span.run.size, sided, span.run.upright)[0]));
-                for (const span of spans.filter((candidate: Span) => candidate.shown)) {
-                    this.line(owner, span.left, span.right, over ? lowest : highest - thickness, thickness, over ? 1 : -1, pdf);
-                }
+                const lowest: number = spans.length === 0 ? baseline + this.metrics.descent(owner.values)
+                    : Math.max(...spans.map((span: Span) => span.baseline + this.metrics.fontEmBox(span.run.font, span.run.size, sided, span.run.upright)[1]));
+                const highest: number = spans.length === 0 ? baseline - this.metrics.ascent(owner.values)
+                    : Math.min(...spans.map((span: Span) => span.baseline - this.metrics.fontEmBox(span.run.font, span.run.size, sided, span.run.upright)[0]));
+                const top: number = over ? lowest : highest - thickness;
+                const outward: number = over ? 1 : -1;
+                this.drawLines(owner, this.clearOfInk(line, pieces, owner, covered, top, thickness, outward, transform, turn, inks), top, thickness, outward, pdf);
             }
         }
         drawing?.content.restore();
         this.placedTurn = 0;
         this.placedLine = undefined;
+    }
+
+    private drawLines(owner: ComputedStyle, intervals: ReadonlyArray<Interval>, top: number, thickness: number, outward: number, pdf: PdfPage | undefined): void {
+        for (const [left, right] of intervals) {
+            this.line(owner, left, right, top, thickness, outward, pdf);
+        }
+    }
+
+    private pieceInterval(line: LineFragment, piece: TextPiece, transform: Transform, turn: number): Interval {
+        // The hyphen of a divided word is not part of the inline size of its piece: it is past its end, on the left for right-to-left text.
+        const interval: Interval = this.lineInterval(line, piece.inline, piece.inline + piece.inlineSize, transform, turn);
+        if (piece.hyphenated !== true || piece.run.hyphen === undefined) {
+            return interval;
+        }
+        const advance: number = piece.run.hyphen.advance;
+        return (piece.run.level & 1) === 1 ? [interval[0] - advance, interval[1]] : [interval[0], interval[1] + advance];
+    }
+
+    private lineInterval(line: LineFragment, from: number, to: number, transform: Transform, turn: number): Interval {
+        const block: number = line.block + line.baseline;
+        const start: number = this.local(turn, this.sizes.apply(transform, (line.inline ?? 0) + from, block))[0];
+        const end: number = this.local(turn, this.sizes.apply(transform, (line.inline ?? 0) + to, block))[0];
+        return [Math.min(start, end), Math.max(start, end)];
+    }
+
+    private boxEdges(sequence: InlineSequence, fragment: BoxFragment): readonly [number, number, number, number] {
+        // The fragment holds its margin, border and padding by the sides of its own box, whose writing mode can differ from the line's.
+        const container: number = this.sizes.frame(sequence.style);
+        const own: number = this.sizes.frame(fragment.box.style);
+        const low: number = this.sizes.side(container, own, BoxSizes.INLINE_START);
+        const high: number = this.sizes.side(container, own, BoxSizes.INLINE_END);
+        return [fragment.margin?.[low] ?? 0, (fragment.border?.[low] ?? 0) + (fragment.padding?.[low] ?? 0),
+        (fragment.border?.[high] ?? 0) + (fragment.padding?.[high] ?? 0), fragment.margin?.[high] ?? 0];
+    }
+
+    private marginInterval(line: LineFragment, fragment: BoxFragment, transform: Transform, turn: number): Interval {
+        const [before, , , after]: readonly [number, number, number, number] = this.boxEdges(line.sequence, fragment);
+        return this.lineInterval(line, fragment.inline - before, fragment.inline + fragment.inlineSize + after, transform, turn);
+    }
+
+    private cellsOf(cells: ReadonlyArray<readonly [TextPiece, Interval]>, shown: ReadonlyArray<TextPiece>): Array<Interval> {
+        // Runs are painted in several passes, so each takes the room before it too: boxes and spacing between runs get one line,
+        // and no stretch of it is drawn twice.
+        const ordered: Array<readonly [TextPiece, Interval]> = [...cells].sort((a: readonly [TextPiece, Interval], b: readonly [TextPiece, Interval]) => a[1][0] - b[1][0]);
+        const result: Array<Interval> = [];
+        ordered.forEach((cell: readonly [TextPiece, Interval], at: number) => {
+            if (shown.includes(cell[0])) {
+                result.push([at === 0 ? Number.NEGATIVE_INFINITY : ordered[at - 1][1][1], at + 1 === ordered.length ? Number.POSITIVE_INFINITY : cell[1][1]]);
+            }
+        });
+        return result;
+    }
+
+    private decoratesAtomic(sequence: InlineSequence, index: number): boolean {
+        // §2.10.1: objects, the initial value, skips the "entire margin box" of an atomic inline.
+        return !this.itemHidden(sequence, index) && this.keywords(sequence.items[index].node.style.values["text-decoration-skip-self"])[0] === "none";
+    }
+
+    private boxesOf(sequence: InlineSequence): LineBoxes {
+        let known: LineBoxes | undefined = this.lineBoxes.get(sequence);
+        if (known !== undefined) {
+            return known;
+        }
+        known = { inlines: new Map<ElementBox, readonly [number, number]>(), atomics: new Map<ElementBox, number>() };
+        const open: Array<number> = [];
+        for (const [index, item] of sequence.items.entries()) {
+            if (item.kind === "open") {
+                open.push(index);
+                known.inlines.set(item.node as ElementBox, [index, sequence.items.length]);
+            } else if (item.kind === "close") {
+                const from: number = open.pop() as number;
+                known.inlines.set(item.node as ElementBox, [from, index]);
+            } else if (item.kind === "object" && item.node.kind === "box") {
+                known.atomics.set(item.node, index);
+            }
+        }
+        this.lineBoxes.set(sequence, known);
+        return known;
+    }
+
+    private covered(line: LineFragment, pieces: ReadonlyArray<TextPiece>, owner: ComputedStyle, transform: Transform, turn: number, thickness: number, through: boolean,
+        atomic: BoxFragment | undefined): Array<Interval> {
+        // CSS Text Decoration 4 §2: the lines are drawn across all of the decorating box but its own margin, border and padding,
+        // less what §2.10 has them skip.
+        const sequence: InlineSequence = line.sequence;
+        const text: InlineText = sequence.text as InlineText;
+        const boxes: LineBoxes = this.boxesOf(sequence);
+        const inset: boolean = this.keywords(owner.values["text-decoration-skip-inset"])[0] === "auto";
+        const cloned: boolean = this.keywords(owner.values["box-decoration-break"])[0] === "clone";
+        const extents: Array<Interval> = [];
+        const holes: Array<Interval> = [];
+        const own: Array<BoxFragment> = line.pieces.filter((piece: TextPiece | BoxFragment): piece is BoxFragment => piece.kind === "box" && piece.box.style === owner
+            && boxes.inlines.has(piece.box));
+        for (const fragment of own) {
+            const [, low, high]: readonly [number, number, number, number] = this.boxEdges(sequence, fragment);
+            const from: number = fragment.inline + low;
+            const to: number = fragment.inline + fragment.inlineSize - high;
+            extents.push(this.lineInterval(line, from, to, transform, turn));
+            if (inset) {
+                const range: readonly [number, number] = boxes.inlines.get(fragment.box) as readonly [number, number];
+                const starts: boolean = cloned || text.starts[range[0]] >= line.start;
+                const ends: boolean = cloned || range[1] >= sequence.items.length || text.starts[range[1]] <= line.end;
+                const reversed: boolean = (this.sizes.side(this.sizes.frame(sequence.style), this.sizes.frame(fragment.box.style), BoxSizes.INLINE_START)) !== BoxSizes.INLINE_START;
+                if (reversed ? ends : starts) {
+                    holes.push(this.lineInterval(line, from, from + thickness / 2, transform, turn));
+                }
+                if (reversed ? starts : ends) {
+                    holes.push(this.lineInterval(line, to - thickness / 2, to, transform, turn));
+                }
+            }
+        }
+        if (own.length === 0) {
+            const span: readonly [number, number] | undefined = line.span;
+            const extent: Interval | undefined = span === undefined ? undefined : this.lineInterval(line, span[0], span[0] + span[1], transform, turn);
+            for (const interval of extent === undefined ? pieces.map((piece: TextPiece) => this.pieceInterval(line, piece, transform, turn)) : [extent]) {
+                extents.push(interval);
+            }
+            if (inset && span !== undefined) {
+                if (cloned || line.start === 0) {
+                    holes.push(this.lineInterval(line, span[0], span[0] + thickness / 2, transform, turn));
+                }
+                if (cloned || line.end >= text.codepoints.length) {
+                    holes.push(this.lineInterval(line, span[0] + span[1] - thickness / 2, span[0] + span[1], transform, turn));
+                }
+            }
+        }
+        const atomics: Array<Interval> = [];
+        for (const piece of line.pieces) {
+            if (piece.kind !== "box") {
+                continue;
+            }
+            const index: number | undefined = boxes.atomics.get(piece.box);
+            if (index !== undefined) {
+                const margins: Interval = this.marginInterval(line, piece, transform, turn);
+                atomics.push(margins);
+                // §5.1: the lines are drawn over an atomic inline after it, and are under what is positioned.
+                const later: boolean = !through && atomic !== piece && this.layered?.(piece.box) !== true;
+                if (later || !this.decoratesAtomic(sequence, index)) {
+                    holes.push(margins);
+                }
+            } else if (boxes.inlines.has(piece.box) && piece.box.style !== owner && this.keywords(piece.box.style.values["text-decoration-skip-box"])[0] === "all"
+                && (own.length === 0 || own.some((outer: BoxFragment) => piece.inline >= outer.inline - TOLERANCE
+                    && piece.inline + piece.inlineSize <= outer.inline + outer.inlineSize + TOLERANCE))) {
+                const [before, low, high, after]: readonly [number, number, number, number] = this.boxEdges(sequence, piece);
+                holes.push(this.lineInterval(line, piece.inline - before, piece.inline + low, transform, turn),
+                    this.lineInterval(line, piece.inline + piece.inlineSize - high, piece.inline + piece.inlineSize + after, transform, turn));
+            }
+        }
+        for (const piece of pieces) {
+            if (this.itemHidden(sequence, this.itemAt(sequence, text, text.clusters[piece.from]))) {
+                holes.push(this.pieceInterval(line, piece, transform, turn));
+            }
+        }
+        const spaces: Array<Interval> = this.skippedSpaces(line, pieces, transform, turn, extents);
+        return this.skipping.subtract(extents, [...holes, ...this.skipping.subtract(spaces, atomics)]);
+    }
+
+    private skippedSpaces(line: LineFragment, pieces: ReadonlyArray<TextPiece>, transform: Transform, turn: number, extents: ReadonlyArray<Interval>): Array<Interval> {
+        // §2.10.4: a skipped spacer goes with the letter-spacing and word-spacing next to it, so the hole reaches the glyphs on both sides.
+        const sequence: InlineSequence = line.sequence;
+        const text: InlineText = sequence.text as InlineText;
+        const characters: Array<Glyphed> = [];
+        for (const piece of pieces) {
+            if (piece.leader === true) {
+                continue;
+            }
+            const left: number = this.lineInterval(line, piece.inline, piece.inline + piece.inlineSize, transform, turn)[0];
+            const from: number = text.clusters[piece.from];
+            this.spans.of(text, piece).forEach((span: readonly [number, number], at: number) => {
+                characters.push({
+                    left: left + span[0], right: left + span[1], position: from + at,
+                    style: sequence.items[this.itemAt(sequence, text, from + at)].node.style
+                });
+            });
+        }
+        characters.sort((a: Glyphed, b: Glyphed) => a.left - b.left);
+        const end: number = Math.min(line.end, text.codepoints.length);
+        let leading: number = line.start;
+        while (leading < end && this.skipping.spacer(text.codepoints[leading])) {
+            leading++;
+        }
+        let trailing: number = end;
+        while (trailing > leading && this.skipping.spacer(text.codepoints[trailing - 1])) {
+            trailing--;
+        }
+        const skipped: (position: number) => boolean = (position: number): boolean => {
+            if (!this.skipping.spacer(text.codepoints[position])) {
+                return false;
+            }
+            const value: CssValue | undefined = sequence.items[this.itemAt(sequence, text, position)].node.style.values["text-decoration-skip-spaces"];
+            const words: ReadonlyArray<string> = value === undefined ? ["start", "end"] : this.keywords(value);
+            return words.includes("all") || (words.includes("start") && position < leading) || (words.includes("end") && position >= trailing);
+        };
+        const holes: Array<Interval> = [];
+        const placed: Set<number> = new Set<number>(characters.map((character: Glyphed) => character.position));
+        characters.forEach((character: Glyphed, at: number) => {
+            const previous: Glyphed | undefined = characters[at - 1];
+            const next: Glyphed | undefined = characters[at + 1];
+            if (skipped(character.position)) {
+                holes.push([previous?.right ?? character.left, next?.left ?? character.right]);
+            }
+            // A tab has no glyph: it is the room between the characters around it.
+            for (let position: number = previous === undefined ? character.position : Math.min(previous.position, character.position) + 1;
+                previous !== undefined && position < Math.max(previous.position, character.position); position++) {
+                if (!placed.has(position) && skipped(position)) {
+                    holes.push([previous.right, character.left]);
+                }
+            }
+        });
+        const first: Glyphed | undefined = characters[0];
+        const last: Glyphed | undefined = characters[characters.length - 1];
+        if (first === undefined || last === undefined || extents.length === 0) {
+            return holes;
+        }
+        const reversed: boolean = this.keywords(sequence.style.values["direction"])[0] === "rtl";
+        const lowest: number = Math.min(...extents.map((extent: Interval) => extent[0]));
+        const highest: number = Math.max(...extents.map((extent: Interval) => extent[1]));
+        const unplaced: (from: number, to: number) => boolean = (from: number, to: number): boolean => {
+            for (let position: number = from; position < to; position++) {
+                if (!placed.has(position) && skipped(position)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        if (unplaced(line.start, leading)) {
+            holes.push(reversed ? [last.right, highest] : [lowest, first.left]);
+        }
+        if (unplaced(trailing, end)) {
+            holes.push(reversed ? [lowest, first.left] : [last.right, highest]);
+        }
+        return holes;
+    }
+
+    private clearOfInk(line: LineFragment, pieces: ReadonlyArray<TextPiece>, owner: ComputedStyle, covered: ReadonlyArray<Interval>, top: number, thickness: number,
+        outward: number, transform: Transform, turn: number, inks: Map<TextPiece, InkShapes>): ReadonlyArray<Interval> {
+        // §2.10.5: underlines and overlines stop where they would cross the ink of a glyph "and to some distance to either side";
+        // the value is that of the decorating box, whatever its descendants say.
+        const mode: string = this.keywords(owner.values["text-decoration-skip-ink"])[0] ?? "auto";
+        if (mode === "none") {
+            return covered;
+        }
+        const kind: string = this.keywords(owner.values["text-decoration-style"])[0] ?? "solid";
+        const bounds: Box = this.decorationPath(kind, 0, 0, top, thickness, outward, { verbs: [], points: [] });
+        const text: InlineText = line.sequence.text as InlineText;
+        const holes: Array<Interval> = [];
+        for (const piece of pieces) {
+            const position: number = text.clusters[piece.from];
+            if ((mode === "auto" && this.skipping.cjk(text.scripts[position])) || this.itemHidden(line.sequence, this.itemAt(line.sequence, text, position))) {
+                continue;
+            }
+            let shapes: InkShapes | undefined = inks.get(piece);
+            if (shapes === undefined) {
+                shapes = this.inkShapes(line, piece, transform, turn);
+                inks.set(piece, shapes);
+            }
+            // auto only allows a gap where the line would cross ink, which a character box cannot tell; all must not miss any.
+            for (const shape of mode === "all" ? [...shapes.outlines, ...shapes.boxes] : shapes.outlines) {
+                for (const [left, right] of this.skipping.ink(shape, bounds[1], bounds[1] + bounds[3])) {
+                    holes.push([left - thickness, right + thickness]);
+                }
+            }
+        }
+        return this.skipping.subtract(covered, holes);
+    }
+
+    private inkShapes(line: LineFragment, piece: TextPiece, transform: Transform, turn: number): InkShapes {
+        // A standard font has no outlines, only the character boxes of its metrics.
+        const placement: Placement = this.pieceGlyphs(line, piece, transform);
+        const matrix: Transform | undefined = placement.matrix;
+        const shapes: InkShapes = { outlines: [], boxes: [] };
+        for (const placed of placement.glyphs) {
+            const outline: PathData | undefined = this.glyphPath(placed);
+            const shape: PathData | undefined = outline ?? this.boundsPath(placed);
+            if (shape === undefined || shape.verbs.length === 0) {
+                continue;
+            }
+            (outline === undefined ? shapes.boxes : shapes.outlines).push(this.mapPath(shape, (point: readonly [number, number]) => this.local(turn,
+                matrix === undefined ? point : [matrix[0] * point[0] + matrix[2] * point[1] + matrix[4], matrix[1] * point[0] + matrix[3] * point[1] + matrix[5]])));
+        }
+        return shapes;
+    }
+
+    private boundsPath(placed: PlacedGlyph): PathData | undefined {
+        const bounds: OutlineBounds | undefined = this.outlines.bounds(placed.font, placed.glyph);
+        if (bounds === undefined) {
+            return undefined;
+        }
+        const scale: number = placed.size / placed.font.metrics.unitsPerEm;
+        const left: number = placed.x + bounds.xMin * scale;
+        const right: number = placed.x + bounds.xMax * scale;
+        const top: number = placed.y - bounds.yMax * scale;
+        const bottom: number = placed.y - bounds.yMin * scale;
+        return {
+            verbs: [PathGeometry.MOVE, PathGeometry.LINE, PathGeometry.LINE, PathGeometry.LINE, PathGeometry.CLOSE],
+            points: [left, top, right, top, right, bottom, left, bottom]
+        };
     }
 
     private turn(values: Values): number {
@@ -852,7 +1207,7 @@ export class TextPainter {
                 open.push(this.keywords(style.values["text-decoration-line"]).some((keyword: string) => keyword !== "none") ? style : undefined);
             } else if (item.kind === "close") {
                 open.pop();
-            } else if (item.kind === "text") {
+            } else if (item.kind === "text" || item.kind === "object") {
                 const decorating: Array<ComputedStyle> = open.filter((style: ComputedStyle | undefined): style is ComputedStyle => style !== undefined);
                 chain[index] = decorating.length > 0 ? decorating : undefined;
             }
@@ -1062,9 +1417,10 @@ export class TextPainter {
             return;
         }
         const placement: Placement = this.pieceGlyphs(line, piece, transform);
+        const texts: ReadonlyArray<TextPiece> = line.pieces.filter((candidate: TextPiece | BoxFragment): candidate is TextPiece => candidate.kind === "text");
         pdf.content.save();
-        this.decorate(line, [piece], [piece], transform, decorators, pdf, false);
-        this.decorate(line, [piece], [piece], transform, decorators, pdf, true);
+        this.decorate(line, texts, [piece], transform, decorators, pdf, false);
+        this.decorate(line, texts, [piece], transform, decorators, pdf, true);
         if (placement.glyphs.length > 0) {
             if (placement.matrix !== undefined) {
                 this.concatenate(placement.matrix, pdf);

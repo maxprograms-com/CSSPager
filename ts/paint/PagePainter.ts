@@ -249,7 +249,8 @@ export class PagePainter {
         this.text.enclosingFragments = this.enclosedFragments;
         this.text.enclosingTransforms = this.enclosedTransforms;
         this.text.enclosingFrames = this.enclosedFrames;
-        this.text.areaOf = (fragment: BoxFragment, transform: Transform, box: string, line: LineFragment | undefined, mode: string): Rectangle =>
+        this.text.layered = (box: ElementBox): boolean => this.isLayered(box);
+        this.text.areaOf = (fragment: BoxFragment,transform: Transform, box: string, line: LineFragment | undefined, mode: string): Rectangle =>
             this.textArea(fragment, transform, box, line, mode);
         this.text.textOf = (fragment: BoxFragment, transform: Transform, frame: number, line: LineFragment | undefined, stroked: boolean, mode: string): Rectangle | undefined =>
             this.textBox(fragment, transform, frame, line, stroked, mode);
@@ -2918,6 +2919,7 @@ export class PagePainter {
                     this.box(piece, local, frame, pdf, false);
                 } else {
                     this.atomically({ fragment: piece, transform: local, frame, z: 0, context: false, clips: [] }, pdf);
+                    this.text.decorate(line, texts, [], transform, decorators, pdf, false, piece);
                 }
             }
         }

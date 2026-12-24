@@ -20,6 +20,8 @@ import type { ImageAlpha, ImageFormats } from "../images/ImageFormats.js";
 import type { PaletteRule } from "../paint/ColorGlyphPainter.js";
 import { ColorGlyphPainter } from "../paint/ColorGlyphPainter.js";
 import type { ColorOutput } from "../paint/ColorOutput.js";
+import type { Interval } from "../paint/DecorationSkipping.js";
+import { DecorationSkipping } from "../paint/DecorationSkipping.js";
 import type { WrappingArea } from "../layout/BlockLayout.js";
 import { BlockLayout } from "../layout/BlockLayout.js";
 import { BoxSizes } from "../layout/BoxSizes.js";
@@ -73,6 +75,7 @@ export class SvgText {
     private readonly painter: SvgPainter;
     private readonly geometry: SvgGeometry = new SvgGeometry();
     private readonly outlines: GlyphOutlines = new GlyphOutlines();
+    private readonly skipping: DecorationSkipping = new DecorationSkipping();
     private items: Array<InlineItem> = [];
     private owners: Array<SvgNode> = [];
     private paths: Array<SvgNode | undefined> = [];
@@ -1927,15 +1930,16 @@ export class SvgText {
             if (through) {
                 if (kinds.includes("line-through")) {
                     // §2.5: a line-through goes through each run at the position its font gives.
-                    spans.push(...this.spans(indexes, (index: number): number => -this.metrics.strikeout(this.runOf[index].font, this.runOf[index].size)[0], 0, inside));
+                    const run: Array<Span> = this.spans(indexes, (index: number): number => -this.metrics.strikeout(this.runOf[index].font, this.runOf[index].size)[0], 0, inside);
+                    spans.push(...this.skippedSpans(run, values, indexes, thickness, false));
                 }
             } else {
                 const [underline, overline, switched]: readonly [number, number, boolean] = this.lineTops(values, indexes, thickness);
                 if (kinds.includes("underline")) {
-                    spans.push(...this.spans(indexes, (): number => underline, switched ? -1 : 1, inside));
+                    spans.push(...this.skippedSpans(this.spans(indexes, (): number => underline, switched ? -1 : 1, inside), values, indexes, thickness, true));
                 }
                 if (kinds.includes("overline")) {
-                    spans.push(...this.spans(indexes, (): number => overline, switched ? 1 : -1, inside));
+                    spans.push(...this.skippedSpans(this.spans(indexes, (): number => overline, switched ? 1 : -1, inside), values, indexes, thickness, true));
                 }
             }
             if (spans.length === 0) {
@@ -2057,6 +2061,130 @@ export class SvgText {
             }
         }
         return result.filter((span: readonly [Matrix, number, number, number, number, number, number]) => span[5] <= span[6]);
+    }
+
+    private skippedSpans(spans: ReadonlyArray<Span>, values: Readonly<Record<string, CssValue>>, indexes: ReadonlyArray<number>, thickness: number,
+        ink: boolean): Array<Span> {
+        // CSS Text Decoration 4 §2.10: holes cut only the drawn part of a piece, so that its pattern stays in phase across them.
+        // skip-box and skip-self do not apply, since SVG text has no boxes or atomic inlines.
+        const mode: string = ink ? this.keyword(values["text-decoration-skip-ink"]) ?? "auto" : "none";
+        const inset: boolean = this.keyword(values["text-decoration-skip-inset"]) === "auto";
+        const shapes: Array<SvgPath> = mode === "none" ? [] : this.inkShapes(mode === "auto");
+        const spaces: ReadonlySet<number> = this.skippedSpaces();
+        const result: Array<Span> = [];
+        for (const span of spans) {
+            const [frame, left, right, top, outward, begin, end]: Span = span;
+            const holes: Array<Interval> = [];
+            for (const index of spaces) {
+                const place: Interval | undefined = this.alongSpan(span, index);
+                if (place !== undefined) {
+                    holes.push(place);
+                }
+            }
+            if (inset) {
+                const first: Interval | undefined = this.alongSpan(span, indexes[0]);
+                const last: Interval | undefined = this.alongSpan(span, indexes[indexes.length - 1]);
+                if (first !== undefined) {
+                    holes.push([first[0], first[0] + thickness / 2]);
+                }
+                if (last !== undefined) {
+                    holes.push([last[1] - thickness / 2, last[1]]);
+                }
+            }
+            const inverse: Matrix | undefined = shapes.length === 0 ? undefined : this.geometry.invert(frame);
+            if (inverse !== undefined) {
+                const second: number = outward === 0 ? top - 2 * thickness : top + 2 * outward * thickness;
+                const kind: string = this.keyword(values["text-decoration-style"]) ?? "solid";
+                const upper: number = kind === "wavy" ? top - thickness : (kind === "double" ? Math.min(top, second) : top);
+                const lower: number = kind === "wavy" ? top + 2 * thickness : (kind === "double" ? Math.max(top, second) + thickness : top + thickness);
+                for (const shape of shapes) {
+                    for (const [from, to] of this.skipping.ink(this.geometry.transformPath(shape, inverse), upper, lower)) {
+                        holes.push([from - thickness, to + thickness]);
+                    }
+                }
+            }
+            for (const [from, to] of this.skipping.subtract([[begin, end]], holes)) {
+                result.push([frame, left, right, top, outward, from, to]);
+            }
+        }
+        return result;
+    }
+
+    private alongSpan(span: Span, index: number): Interval | undefined {
+        const own: Matrix = span[0];
+        const frame: Matrix = this.lineFrame(index);
+        const moveX: number = frame[4] - own[4];
+        const moveY: number = frame[5] - own[5];
+        if (Math.abs(frame[0] - own[0]) >= EDGE || Math.abs(frame[1] - own[1]) >= EDGE || Math.abs(own[2] * moveX + own[3] * moveY) >= EDGE) {
+            return undefined;
+        }
+        const left: number = own[0] * moveX + own[1] * moveY + Math.min(0, this.advance[index]);
+        return [left, left + Math.abs(this.advance[index])];
+    }
+
+    private inkShapes(automatic: boolean): Array<SvgPath> {
+        // A standard font has only character boxes, which cannot tell where the ink is, as auto needs and all need not; §2.10.5:
+        // auto should not skip the ink of CJK scripts.
+        const text: InlineText = this.text as InlineText;
+        const shapes: Array<SvgPath> = [];
+        for (let index: number = 0; index < this.owner.length; index++) {
+            if (automatic && this.skipping.cjk(text.scripts[index])) {
+                continue;
+            }
+            this.placements(index, index + 1, (instance: FontInstance, glyph: number, size: number, matrix: Matrix): void => {
+                const scale: number = size / instance.metrics.unitsPerEm;
+                const placed: Matrix = this.geometry.concat(matrix, [scale, 0, 0, scale, 0, 0]);
+                const outline: SvgPath | undefined = this.outlines.path(instance, glyph);
+                if (outline !== undefined && outline.verbs.length > 0) {
+                    shapes.push(this.geometry.transformPath(outline, placed));
+                    return;
+                }
+                const bounds: OutlineBounds | undefined = automatic ? undefined : this.outlines.bounds(instance, glyph);
+                if (bounds !== undefined) {
+                    shapes.push(this.geometry.transformPath(this.geometry.rectangle(bounds.xMin, bounds.yMin, bounds.xMax - bounds.xMin, bounds.yMax - bounds.yMin, 0, 0), placed));
+                }
+            });
+        }
+        return shapes;
+    }
+
+    private skippedSpaces(): Set<number> {
+        // §2.10.4 speaks of the start and end of a line, but positioned characters make no line boxes, so a line is taken to
+        // be the characters that stay on one baseline.
+        const text: InlineText = this.text as InlineText;
+        const spacer: (index: number) => boolean = (index: number): boolean => this.skipping.spacer(text.codepoints[index]);
+        const sameLine: (first: number, second: number) => boolean = (first: number, second: number): boolean => {
+            const own: Matrix = this.lineFrame(first);
+            const other: Matrix = this.lineFrame(second);
+            return Math.abs(own[2] * (other[4] - own[4]) + own[3] * (other[5] - own[5])) < EDGE;
+        };
+        const result: Set<number> = new Set<number>();
+        const count: number = this.owner.length;
+        for (let from: number = 0, to: number = 0; from < count; from = to) {
+            to = from + 1;
+            while (to < count && sameLine(from, to)) {
+                to++;
+            }
+            let leading: number = from;
+            while (leading < to && spacer(leading)) {
+                leading++;
+            }
+            let trailing: number = to;
+            while (trailing > leading && spacer(trailing - 1)) {
+                trailing--;
+            }
+            for (let index: number = from; index < to; index++) {
+                if (!spacer(index) || this.middle[index] === 1) {
+                    continue;
+                }
+                const value: CssValue | undefined = (this.nodeStyles.get(this.owner[index]) as ComputedStyle).values["text-decoration-skip-spaces"];
+                const words: ReadonlyArray<string> = value === undefined ? ["start", "end"] : this.words(value);
+                if (words.includes("all") || (words.includes("start") && index < leading) || (words.includes("end") && index >= trailing)) {
+                    result.add(index);
+                }
+            }
+        }
+        return result;
     }
 
     private lineShape(path: SvgPath, span: Span, kind: string, thickness: number): void {

@@ -156,4 +156,5 @@ export interface LineFragment {
     ruby?: Array<RubyColumn>;
     initial?: ObjectArea;
     content?: readonly [number, number];
+    span?: readonly [number, number];
 }

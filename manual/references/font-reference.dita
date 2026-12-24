@@ -514,6 +514,48 @@
                             <entry><xref href="https://www.w3.org/TR/css-text-decor-4/#text-decoration-width-property" scope="external" format="html">CSS Text Decoration 4 §2.4</xref></entry>
                         </row>
                         <row>
+                            <entry><codeph>text-decoration-skip</codeph></entry>
+                            <entry>Sets the five properties that say what a line leaves out. <codeph>none</codeph> leaves out nothing, and <codeph>auto</codeph> gives each one its initial value. It is inherited.</entry>
+                            <entry><codeph>none</codeph> or <codeph>auto</codeph></entry>
+                            <entry>See each property</entry>
+                            <entry><xref href="https://www.w3.org/TR/css-text-decor-4/#text-decoration-skipping" scope="external" format="html">CSS Text Decoration 4 §2.10</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-skip-self</codeph></entry>
+                            <entry>With <codeph>objects</codeph> a line stops at an image or another box that sits in the line of text. With <codeph>none</codeph> on that box it runs across it. It is inherited.</entry>
+                            <entry><codeph>none</codeph> or <codeph>objects</codeph></entry>
+                            <entry><codeph>objects</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-text-decor-4/#text-decoration-skip-self-property" scope="external" format="html">CSS Text Decoration 4 §2.10.1</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-skip-box</codeph></entry>
+                            <entry>With <codeph>all</codeph> on an element inside the decorated text, a line leaves out its margin, border and padding. It is inherited.</entry>
+                            <entry><codeph>none</codeph> or <codeph>all</codeph></entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-text-decor-4/#text-decoration-skip-box-property" scope="external" format="html">CSS Text Decoration 4 §2.10.2</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-skip-inset</codeph></entry>
+                            <entry>With <codeph>auto</codeph> a line is a little shorter at both ends, so two lines side by side stay apart. It is inherited.</entry>
+                            <entry><codeph>none</codeph> or <codeph>auto</codeph></entry>
+                            <entry><codeph>none</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-text-decor-4/#text-decoration-skip-inset-property" scope="external" format="html">CSS Text Decoration 4 §2.10.3</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-skip-spaces</codeph></entry>
+                            <entry>Chooses the spaces that a line leaves out. It is inherited.</entry>
+                            <entry><codeph>none</codeph>, <codeph>all</codeph>, or one or both of <codeph>start</codeph> and <codeph>end</codeph></entry>
+                            <entry><codeph>start end</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-text-decor-4/#text-decoration-skip-spaces-property" scope="external" format="html">CSS Text Decoration 4 §2.10.4</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-skip-ink</codeph></entry>
+                            <entry>Says whether underlines and overlines stop where they cross the letters. It is inherited.</entry>
+                            <entry><codeph>auto</codeph>, <codeph>none</codeph> or <codeph>all</codeph></entry>
+                            <entry><codeph>auto</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-text-decor-4/#text-decoration-skip-ink-property" scope="external" format="html">CSS Text Decoration 4 §2.10.5</xref></entry>
+                        </row>
+                        <row>
                             <entry><codeph>text-decoration-fill-color</codeph></entry>
                             <entry>Sets the color that fills the lines. With <codeph>match-text</codeph> the lines have the <codeph>text-decoration-color</codeph>, or the fill color of the text when that is not set.</entry>
                             <entry><codeph>match-text</codeph> or a color</entry>

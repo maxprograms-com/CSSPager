@@ -744,6 +744,9 @@ export class InlineLayout {
         }
         line.pieces = built[0].pieces;
         line.end = end;
+        if (built[0].span !== undefined) {
+            line.span = built[0].span;
+        }
         delete line.plain;
         if (built[0].ruby === undefined) {
             delete line.ruby;
@@ -1654,8 +1657,9 @@ export class InlineLayout {
         if (measured.placed !== undefined && measured.placed.length > 0) {
             fragment.ruby = measured.placed;
         }
+        fragment.span = [reversed ? inlineSize - origin - length : origin, length];
         if (first) {
-            fragment.content = [reversed ? inlineSize - origin - length : origin, length];
+            fragment.content = fragment.span;
         }
         const letterBox: BoxFragment | undefined = state.letterBox;
         if (letterBox !== undefined && sequence.initial !== undefined) {
