@@ -116,6 +116,7 @@ faint {
 </pre>
                 </stepxmp>
                 <info>
+                    <p><codeph>text-decoration-fill-image</codeph> fills a line with an image or a gradient, and <codeph>text-decoration-stroke-image</codeph> paints its outline with one. Both take the images of the text until you give them their own.</p>
                     <p><codeph>text-decoration-stroke-dash-corner</codeph> puts a dash of the length you give at each corner of a line:</p>
                 </info>
                 <stepxmp>

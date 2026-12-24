@@ -881,7 +881,7 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] text-decoration-fill
 - [ ] text-decoration-fill-break
 - [x] text-decoration-fill-color
-- [ ] text-decoration-fill-image
+- [x] text-decoration-fill-image
 - [x] text-decoration-fill-opacity
 - [ ] text-decoration-fill-origin
 - [ ] text-decoration-fill-position
@@ -896,7 +896,7 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] text-decoration-stroke-dash-justify
 - [x] text-decoration-stroke-dasharray
 - [x] text-decoration-stroke-dashoffset
-- [ ] text-decoration-stroke-image
+- [x] text-decoration-stroke-image
 - [x] text-decoration-stroke-linecap
 - [x] text-decoration-stroke-linejoin
 - [x] text-decoration-stroke-miterlimit

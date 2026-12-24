@@ -563,6 +563,20 @@
                             <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
                         </row>
                         <row>
+                            <entry><codeph>text-decoration-fill-image</codeph></entry>
+                            <entry>Fills the lines with images, the first on top. With <codeph>match-text</codeph> the lines have the <codeph>fill-image</codeph> of the text.</entry>
+                            <entry><codeph>match-text</codeph>, or a comma-separated list of <codeph>none</codeph>, <codeph>url()</codeph> or a gradient</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>text-decoration-stroke-image</codeph></entry>
+                            <entry>Paints the outline of the lines with images, the first on top. With <codeph>match-text</codeph> the outline has the <codeph>stroke-image</codeph> of the text. The outline needs a thickness, which <codeph>text-decoration-stroke-width</codeph> gives.</entry>
+                            <entry><codeph>match-text</codeph>, or a comma-separated list of <codeph>none</codeph>, <codeph>url()</codeph> or a gradient</entry>
+                            <entry><codeph>match-text</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/fill-stroke-3/#text-decor" scope="external" format="html">CSS Fill and Stroke 3 §5</xref></entry>
+                        </row>
+                        <row>
                             <entry><codeph>text-decoration-stroke-color</codeph></entry>
                             <entry>Draws an outline around the lines. With <codeph>match-text</codeph> the outline has the <codeph>stroke-color</codeph> of the text.</entry>
                             <entry><codeph>match-text</codeph> or one or more colors</entry>
