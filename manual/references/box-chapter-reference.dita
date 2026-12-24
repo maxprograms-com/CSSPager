@@ -21,6 +21,7 @@
         <section conkeyref="ref-backgrounds/background-layers"/>
         <section conkeyref="ref-backgrounds/background-placement"/>
         <section conkeyref="ref-backgrounds/background-blending"/>
+        <section conkeyref="ref-backgrounds/color-adjustment"/>
         <section conkeyref="ref-backgrounds/color-profiles-rule"/>
     </refbody>
 </reference>

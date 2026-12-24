@@ -12,7 +12,7 @@
 
 import type { CssNode, Value } from "css-tree";
 import { generate, parse, walk } from "css-tree";
-import type { PropertyTable } from "./PropertyTable.js";
+import { PropertyTable } from "./PropertyTable.js";
 import type { CssValue } from "./values/CssValue.js";
 import { CssValueParser } from "./values/CssValueParser.js";
 
@@ -296,6 +296,7 @@ export class ShorthandExpander {
             ["overflow-clip-margin-inline", { kind: "same", targets: ["overflow-clip-margin-inline-start", "overflow-clip-margin-inline-end"] }],
             ["overflow-clip-margin-block", { kind: "same", targets: ["overflow-clip-margin-block-start", "overflow-clip-margin-block-end"] }],
             ["-webkit-line-clamp", { kind: "special", targets: ["max-lines", "block-ellipsis", "continue"] }],
+            ["-webkit-box-orient", { kind: "special", targets: [PropertyTable.BOX_ORIENT, "flex-direction"] }],
             ["page-break-before", { kind: "keywords", target: "break-before", values: { "auto": "auto", "left": "left", "right": "right", "avoid": "avoid", "always": "page" } }],
             ["page-break-after", { kind: "keywords", target: "break-after", values: { "auto": "auto", "left": "left", "right": "right", "avoid": "avoid", "always": "page" } }],
             ["page-break-inside", { kind: "keywords", target: "break-inside", values: { "auto": "auto", "avoid": "avoid" } }],
@@ -416,6 +417,8 @@ export class ShorthandExpander {
                 return this.expandLineClamp(top);
             case "-webkit-line-clamp":
                 return this.expandLegacyLineClamp(top);
+            case "-webkit-box-orient":
+                return this.expandBoxOrient(top);
             case "contain-intrinsic-size":
                 return this.expandContainIntrinsicSize(top);
             case "column-rule":
@@ -1052,6 +1055,13 @@ export class ShorthandExpander {
         }
         const lines: Longhand | undefined = this.longhandOf("max-lines", [0], top);
         return lines === undefined ? undefined : [lines, this.keyword("block-ellipsis", "auto"), this.keyword("continue", "-webkit-discard")];
+    }
+
+    private expandBoxOrient(top: ReadonlyArray<CssNode>): Array<Longhand> | undefined {
+        // Compat §3.4.4 maps it to flex-direction, and CSS Overflow 4 §5.1.1 still reads its own computed value.
+        const orient: string | undefined = this.singleKeyword(top);
+        return orient === undefined ? undefined
+            : [this.keyword(PropertyTable.BOX_ORIENT, orient), this.keyword("flex-direction", orient === "vertical" || orient === "block-axis" ? "column" : "row")];
     }
 
     private expandContainIntrinsicSize(top: ReadonlyArray<CssNode>): Array<Longhand> | undefined {

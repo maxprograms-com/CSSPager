@@ -793,10 +793,10 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 
 ### CSS Color Adjustment 1 (css-color-adjust-1)
 
-- [ ] color-adjust
-- [ ] color-scheme
+- [x] color-adjust
+- [x] color-scheme
 - [ ] forced-color-adjust
-- [ ] print-color-adjust
+- [x] print-color-adjust
 
 ### CSS Color HDR 1 (css-color-hdr-1)
 

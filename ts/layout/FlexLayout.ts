@@ -15,8 +15,9 @@ import type { ElementBox } from "../pdf/BoxTree.js";
 import type { BlockLayout } from "./BlockLayout.js";
 import type { UsedSizes } from "./BoxSizes.js";
 import { BoxSizes } from "./BoxSizes.js";
-import type { BoxFragment, GapRule } from "./Fragment.js";
-import { GapSegments } from "./GapSegments.js";
+import type { BoxFragment, BreakToken, GapRule } from "./Fragment.js";
+import { ItemBreaks } from "./ItemBreaks.js";
+import type { Breakable } from "./ItemBreaks.js";
 import { ItemFlow } from "./ItemFlow.js";
 import { MarginTrim } from "./MarginTrim.js";
 
@@ -30,6 +31,7 @@ export interface FlexResult {
     rowRules?: Array<GapRule>;
     broken?: number;
     forced?: string;
+    items?: Array<BreakToken | undefined>;
 }
 
 interface FlexContext {
@@ -112,17 +114,19 @@ export class FlexLayout {
 
     private readonly host: BlockLayout;
     private readonly sizes: BoxSizes;
+    private readonly breaks: ItemBreaks;
 
     constructor(host: BlockLayout, sizes: BoxSizes) {
         this.host = host;
         this.sizes = sizes;
+        this.breaks = new ItemBreaks(host);
     }
 
     isFlex(box: ElementBox): boolean {
         return !box.replaced && box.display.box === undefined && box.display.internal === undefined && box.display.inner === "flex";
     }
 
-    layout(box: ElementBox, sizes: UsedSizes, inlineSize: number, room?: number, from: number = 0): FlexResult {
+    layout(box: ElementBox, sizes: UsedSizes, inlineSize: number, room?: number, incoming?: BreakToken): FlexResult {
         // CSS Flexbox 1 §9: the layout algorithm, run in the logical axes of the flex container; the item order is the order-modified document order.
         const context: FlexContext = this.context(box, inlineSize, sizes);
         const items: Array<FlexItem> = [];
@@ -166,7 +170,7 @@ export class FlexLayout {
                 }
             }
         }
-        for (const node of from > 0 ? [] : outside) {
+        for (const node of incoming !== undefined ? [] : outside) {
             if (OUT_OF_FLOW.has(node.placement)) {
                 const placeholder: BoxFragment = this.host.placeholder(node);
                 placeholder.block = 0;
@@ -178,90 +182,51 @@ export class FlexLayout {
         }
         const result: FlexResult = { children, extent: context.row ? total : main };
         this.gapRules(box, lines, placed, context, main, total, result);
-        if (room !== undefined || from > 0) {
-            this.cut(placed, result, room, from);
-            for (const [item, fragment] of [...placed]) {
-                if (!result.children.includes(fragment)) {
-                    placed.delete(item);
-                }
-            }
+        if (room !== undefined || incoming !== undefined) {
+            this.cut(lines, placed, result, context, room, incoming?.items);
         }
         this.baselines(lines, placed, context, result);
         return result;
     }
 
-    private cut(placed: ReadonlyMap<FlexItem, BoxFragment>, result: FlexResult, room: number | undefined, from: number): void {
-        // CSS Flexbox 1 §12 and CSS Fragmentation 4 §3.1: a flex container breaks between the lines of a row container and between the items of a
-        // column container, never inside an item; the break is forced by a forced break value of an item, or else is the last one that leaves the content in the room.
-        const entries: Array<readonly [FlexItem, BoxFragment]> = [...placed.entries()];
-        const starts: Array<number> = [];
-        for (const value of entries.map((entry: readonly [FlexItem, BoxFragment]): number => entry[1].block).sort((a: number, b: number): number => a - b)) {
-            if (starts.length === 0 || value - starts[starts.length - 1] > TOLERANCE) {
-                starts.push(value);
-            }
+    private cut(lines: ReadonlyArray<FlexLine>, placed: Map<FlexItem, BoxFragment>, result: FlexResult, context: FlexContext, room: number | undefined,
+        incoming: ReadonlyArray<BreakToken | undefined> | undefined): void {
+        // CSS Flexbox 1 §12: the lines of a row container follow one another, the items of one line being parallel flows; each line of a
+        // column container is a parallel flow of its own, whose items follow one another.
+        const entries: Map<FlexItem, Breakable> = new Map<FlexItem, Breakable>();
+        for (const [item, fragment] of placed) {
+            entries.set(item, this.breakable(item, fragment, context, room));
         }
-        const begin: number = from > 0 && from < starts.length ? starts[from] : 0;
-        let chosen: number | undefined;
-        let forced: string | undefined;
-        // Fragmentation 4 §3.1: a break is taken only where the content does not fit, so a container whose remaining lines fit in the room does not break.
-        const fits: boolean = room === undefined || Math.max(result.extent, ...entries.map((entry: readonly [FlexItem, BoxFragment]): number => entry[1].block + entry[1].blockSize)) - begin <= room + TOLERANCE;
-        for (let index: number = from + 1; index < starts.length; index++) {
-            const at: number = starts[index];
-            if (entries.some((entry: readonly [FlexItem, BoxFragment]): boolean => entry[1].block < at - TOLERANCE && entry[1].block + entry[1].blockSize > at + TOLERANCE)) {
-                continue;
-            }
-            let end: number = 0;
-            for (const entry of entries) {
-                if (entry[1].block < at - TOLERANCE) {
-                    end = Math.max(end, entry[1].block + entry[1].blockSize);
-                }
-            }
-            const type: string | undefined = this.forcedBreak(entries, at, end);
-            if (type !== undefined) {
-                chosen = index;
-                forced = type;
-                break;
-            }
-            if (!fits && room !== undefined && end - begin <= room + TOLERANCE) {
-                chosen = index;
-            }
-        }
-        const limit: number = chosen === undefined ? Number.POSITIVE_INFINITY : starts[chosen];
-        const kept: Set<BoxFragment> = new Set<BoxFragment>();
-        let last: number = 0;
-        for (const entry of entries) {
-            const fragment: BoxFragment = entry[1];
-            if (fragment.block >= begin - TOLERANCE && fragment.block < limit - TOLERANCE) {
-                kept.add(fragment);
-                last = Math.max(last, fragment.block + fragment.blockSize);
-                fragment.block -= begin;
-            }
-        }
-        result.children = result.children.filter((child: BoxFragment): boolean => kept.has(child) || !entries.some((entry: readonly [FlexItem, BoxFragment]): boolean => entry[1] === child));
-        result.extent = chosen === undefined ? Math.max(result.extent, last) - begin : last - begin;
-        GapSegments.clip(result, begin, begin + result.extent);
-        if (chosen !== undefined) {
-            result.broken = chosen;
-            if (forced !== undefined) {
-                result.forced = forced;
+        const live: Array<Array<Breakable>> = lines.map((line: FlexLine): Array<Breakable> => line.items.filter((item: FlexItem): boolean => entries.has(item))
+            .map((item: FlexItem): Breakable => entries.get(item) as Breakable)).filter((line: Array<Breakable>): boolean => line.length > 0);
+        const top: (line: Array<Breakable>) => number = (line: Array<Breakable>): number => Math.min(...line.map((entry: Breakable): number => entry.fragment.block));
+        const flows: Array<Array<Array<Breakable>>> = context.row ? [live.sort((a: Array<Breakable>, b: Array<Breakable>): number => top(a) - top(b))]
+            : live.map((line: Array<Breakable>): Array<Array<Breakable>> => line.sort((a: Breakable, b: Breakable): number => a.fragment.block - b.fragment.block)
+                .map((entry: Breakable): Array<Breakable> => [entry]));
+        const kept: Map<number, BoxFragment> = this.breaks.cut(flows, result, room, incoming);
+        for (const item of [...placed.keys()]) {
+            const fragment: BoxFragment | undefined = kept.get(item.index);
+            if (fragment === undefined) {
+                placed.delete(item);
+            } else {
+                placed.set(item, fragment);
             }
         }
     }
 
-    private forcedBreak(entries: ReadonlyArray<readonly [FlexItem, BoxFragment]>, at: number, end: number): string | undefined {
-        const forcing: ReadonlySet<string> = new Set<string>(["page", "left", "right", "recto", "verso", "column", "always", "region"]);
-        for (const entry of entries) {
-            const fragment: BoxFragment = entry[1];
-            const values: Readonly<Record<string, CssValue>> = entry[0].box.style.values;
-            const before: CssValue | undefined = Math.abs(fragment.block - at) <= TOLERANCE ? values["break-before"] : undefined;
-            const after: CssValue | undefined = fragment.block < at - TOLERANCE && fragment.block + fragment.blockSize >= end - TOLERANCE ? values["break-after"] : undefined;
-            for (const value of [before, after]) {
-                if (value !== undefined && value.kind === "ident" && forcing.has(value.lower)) {
-                    return value.lower;
-                }
-            }
-        }
-        return undefined;
+    private breakable(item: FlexItem, fragment: BoxFragment, context: FlexContext, room: number | undefined): Breakable {
+        const stretched: boolean = (item.align === "stretch" || item.align === "normal") && !item.crossAuto[0] && !item.crossAuto[1];
+        // CSS Flexbox 1 §12.1: an item that breaks with an automatic block size grows to hold its content.
+        const automatic: boolean = this.inner(item, context, BoxSizes.PREFERRED_BLOCK) === undefined
+            && (context.row ? (stretched || !item.crossGiven) : Math.abs(item.target - item.base) <= TOLERANCE);
+        const inlineSize: number = context.row ? item.target + item.mainEdges : item.cross;
+        const blockSize: number | undefined = automatic ? undefined : (context.row ? item.cross : item.target + item.mainEdges);
+        const margins: [number, number, number, number] = this.used(item, context);
+        return {
+            key: item.index, box: item.box, fragment, after: context.row ? item.crossMargins[1] : item.mainMargins[1], stretched: context.row && stretched,
+            lay: (space: number | undefined, token: BreakToken | undefined): BoxFragment => this.host.parallel((): BoxFragment =>
+                this.host.item(item.box, context.frame, inlineSize, blockSize, margins, false, room === undefined ? undefined : space, token), token)
+        };
     }
 
     intrinsic(box: ElementBox, blockBasis?: number): readonly [number, number] {
@@ -1011,14 +976,9 @@ export class FlexLayout {
     private finish(item: FlexItem, context: FlexContext, main: number, total: number): BoxFragment {
         // The item is laid out at its used sizes and put where its margin box stands, mirrored for a reversed main or cross axis.
         const border: number = item.target + item.mainEdges;
-        const margins: [number, number, number, number] = [0, 0, 0, 0];
-        margins[this.forwardStart(context, true)] = item.mainMargins[0];
-        margins[this.forwardEnd(context, true)] = item.mainMargins[1];
-        margins[this.forwardStart(context, false)] = item.crossMargins[0];
-        margins[this.forwardEnd(context, false)] = item.crossMargins[1];
         const inlineSize: number = context.row ? border : item.cross;
         const blockSize: number | undefined = context.row ? (item.crossGiven ? item.cross : undefined) : border;
-        const fragment: BoxFragment = this.host.item(item.box, context.frame, inlineSize, blockSize, margins, false);
+        const fragment: BoxFragment = this.host.item(item.box, context.frame, inlineSize, blockSize, this.used(item, context), false);
         const forward: number = item.position + item.mainMargins[0];
         const mainPlace: number = context.reverse ? main - (forward + border) : forward;
         const crossSize: number = context.row ? fragment.blockSize : fragment.inlineSize;
@@ -1027,6 +987,15 @@ export class FlexLayout {
         fragment.inline = context.row ? mainPlace : crossPlace;
         fragment.block = context.row ? crossPlace : mainPlace;
         return fragment;
+    }
+
+    private used(item: FlexItem, context: FlexContext): [number, number, number, number] {
+        const margins: [number, number, number, number] = [0, 0, 0, 0];
+        margins[this.forwardStart(context, true)] = item.mainMargins[0];
+        margins[this.forwardEnd(context, true)] = item.mainMargins[1];
+        margins[this.forwardStart(context, false)] = item.crossMargins[0];
+        margins[this.forwardEnd(context, false)] = item.crossMargins[1];
+        return margins;
     }
 
     private gapRules(box: ElementBox, lines: ReadonlyArray<FlexLine>, placed: ReadonlyMap<FlexItem, BoxFragment>, context: FlexContext, main: number, total: number, result: FlexResult): void {

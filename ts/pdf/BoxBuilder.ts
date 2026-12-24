@@ -456,7 +456,7 @@ export class BoxBuilder {
         this.keepState(boxes, counters, start);
         const first: BoxNode = boxes[0];
         if (this.fragmentRules && !deferred && first.kind === "box" && !replaced && this.displays.isBlockContainer(display) && !first.replaced
-            && style.values["continue"]?.kind === "ident" && (style.values["continue"] as IdentValue).lower === "fragments") {
+            && this.fragmentsInto(context, style)) {
             const source: Deferral = { context, display, depth };
             if (items !== undefined) {
                 source.items = items;
@@ -742,6 +742,10 @@ export class BoxBuilder {
         this.pendingStrings = pending;
         this.content.quoteDepth = depth;
         this.linkCalls();
+        const legacy: ComputedStyle | undefined = this.legacyBox(source.context);
+        if (legacy !== undefined) {
+            this.clamp(variant, legacy);
+        }
         prepare(variant);
         variants.set(number, variant);
         return variant;
@@ -1795,27 +1799,49 @@ export class BoxBuilder {
         });
     }
 
+    private legacyBox(context: Context): ComputedStyle | undefined {
+        let parent: Context | undefined = context.parent;
+        while (parent !== undefined && this.displays.parse(parent.style.values["display"]).box === "contents") {
+            parent = parent.parent;
+        }
+        return parent !== undefined && this.displays.parse(parent.style.values["display"]).webkit === true ? parent.style : undefined;
+    }
+
+    private fragmentsInto(context: Context, style: ComputedStyle): boolean {
+        // CSS Overflow 4 §5.1.1: the used value of continue on an item of a -webkit-box is that of the box, whatever the item's own.
+        const legacy: ComputedStyle | undefined = this.legacyBox(context);
+        const value: CssValue | undefined = legacy === undefined ? style.values["continue"] : this.displays.clampValue("continue", legacy.values);
+        return value !== undefined && value.kind === "ident" && value.lower === "fragments";
+    }
+
     private arranged(display: DisplayType, children: ReadonlyArray<BoxNode>, style: ComputedStyle, usedPage: string): ReadonlyArray<BoxNode> {
         // The anonymous boxes of CSS Tables 3 §2.2.1 come first: CSS Ruby 1 §2.2 takes misparented table boxes as the
         // inline-level content that their anonymous inline table makes of them.
         const content: ReadonlyArray<BoxNode> = this.ruby.arrange(display, this.tables.arrange(display, children, style, usedPage), style, usedPage);
-        return this.displays.isItemContainer(display) ? this.items(content, style, usedPage) : content;
+        return this.displays.isItemContainer(display) ? this.items(content, style, usedPage, display.webkit === true) : content;
     }
 
-    private items(children: ReadonlyArray<BoxNode>, style: ComputedStyle, usedPage: string): Array<BoxNode> {
+    private items(children: ReadonlyArray<BoxNode>, style: ComputedStyle, usedPage: string, legacy: boolean): Array<BoxNode> {
         // CSS Flexbox 1 §4 and CSS Grid 2 §6: "each child text sequence is wrapped in an anonymous block container" item, and
         // one that "contains only white space ... is instead not rendered (just as if its text nodes were display:none)".
         const result: Array<BoxNode> = [];
         let run: Array<BoxNode> = [];
         const flush: () => void = (): void => {
             if (run.some((node: BoxNode) => node.kind !== "text" || !SelectorMatcher.WHITESPACE_ONLY.test(node.text))) {
-                result.push(this.anonymousBlock(run, style, usedPage));
+                const item: ElementBox = this.anonymousBlock(run, style, usedPage);
+                if (legacy) {
+                    this.clamp(item, style);
+                }
+                result.push(item);
             }
             run = [];
         };
         for (const child of children) {
             if (child.kind === "box" && child.targetContainer === undefined) {
                 flush();
+                if (legacy) {
+                    this.clamp(child, style);
+                }
                 result.push(child);
             } else {
                 run.push(child);
@@ -1823,6 +1849,15 @@ export class BoxBuilder {
         }
         flush();
         return result;
+    }
+
+    private clamp(item: ElementBox, box: ComputedStyle): void {
+        // CSS Overflow 4 §5.1.1 changes used values only, so the computed style that the item's own items read stays.
+        const values: Record<string, CssValue> = Object.create(item.style.values) as Record<string, CssValue>;
+        for (const property of DisplayTypes.CLAMPED) {
+            values[property] = this.displays.clampValue(property, box.values) as CssValue;
+        }
+        item.style = { ...item.style, values, origin: item.style };
     }
 
     private anonymousBlock(children: Array<BoxNode>, style: ComputedStyle, usedPage: string): ElementBox {

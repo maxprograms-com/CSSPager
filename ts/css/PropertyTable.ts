@@ -86,6 +86,7 @@ export class PropertyTable {
     static readonly TOC_LABEL: string = PropertyTable.PREFIX + "toc-label";
     static readonly TOC_LEADER: string = PropertyTable.PREFIX + "toc-leader";
     static readonly DEFAULT_TEX_FONT: string = PropertyTable.PREFIX + "default-tex-font";
+    static readonly BOX_ORIENT: string = PropertyTable.PREFIX + "box-orient";
 
     private static readonly CSSPAGER_TYPES: Readonly<Record<string, string>> = {
         // CSS Images 4 §2.7 and GCPM 3 §1.2.2 define two element() functions: only the one of an ID selector is an <image>.
@@ -137,6 +138,14 @@ export class PropertyTable {
         {
             name: PropertyTable.DEFAULT_TEX_FONT, value: "none | <family-name>", initial: "none", appliesTo: "the root element", inherited: "no", percentages: "N/A",
             computedValue: "as specified", spec: "csspager"
+        },
+        {
+            name: "-webkit-box-orient", value: "horizontal | vertical | inline-axis | block-axis", appliesTo: "all elements", inherited: "no", percentages: "N/A",
+            initial: "inline-axis", computedValue: "as specified", spec: "compat"
+        },
+        {
+            name: PropertyTable.BOX_ORIENT, value: "horizontal | vertical | inline-axis | block-axis", initial: "inline-axis", appliesTo: "all elements",
+            inherited: "no", percentages: "N/A", computedValue: "as specified", spec: "csspager"
         }
     ];
 
@@ -195,7 +204,7 @@ export class PropertyTable {
         // A grammar that refers to a production no specification defines cannot be matched; the value then does not match.
         try {
             const result: LexerMatchResult = this.lexer.matchProperty(name, value);
-            return result.matched === null || !this.validTags(name, value) || !this.validImages(value) ? undefined : result;
+            return result.matched === null || !this.validTags(name, value) || !this.validImages(value) || !this.validSchemes(name, value) ? undefined : result;
         } catch {
             return undefined;
         }
@@ -275,6 +284,19 @@ export class PropertyTable {
             return true;
         }
         return value.children.toArray().every((node: CssNode) => node.type !== "String" || OPENTYPE_TAG.test(node.value));
+    }
+
+    private validSchemes(name: string, value: CssNode | string): boolean {
+        // CSS Color Adjust 1 §2.1: the keywords of color-scheme are not <custom-ident>s, so normal stands alone and only comes once, first or last.
+        if (name !== "color-scheme" || typeof value === "string" || value.type !== "Value") {
+            return true;
+        }
+        const words: Array<string> = value.children.toArray().map((node: CssNode): string => node.type === "Identifier" ? node.name.toLowerCase() : "");
+        if (words.length < 2) {
+            return true;
+        }
+        const only: number = words.indexOf("only");
+        return !words.includes("normal") && (only < 0 || ((only === 0 || only === words.length - 1) && only === words.lastIndexOf("only")));
     }
 
     zeroLengths(matched: MatchNode | null | undefined): void {
@@ -369,6 +391,8 @@ export class PropertyTable {
         // CSS Color 4 Appendix A: <deprecated-color> is in no grammar line, and user agents "must map them" to system colors.
         types[DEPRECATED_COLOR] = ColorKeywords.deprecatedNames().join(" | ");
         types["color"] = types["color"] + " | <" + DEPRECATED_COLOR + ">";
+        // Compat §3.4.5 gives these two display keywords in a table, and CSS Overflow 4 §5.1.1 depends on them.
+        types["display-legacy"] = types["display-legacy"] + " | -webkit-box | -webkit-inline-box";
         // The lexer finds a function among alternatives by the name of its type, and CSS Color HDR 1 §5 names them differently.
         types[HDR_COLOR] = types["hdr-color()"];
         types["color-function"] = types["color-function"].replace("<hdr-color()>", "<" + HDR_COLOR + ">");

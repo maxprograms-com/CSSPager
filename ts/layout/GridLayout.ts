@@ -16,8 +16,9 @@ import type { BlockLayout } from "./BlockLayout.js";
 import type { FlexResult } from "./FlexLayout.js";
 import type { UsedSizes } from "./BoxSizes.js";
 import { BoxSizes } from "./BoxSizes.js";
-import type { BoxFragment, GapRule } from "./Fragment.js";
-import { GapSegments } from "./GapSegments.js";
+import type { BoxFragment, BreakToken, GapRule } from "./Fragment.js";
+import { ItemBreaks } from "./ItemBreaks.js";
+import type { Breakable } from "./ItemBreaks.js";
 import { ItemFlow } from "./ItemFlow.js";
 import { MarginTrim } from "./MarginTrim.js";
 
@@ -119,9 +120,12 @@ export class GridLayout {
     private readonly inheritedTracks: WeakMap<ElementBox, Inherited> = new WeakMap<ElementBox, Inherited>();
     private readonly stacked: WeakMap<ElementBox, boolean> = new WeakMap<ElementBox, boolean>();
 
+    private readonly breaks: ItemBreaks;
+
     constructor(host: BlockLayout, sizes: BoxSizes) {
         this.host = host;
         this.sizes = sizes;
+        this.breaks = new ItemBreaks(host);
     }
 
     isGrid(box: ElementBox): boolean {
@@ -145,8 +149,10 @@ export class GridLayout {
         }
     }
 
-    layout(box: ElementBox, sizes: UsedSizes, inlineSize: number, room?: number, from: number = 0): FlexResult {
+    layout(box: ElementBox, left: UsedSizes, whole: UsedSizes, inlineSize: number, room?: number, incoming?: BreakToken): FlexResult {
         // CSS Grid 1 §7 to §12: the explicit grid, the placement of the items, the sizes of the tracks, and the alignment of the items in their grid areas.
+        // A grid that goes on is laid out as the whole that it was; lanes stacked in the block axis place what is left in the size that is left.
+        const sizes: UsedSizes = this.lanesBox(box) && !this.orientation(box) ? left : whole;
         const frame: number = this.sizes.frame(box.style);
         const values: Readonly<Record<string, CssValue>> = box.style.values;
         const blockSize: number | undefined = sizes.blockSize === undefined ? undefined : this.clamped(sizes.blockSize, sizes.minBlockSize, sizes.maxBlockSize);
@@ -154,8 +160,8 @@ export class GridLayout {
         const outside: Array<ElementBox> = [];
         this.collect(box, frame, inlineSize, blockSize, items, outside);
         if (this.lanesBox(box)) {
-            const stacked: FlexResult = this.lanes(box, sizes, inlineSize, blockSize, frame, items, room, from);
-            if (from === 0) {
+            const stacked: FlexResult = this.lanes(box, sizes, inlineSize, blockSize, frame, items, room, incoming);
+            if (incoming === undefined) {
                 this.outsiders(outside, inlineSize, stacked.children);
             }
             return stacked;
@@ -191,7 +197,7 @@ export class GridLayout {
         const rowOffsets: Array<number> = this.offsets(rowTracks, rowGap, used, rowContent, values["align-content"]);
         const children: Array<BoxFragment> = [];
         this.position(items, columnTracks, rowTracks, columnOffsets, rowOffsets, columnGap, rowGap, frame, children);
-        if (from === 0) {
+        if (incoming === undefined) {
             this.outsiders(outside, inlineSize, children);
             this.anchored(outside, box, sizes, [columns, rows], [columnOffsets, rowOffsets], [columnGap, rowGap], [-Math.min(grid[0], 0), -Math.min(grid[2], 0)], inlineSize, used);
         }
@@ -206,8 +212,8 @@ export class GridLayout {
         if (down.length > 0) {
             result.rowRules = down;
         }
-        if (room !== undefined || from > 0) {
-            this.cut(items, rowOffsets, rowTracks.length, rowGap, used, room, from, result);
+        if (room !== undefined || incoming !== undefined) {
+            this.cut(items, frame, result, room, incoming?.items);
         }
         this.baselines(items.filter((item: GridItem): boolean => result.areas?.some((area: readonly [BoxFragment, number, number]): boolean => area[0] === item.fragment) === true), result);
         return result;
@@ -352,62 +358,46 @@ export class GridLayout {
         }
     }
 
-    private cut(items: ReadonlyArray<GridItem>, offsets: ReadonlyArray<number>, count: number, gap: number, used: number, room: number | undefined, from: number,
-        result: FlexResult): void {
-        // CSS Grid 1 §13.1: a grid container breaks between rows, and an item that spans the line does not let it break there; CSS Fragmentation 4 §3.1:
-        // a forced break before an item or after one at the line breaks it, and without one the break is at the last line that leaves the content in the room.
-        const start: number = from > 0 ? offsets[from] : 0;
-        let chosen: number | undefined;
-        let forced: string | undefined;
-        // Fragmentation 4 §3.1: a break is taken only where the content does not fit, so a grid whose remaining rows fit in the room does not break.
-        const fits: boolean = room === undefined || used - start <= room + TOLERANCE;
-        for (let line: number = from + 1; line < count; line++) {
-            if (items.some((item: GridItem): boolean => item.rows[0] < line && line < item.rows[1])) {
-                continue;
+    private cut(items: ReadonlyArray<GridItem>, frame: number, result: FlexResult, room: number | undefined,
+        incoming: ReadonlyArray<BreakToken | undefined> | undefined): void {
+        // CSS Grid 1 §13.1: a grid container breaks between its rows and inside its items; the rows that an item spans are one line of
+        // items, each of them a flow of its own.
+        const rows: Array<Array<Breakable>> = [];
+        let end: number = 0;
+        for (const item of items.filter((each: GridItem): boolean => each.fragment !== undefined).sort((a: GridItem, b: GridItem): number => a.rows[0] - b.rows[0])) {
+            if (rows.length === 0 || item.rows[0] >= end) {
+                rows.push([]);
             }
-            const type: string | undefined = this.forcedAt(items, line);
-            if (type !== undefined) {
-                chosen = line;
-                forced = type;
-                break;
-            }
-            if (!fits && room !== undefined && offsets[line] - gap - start <= room + TOLERANCE) {
-                chosen = line;
-            }
+            end = Math.max(end, item.rows[1]);
+            rows[rows.length - 1].push(this.breakable(item, item.fragment as BoxFragment, frame, room));
         }
-        const kept: Set<BoxFragment> = new Set<BoxFragment>();
+        const kept: Map<number, BoxFragment> = this.breaks.cut([rows], result, room, incoming);
         const areas: Array<readonly [BoxFragment, number, number]> = [];
         for (const item of items) {
-            const fragment: BoxFragment | undefined = item.fragment;
-            if (fragment !== undefined && item.rows[0] >= from && (chosen === undefined || item.rows[0] < chosen)) {
-                kept.add(fragment);
-                fragment.block -= start;
+            const fragment: BoxFragment | undefined = kept.get(item.index);
+            if (fragment !== undefined) {
+                item.fragment = fragment;
                 areas.push([fragment, item.rows[0], item.columns[0]]);
             }
         }
-        result.children = result.children.filter((child: BoxFragment): boolean => kept.has(child) || !items.some((item: GridItem): boolean => item.fragment === child));
         result.areas = areas;
-        result.extent = (chosen === undefined ? used : offsets[chosen] - gap) - start;
-        GapSegments.clip(result, start, start + result.extent);
-        if (chosen !== undefined) {
-            result.broken = chosen;
-            if (forced !== undefined) {
-                result.forced = forced;
-            }
-        }
     }
 
-    private forcedAt(items: ReadonlyArray<GridItem>, line: number): string | undefined {
-        const forcing: ReadonlySet<string> = new Set<string>(["page", "left", "right", "recto", "verso", "column", "always", "region"]);
-        for (const item of items) {
-            for (const [name, side] of [["break-before", item.rows[0]], ["break-after", item.rows[1]]] as ReadonlyArray<readonly [string, number]>) {
-                const value: CssValue | undefined = item.box.style.values[name];
-                if (side === line && value !== undefined && value.kind === "ident" && forcing.has(value.lower)) {
-                    return value.lower;
-                }
-            }
-        }
-        return undefined;
+    private breakable(item: GridItem, fragment: BoxFragment, frame: number, room: number | undefined): Breakable {
+        const before: number | undefined = this.margin(item, BoxSizes.BLOCK_START);
+        const after: number | undefined = this.margin(item, BoxSizes.BLOCK_END);
+        const margins: [number, number, number, number] = [before ?? 0, this.margin(item, BoxSizes.INLINE_END) ?? 0, after ?? 0, this.margin(item, BoxSizes.INLINE_START) ?? 0];
+        const edges: number = this.sizes.edges(item.sizes, BoxSizes.BLOCK_START) + this.sizes.edges(item.sizes, BoxSizes.BLOCK_END);
+        // CSS Grid 1 §13.2: an item with an automatic block size grows to hold its content where it breaks.
+        const blockSize: number | undefined = item.sizes.blockSize === undefined ? undefined
+            : this.clamped(item.sizes.blockSize, item.sizes.minBlockSize, item.sizes.maxBlockSize) + edges;
+        const stretched: boolean = item.sizes.blockSize === undefined && (item.blockAlign === "normal" || item.blockAlign === "stretch")
+            && before !== undefined && after !== undefined && !item.box.replaced;
+        return {
+            key: item.index, box: item.box, fragment, after: after ?? 0, stretched,
+            lay: (space: number | undefined, token: BreakToken | undefined): BoxFragment => this.host.parallel((): BoxFragment =>
+                this.host.item(item.box, frame, item.inlineSize, blockSize, margins, false, room === undefined ? undefined : space, token), token)
+        };
     }
 
     private anchored(outside: ReadonlyArray<ElementBox>, box: ElementBox, sizes: UsedSizes, lines: readonly [Lines, Lines], offsets: readonly [ReadonlyArray<number>, ReadonlyArray<number>],
@@ -1219,10 +1209,11 @@ export class GridLayout {
     }
 
     private stack(items: ReadonlyArray<GridItem>, tracks: ReadonlyArray<Track>, gridGap: number, stackGap: number, tolerance: number, dense: boolean, byRows: boolean,
-        reverse: boolean, measure: (item: GridItem, line: number) => number, room?: number, pushed?: Array<GridItem>, forced?: Array<string>): void {
+        reverse: boolean, measure: (item: GridItem, line: number) => number, room?: number, pushed?: Array<GridItem>, forced?: Array<string>,
+        part?: (item: GridItem, top: number) => readonly [number, boolean] | undefined): void {
         // CSS Grid 3 §4.4: each track has a running position; an item with an automatic position takes the line whose tracks have the smallest maximum
         // running position, the first of those within the tie threshold that is at or after the auto-placement cursor, else the first of them.
-        // §7: in a fragment an item that does not fit, or that has a forced break before it, is pushed to the next fragment and its tracks are closed.
+        // §7.1: in a fragment an item that is broken or pushed closes its tracks, as a forced break before or after it does.
         const count: number = tracks.length;
         const running: Array<number> = new Array<number>(count).fill(0);
         const spaces: Array<Array<[number, number]>> = tracks.map((): Array<[number, number]> => []);
@@ -1250,13 +1241,22 @@ export class GridLayout {
                 cursor = reverse ? line : line + span;
             }
             const top: number = Math.max(...running.slice(line, line + span));
-            const size: number = measure(item, line);
+            let size: number = measure(item, line);
+            let broke: boolean = false;
             let place: number = line;
             let offset: number = top;
             const found: readonly [number, number] | undefined = dense && !item.placed ? this.backfill(spaces, tracks, gridGap, stackGap, tolerance, size, span, line) : undefined;
-            if (found === undefined && room !== undefined && pushed !== undefined && top > TOLERANCE) {
-                const before: string | undefined = this.forcedValue(item, "break-before");
-                if (before !== undefined || top + size > room + TOLERANCE) {
+            if (found === undefined && room !== undefined && pushed !== undefined) {
+                const before: string | undefined = top > TOLERANCE ? this.forcedValue(item, "break-before") : undefined;
+                item.outer = size;
+                // A broken item keeps the lane that it is placed in here, so it has to be known before it is broken.
+                if (byRows) {
+                    item.rows = [line, line + span];
+                } else {
+                    item.columns = [line, line + span];
+                }
+                const placed: readonly [number, boolean] | undefined = before === undefined ? part?.(item, top) : undefined;
+                if (placed === undefined) {
                     if (before !== undefined) {
                         forced?.push(before);
                     }
@@ -1266,6 +1266,8 @@ export class GridLayout {
                     }
                     continue;
                 }
+                size = placed[0];
+                broke = placed[1];
             }
             if (found !== undefined) {
                 place = found[0];
@@ -1299,9 +1301,11 @@ export class GridLayout {
             }
             item.offset = offset;
             item.outer = size;
-            const after: string | undefined = room === undefined ? undefined : this.forcedValue(item, "break-after");
-            if (after !== undefined && room !== undefined) {
-                forced?.push(after);
+            const after: string | undefined = room === undefined || broke ? undefined : this.forcedValue(item, "break-after");
+            if (room !== undefined && (broke || after !== undefined)) {
+                if (after !== undefined) {
+                    forced?.push(after);
+                }
                 for (let track: number = place; track < place + span; track++) {
                     running[track] = Math.max(running[track], room);
                 }
@@ -1347,7 +1351,8 @@ export class GridLayout {
     }
 
     private lanes(box: ElementBox, sizes: UsedSizes, inlineSize: number, blockSize: number | undefined, frame: number, items: Array<GridItem>, room: number | undefined,
-        from: number): FlexResult {
+        incoming: BreakToken | undefined): FlexResult {
+        const from: number = incoming?.child ?? 0;
         // CSS Grid 3 §2 to §6: the tracks of the grid axis are sized first, with the auto-placed items counted in every track they could take; the items
         // are then placed and laid out one after another in the stacking axis, and the stacking range is aligned in the container.
         const values: Readonly<Record<string, CssValue>> = box.style.values;
@@ -1411,25 +1416,65 @@ export class GridLayout {
         const tolerance: number = this.tolerance(values, byRows ? (blockSize ?? 0) : inlineSize);
         const dense: boolean = ItemFlow.gridFlow(values, this.words(values["grid-auto-flow"])).includes("dense");
         const reverse: boolean = ItemFlow.wrap(values)[1];
-        const fragmenting: boolean = room !== undefined || from > 0;
-        let leftover: Array<GridItem> = [];
-        let reasons: Array<string> = [];
+        const fragmenting: boolean = room !== undefined || incoming !== undefined;
+        const leftover: Array<GridItem> = [];
+        const reasons: Array<string> = [];
+        const tokens: Array<BreakToken | undefined> = incoming?.items === undefined ? [] : [...incoming.items];
+        let split: boolean = false;
         if (fragmenting && !byRows) {
-            // CSS Grid 3 §7: each fragment places the items that the previous one pushed, so the pieces are replayed up to the one being laid out.
-            let pending: Array<GridItem> = items;
-            for (let piece: number = 0; ; piece++) {
-                const pushed: Array<GridItem> = [];
-                reasons = [];
-                this.stack(pending, tracks, gridGap, stackGap, tolerance, dense, byRows, reverse, measure, room, pushed, reasons);
-                if (piece >= from) {
-                    leftover = pushed;
-                    items = pending.filter((item: GridItem): boolean => !pushed.includes(item));
-                    break;
+            // CSS Grid 3 §7.1: each track is fragmented on its own; a broken item "retains its placement in the grid axis for all its
+            // fragments", and a pushed one "is placed again by the next grid container fragment".
+            const broken: (item: GridItem) => boolean = (item: GridItem): boolean => tokens[item.index] !== undefined && tokens[item.index]?.ended !== true;
+            const pending: Array<GridItem> = [...items.filter(broken), ...items.filter((item: GridItem): boolean => tokens[item.index] === undefined)];
+            for (const item of pending.filter(broken)) {
+                const lane: number = tokens[item.index]?.lane ?? 0;
+                item.placed = true;
+                item.columns = [lane, lane + Math.min(item.span, tracks.length)];
+            }
+            const part: (item: GridItem, top: number) => readonly [number, boolean] | undefined = (item: GridItem, top: number): readonly [number, boolean] | undefined => {
+                const whole: number = item.outer;
+                const token: BreakToken | undefined = tokens[item.index];
+                const before: number = token === undefined ? this.margin(item, BoxSizes.BLOCK_START) ?? 0 : 0;
+                const after: number = this.margin(item, BoxSizes.BLOCK_END) ?? 0;
+                const space: number = (room ?? INFINITE) - top - before;
+                if (room === undefined || (token === undefined && top + whole <= room + TOLERANCE)) {
+                    return [whole, false];
                 }
-                if (pushed.length === 0) {
-                    return { children: [], extent: 0 };
+                if (space <= TOLERANCE && top > TOLERANCE) {
+                    return undefined;
                 }
-                pending = pushed;
+                const margins: [number, number, number, number] = [before, this.margin(item, BoxSizes.INLINE_END) ?? 0, after, this.margin(item, BoxSizes.INLINE_START) ?? 0];
+                const edges: number = this.sizes.edges(item.sizes, BoxSizes.BLOCK_START) + this.sizes.edges(item.sizes, BoxSizes.BLOCK_END);
+                const given: number | undefined = item.sizes.blockSize === undefined ? undefined
+                    : this.clamped(item.sizes.blockSize, item.sizes.minBlockSize, item.sizes.maxBlockSize) + edges;
+                const laid: BoxFragment = this.host.parallel((): BoxFragment => this.host.item(item.box, frame, item.inlineSize, given, margins, false, space, token), token);
+                const overflows: boolean = this.host.overflowed(laid.token);
+                const avoided: boolean = laid.token !== undefined && this.host.avoidsBreak(this.keyword(item.box.style.values["break-inside"], "auto"));
+                const unwanted: boolean = overflows || avoided || (laid.token === undefined && laid.blockSize > space + TOLERANCE);
+                if (unwanted && top > TOLERANCE) {
+                    return undefined;
+                }
+                if (unwanted && incoming === undefined && this.host.restartBreak()) {
+                    // The layout starts again with the break before the container, so this pass keeps the item whole.
+                    return [whole, false];
+                }
+                item.fragment = laid;
+                const size: number = before + laid.blockSize + after;
+                if (laid.token === undefined) {
+                    return [size, false];
+                }
+                split = true;
+                tokens[item.index] = { ...laid.token, spent: (token?.spent ?? 0) + space, lane: item.columns[0] };
+                return [size, true];
+            };
+            this.stack(pending, tracks, gridGap, stackGap, tolerance, dense, byRows, reverse, measure, room, leftover, reasons, part);
+            items = pending.filter((item: GridItem): boolean => !leftover.includes(item));
+            for (const item of items) {
+                const token: BreakToken | undefined = tokens[item.index];
+                // A token of this fragment counts more progress than the one that the item came with.
+                if (token === undefined || token === incoming?.items?.[item.index]) {
+                    tokens[item.index] = { box: item.box, consumed: 0, child: item.box.children.length, sequence: item.box.inline?.length ?? 0, ended: true };
+                }
             }
         } else {
             this.stack(items, tracks, gridGap, stackGap, tolerance, dense, byRows, reverse, measure);
@@ -1443,7 +1488,8 @@ export class GridLayout {
         first = Number.isFinite(first) ? first : 0;
         const range: number = last - first;
         const stackAvailable: number | undefined = byRows ? inlineSize : blockSize;
-        const stackSize: number = fragmenting && !byRows && (leftover.length > 0 || from > 0) ? range : stackAvailable ?? this.clamped(range, sizes.minBlockSize, sizes.maxBlockSize);
+        const stackSize: number = fragmenting && !byRows && (leftover.length > 0 || split || incoming !== undefined) ? range
+            : stackAvailable ?? this.clamped(range, sizes.minBlockSize, sizes.maxBlockSize);
         const stackValue: CssValue | undefined = values[byRows ? "justify-content" : "align-content"];
         const shift: number = this.align(this.keyword(stackValue, "normal"), stackSize - range, this.words(stackValue).includes("safe")) - first;
         const byTrack: Array<Array<GridItem>> = tracks.map((): Array<GridItem> => []);
@@ -1503,11 +1549,14 @@ export class GridLayout {
             result[byRows ? "rowRules" : "rules"] = laneRules;
         }
         if (fragmenting && byRows) {
-            this.cut(items, offsets, tracks.length, gridGap, gridSize, room, from, result);
+            this.cut(items, frame, result, room, incoming?.items);
             this.baselines(items.filter((item: GridItem): boolean => result.areas?.some((area: readonly [BoxFragment, number, number]): boolean => area[0] === item.fragment) === true), result);
             return result;
         }
-        if (leftover.length > 0) {
+        if (fragmenting && !byRows) {
+            result.items = tokens;
+        }
+        if (leftover.length > 0 || split) {
             result.broken = from + 1;
             if (reasons.length > 0) {
                 result.forced = reasons[0];

@@ -10,6 +10,7 @@
  *     Maxprograms - initial API and implementation
  *******************************************************************************/
 
+import { PropertyTable } from "../css/PropertyTable.js";
 import type { CssValue, IdentValue } from "../css/values/CssValue.js";
 import type { BoxNode, ElementBox } from "./BoxTree.js";
 
@@ -23,8 +24,11 @@ export interface DisplayType {
     outer: OuterDisplay;
     inner: InnerDisplay;
     listItem: boolean;
+    webkit?: boolean;
 }
 
+const DISCARD: CssValue = { kind: "ident", name: "discard", lower: "discard" };
+const AUTO: CssValue = { kind: "ident", name: "auto", lower: "auto" };
 const OUTER: ReadonlySet<string> = new Set<string>(["block", "inline", "run-in"]);
 const INNER: ReadonlySet<string> = new Set<string>(["flow", "flow-root", "table", "flex", "grid", "grid-lanes", "ruby", "math"]);
 const LEGACY: ReadonlyMap<string, InnerDisplay> = new Map<string, InnerDisplay>([
@@ -48,6 +52,7 @@ export class DisplayTypes {
     static readonly STYLE_CONTAINMENT: number = 8;
     static readonly PAINT_CONTAINMENT: number = 16;
     static readonly SIZE_QUERIES: number = 32;
+    static readonly CLAMPED: ReadonlySet<string> = new Set<string>(["max-lines", "block-ellipsis", "continue"]);
 
     private readonly parsed: WeakMap<CssValue, DisplayType> = new WeakMap<CssValue, DisplayType>();
     private readonly named: Map<string, DisplayType> = new Map<string, DisplayType>();
@@ -87,6 +92,10 @@ export class DisplayTypes {
             // §2.4: ruby-base and ruby-text have a flow inner type; CSS Ruby 1 §2.1.1: the internal ruby boxes are in the
             // inline formatting context of their ruby container.
             return { ...display, internal: keywords[0], outer: "inline", inner: FLOW_RUBY_INTERNAL.has(keywords[0]) ? "flow" : "ruby" };
+        }
+        if (keywords.length === 1 && (keywords[0] === "-webkit-box" || keywords[0] === "-webkit-inline-box")) {
+            // Compat §3.4.5: they lay out as flex and inline-flex, and CSS Overflow 4 §5.1.1 still tells them apart.
+            return { ...display, outer: keywords[0] === "-webkit-box" ? "block" : "inline", inner: "flex", webkit: true };
         }
         if (keywords.length === 1 && LEGACY.has(keywords[0])) {
             return { ...display, outer: "inline", inner: LEGACY.get(keywords[0]) as InnerDisplay };
@@ -327,8 +336,21 @@ export class DisplayTypes {
             // CSS Grid 3 §2.2: the grammar has only the two single keywords.
             keywords = [display.outer === "block" ? "grid-lanes" : "inline-grid-lanes"];
         }
+        if (display.box === undefined && display.webkit === true) {
+            keywords = [display.outer === "block" ? "-webkit-box" : "-webkit-inline-box"];
+        }
         const items: Array<IdentValue> = keywords.map((keyword: string): IdentValue => ({ kind: "ident", name: keyword, lower: keyword }));
         return items.length === 1 ? items[0] : { kind: "list", separator: "space", items };
+    }
+
+    clampValue(property: string, box: Readonly<Record<string, CssValue>>): CssValue | undefined {
+        // CSS Overflow 4 §5.1.1: the items of a -webkit-box take these from it, and -webkit-discard acts as discard only when it is vertical.
+        const value: CssValue | undefined = box[property];
+        if (property !== "continue" || value === undefined || value.kind !== "ident" || value.lower !== "-webkit-discard") {
+            return value;
+        }
+        const orient: CssValue | undefined = box[PropertyTable.BOX_ORIENT];
+        return orient !== undefined && orient.kind === "ident" && orient.lower === "vertical" ? DISCARD : AUTO;
     }
 
     private keywords(value?: CssValue): Array<string> {

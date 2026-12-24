@@ -312,7 +312,14 @@ export class StyleComputer {
             return found;
         }
         const input: StyleInput | undefined = this.inputs?.get(style);
-        if (style.whole !== undefined) {
+        if (style.origin !== undefined) {
+            const origin: ComputedStyle = this.under(style.origin, made);
+            const values: Record<string, CssValue> = Object.create(origin.values) as Record<string, CssValue>;
+            for (const property of DisplayTypes.CLAMPED) {
+                values[property] = style.values[property];
+            }
+            found = { ...origin, values, origin };
+        } else if (style.whole !== undefined) {
             const whole: ComputedStyle = this.under(style.whole, made);
             const values: Record<string, CssValue> = Object.create(whole.inherited) as Record<string, CssValue>;
             for (const property of Object.keys(style.values)) {

@@ -2,7 +2,7 @@
 <!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
 <reference id="background-reference">
     <title>Backgrounds</title>
-    <shortdesc>This reference lists the properties that CSSPager uses to paint the background of a box.</shortdesc>
+    <shortdesc>This reference lists the properties that CSSPager uses to paint the background of a box and to adjust colors.</shortdesc>
     <refbody>
         <section id="background-layers">
             <title>Color, images and shorthands</title>
@@ -162,6 +162,37 @@
                             <entry><codeph>normal</codeph>, <codeph>multiply</codeph>, <codeph>screen</codeph>, <codeph>overlay</codeph>, <codeph>darken</codeph>, <codeph>lighten</codeph>, <codeph>color-dodge</codeph>, <codeph>color-burn</codeph>, <codeph>hard-light</codeph>, <codeph>soft-light</codeph>, <codeph>difference</codeph>, <codeph>exclusion</codeph>, <codeph>hue</codeph>, <codeph>saturation</codeph>, <codeph>color</codeph> or <codeph>luminosity</codeph>; a comma-separated list</entry>
                             <entry><codeph>normal</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/compositing-1/#background-blend-mode" scope="external" format="html">Compositing 1 §3.4.3</xref></entry>
+                        </row>
+                    </tbody>
+                </tgroup>
+            </table>
+        </section>
+        <section id="color-adjustment">
+            <title>Color adjustment</title>
+            <table id="color-adjustment__table">
+                <tgroup cols="5">
+                    <thead conkeyref="ref-headers/head-properties"><row><entry/><entry/><entry/><entry/><entry/></row></thead>
+                    <tbody>
+                        <row>
+                            <entry><codeph>color-scheme</codeph></entry>
+                            <entry>Names the color schemes of an element. CSSPager uses the light scheme, so <codeph>light-dark()</codeph> gives its first color. With a value other than <codeph>normal</codeph>, <codeph>font-palette: normal</codeph> takes the first palette that a color font marks for light backgrounds.</entry>
+                            <entry><codeph>normal</codeph>, or one or more of <codeph>light</codeph>, <codeph>dark</codeph> and other names, with an optional <codeph>only</codeph></entry>
+                            <entry><codeph>normal</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-color-adjust-1/#color-scheme-prop" scope="external" format="html">CSS Color Adjust 1 §2.1</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>print-color-adjust</codeph></entry>
+                            <entry>Says whether the colors may be adjusted for the output device. CSSPager keeps the colors of your stylesheet with either value.</entry>
+                            <entry><codeph>economy</codeph> or <codeph>exact</codeph></entry>
+                            <entry><codeph>economy</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-color-adjust-1/#print-color-adjust" scope="external" format="html">CSS Color Adjust 1 §4.1</xref></entry>
+                        </row>
+                        <row>
+                            <entry><codeph>color-adjust</codeph></entry>
+                            <entry>A shorthand for <codeph>print-color-adjust</codeph>.</entry>
+                            <entry><codeph>economy</codeph> or <codeph>exact</codeph></entry>
+                            <entry><codeph>economy</codeph></entry>
+                            <entry><xref href="https://www.w3.org/TR/css-color-adjust-1/#color-adjust" scope="external" format="html">CSS Color Adjust 1 §4.2</xref></entry>
                         </row>
                     </tbody>
                 </tgroup>

@@ -15,8 +15,6 @@ CSSPager is a TypeScript / Node.js engine that reads an XML file and a CSS style
 
 Styling comes from CSS alone. The engine makes no assumptions about element names or attribute semantics, so any well-formed XML can be styled, not just a specific vocabulary like DITA or DocBook. PDF is the only output.
 
-> **Work in progress.** CSSPager already generates PDF files and is under active development. Support for CSS features is not complete yet, and more is being added. The supported CSS features are tracked in [manual/PROGRESS.md](manual/PROGRESS.md).
-
 - **[User Manual](manual/CSSPager.pdf)**: how to run CSSPager and write stylesheets for it.
 - **[CSS Reference](manual/CSSReference.pdf)**: every selector, property, at-rule and descriptor that CSSPager supports, with the CSS specification that defines it.
 - **[Quick Start](#quick-start)**

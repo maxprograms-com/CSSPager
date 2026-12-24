@@ -43,6 +43,9 @@ export interface BreakToken {
     line?: number;
     inner?: BreakToken;
     parallel?: Array<BreakToken>;
+    items?: Array<BreakToken | undefined>;
+    spent?: number;
+    lane?: number;
     area?: readonly [number, number, number, number];
     pushed?: boolean;
     forced?: string;

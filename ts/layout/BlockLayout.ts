@@ -515,7 +515,7 @@ export class BlockLayout {
     }
 
     item(box: ElementBox, containerFrame: number, inlineSize: number, blockSize: number | undefined, margin: readonly [number, number, number, number], measure: boolean,
-        space?: number): BoxFragment {
+        space?: number, incoming?: BreakToken): BoxFragment {
         // CSS Flexbox 1 §9 and CSS Grid 1 §12: a flex or grid item is laid out at the border-box sizes that its container gave it, in the axes of
         // the container; an item in an orthogonal flow is sized in its own, where the container's inline size is its block size.
         const frame: number = this.sizes.frame(box.style);
@@ -548,7 +548,7 @@ export class BlockLayout {
                     sizes.blockSize = Math.max(0, blockSize - this.sizes.edges(sizes, BoxSizes.BLOCK_START) - this.sizes.edges(sizes, BoxSizes.BLOCK_END));
                 }
                 const content: number = Math.max(0, inlineSize - this.inlineEdges(sizes));
-                fragment = measure ? this.probe(box, sizes, content, 0, true, 0, 0) : this.flow(box, sizes, content, 0, true, 0, 0, undefined, space);
+                fragment = measure ? this.probe(box, sizes, content, 0, true, 0, 0) : this.flow(box, sizes, content, 0, true, 0, 0, undefined, space, incoming);
                 this.reoriented(fragment, containerFrame, frame);
             }
             const own: [number, number, number, number] = [0, 0, 0, 0];
@@ -2440,7 +2440,8 @@ export class BlockLayout {
             }
         }
         const fragmenting: Fragmentation | undefined = space === undefined ? undefined : this.fragmenting;
-        const sizes: UsedSizes = this.remaining(this.blockSized(box, given, inlineSize, inlineOffset, independent, originInline, originBlock, trim), incoming);
+        const whole: UsedSizes = this.blockSized(box, given, inlineSize, inlineOffset, independent, originInline, originBlock, trim);
+        const sizes: UsedSizes = this.remaining(whole, incoming);
         // CSS Shapes 2 §9.2 needs the block size of the content box to put a shape in it, and CSS Exclusions 1 §3.5 the places of the exclusions.
         const shaped: boolean = this.resolving === 0 && !box.replaced && this.shapeInside.applies(box);
         const natural: BoxFragment | undefined = this.resolving === 0 && !box.replaced && ((shaped && sizes.blockSize === undefined) || this.holdsExclusions(box))
@@ -2645,8 +2646,9 @@ export class BlockLayout {
             offset += regional.blockSize;
             empty = false;
         }
+        // A flex container that goes on is laid out as the whole that it was, its items resuming where each of them stopped.
         const flexed: FlexResult | undefined = !this.flexes.isFlex(box) || this.skipsContents(box) ? undefined
-            : this.flexes.layout(box, sizes, inlineSize, fragmenting === undefined ? undefined : room, resumed ? incoming?.child ?? 0 : 0);
+            : this.flexes.layout(box, whole, inlineSize, fragmenting === undefined ? undefined : room, resumed ? incoming : undefined);
         if (flexed !== undefined) {
             children.push(...flexed.children);
             offset = flexed.extent;
@@ -2661,7 +2663,7 @@ export class BlockLayout {
         }
         // CSS Grid 1 §13.1: a grid container breaks between its rows, and goes on in the next fragmentainer from the row of the token.
         const gridded: FlexResult | undefined = !this.grids.isGrid(box) || this.skipsContents(box) ? undefined
-            : this.grids.layout(box, sizes, inlineSize, fragmenting === undefined ? undefined : room, resumed ? incoming?.child ?? 0 : 0);
+            : this.grids.layout(box, sizes, whole, inlineSize, fragmenting === undefined ? undefined : room, resumed ? incoming : undefined);
         if (gridded !== undefined) {
             children.push(...gridded.children);
             offset = gridded.extent;
@@ -2764,7 +2766,7 @@ export class BlockLayout {
                 index++;
                 const mark: Snapshot = this.snapshot(children);
                 this.clamps = budget;
-                const child: BoxFragment = this.child(laying, inlineSize, shiftInline, shiftBlock, offset, pending, empty && adjoinsStart, sizes.blockSize, startTrim, through,
+                const child: BoxFragment = this.child(laying, inlineSize,shiftInline, shiftBlock, offset, pending, empty && adjoinsStart, sizes.blockSize, startTrim, through,
                     fragmenting === undefined || this.isMonolithic(node) ? undefined : room, resuming, fragmenting !== undefined && !filled && this.truncates(node, fragmenting));
                 if (fragmenting !== undefined && fragmenting.restart) {
                     break;
@@ -3064,6 +3066,10 @@ export class BlockLayout {
             // §4.4: the block-end edge that does not fit is pushed with what comes before it, to the best break point found.
             this.restartAt(fragmenting);
         }
+        const itemTokens: Array<BreakToken | undefined> | undefined = flexed?.items ?? gridded?.items;
+        if (token !== undefined && itemTokens !== undefined) {
+            token.items = itemTokens;
+        }
         if (independent && fragmenting !== undefined && !fragmenting.restart && this.floatTokens.length > 0) {
             token = token ?? this.token(box, nodes === undefined ? 0 : nodes.length, sequence, undefined, undefined, undefined);
             token.parallel = this.floatTokens;
@@ -3082,12 +3088,14 @@ export class BlockLayout {
         const fills: boolean = token === undefined || (this.spannerLevel(token) === undefined && (!this.regionBreak(token) || this.fillsRegion(token)));
         if (token !== undefined) {
             // §5.2: the margins adjoining an unforced break are truncated; with slice the block-end border and padding come on the last fragment only.
-            token.consumed = (incoming?.consumed ?? 0) + room;
+            // CSS Overflow 4 §5.3: a next fragment box is a box of its own, with its whole block size and line limit.
+            const another: boolean = token.continues === true;
+            token.consumed = another ? 0 : (incoming?.consumed ?? 0) + room;
             if (aligned !== 0) {
                 token.lead = aligned;
             }
             if (limit !== undefined) {
-                token.lines = earlier + counted;
+                token.lines = another ? 0 : earlier + counted;
             }
             offset = fills ? room : offset;
             pending = NO_MARGIN;
@@ -3352,6 +3360,9 @@ export class BlockLayout {
         if (token.parallel !== undefined) {
             moved.parallel = token.parallel.map((parallel: BreakToken): BreakToken => this.fragmentToken(parallel, found));
         }
+        if (token.items !== undefined) {
+            moved.items = token.items.map((item: BreakToken | undefined): BreakToken | undefined => item === undefined ? undefined : this.fragmentToken(item, found));
+        }
         if (token.discards !== undefined) {
             moved.discards = found.get(token.discards) ?? token.discards;
         }
@@ -3432,8 +3443,8 @@ export class BlockLayout {
     }
 
     private discards(box: ElementBox): boolean {
-        // CSS Overflow 4 §5.3: continue applies to "block containers and multicol containers"; -webkit-discard "only takes effect if the computed
-        // value of the display property on the parent is -webkit-box or -webkit-inline-box", and the display grammar has neither.
+        // CSS Overflow 4 §5.3: continue applies to "block containers and multicol containers"; -webkit-discard takes effect only on an item of a
+        // vertical -webkit-box, where the used value is already discard.
         return !box.replaced && this.displays.isBlockContainer(box.display) && (this.keyword(box.style.values["continue"]) === "discard" || this.paginates(box) || this.fragmentBox(box));
     }
 
@@ -4420,6 +4431,10 @@ export class BlockLayout {
 
     restartBreak(): boolean {
         return this.fragmenting !== undefined && this.restartAt(this.fragmenting);
+    }
+
+    overflowed(token?: BreakToken): boolean {
+        return this.breakAppeal(token) === APPEAL_OVERFLOW;
     }
 
     breakAppeal(token?: BreakToken): number {

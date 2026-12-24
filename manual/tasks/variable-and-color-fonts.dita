@@ -37,7 +37,7 @@
                 <info>
                     <p>A color font has one or more palettes, which are numbered lists of colors, starting at 0. Use <codeph>font-palette</codeph> to choose one:</p>
                     <ul>
-                        <li><codeph>normal</codeph>: the usual palette of the font, which is palette 0 in most fonts.</li>
+                        <li><codeph>normal</codeph>: the usual palette of the font, which is palette 0 in most fonts. If <codeph>color-scheme</codeph> has a value other than <codeph>normal</codeph>, it is the first palette that the font marks for light backgrounds.</li>
                         <li><codeph>light</codeph> and <codeph>dark</codeph>: the first palette that the font marks for light or for dark backgrounds. If the font has none, CSSPager uses <codeph>normal</codeph>.</li>
                         <li>A name that starts with two hyphens, such as <codeph>--night</codeph>: a palette that you define with <codeph>@font-palette-values</codeph>. If no rule defines it, CSSPager uses <codeph>normal</codeph>.</li>
                         <li><codeph>palette-mix()</codeph>: a palette that mixes the colors of other palettes.</li>

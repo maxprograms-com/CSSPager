@@ -21,6 +21,7 @@ export interface ComputedStyle {
     zoom?: number;
     positionOptions?: ReadonlyArray<PositionOption>;
     whole?: ComputedStyle;
+    origin?: ComputedStyle;
 }
 
 export interface PositionOption {
