@@ -437,7 +437,7 @@ export class PdfGenerator {
         // Media 3 §7.1), and again only if they used a viewport unit and the first page has another area.
         const usedViewport: boolean = input.computer.viewportUsed || images.viewportUsed();
         const assumedRoot: ComputedStyle = boxBuilder.rootStyle ?? boxes.style;
-        const assumedSide: "left" | "right" = layout.firstSide(boxes, input.canvases.firstPageSide(assumedRoot));
+        const assumedSide: "left" | "right" = layout.firstSide(boxes, input.canvases.firstPageSide(assumedRoot), assumed);
         const firstArea: Rectangle = input.canvases.build(this.pageContext(boxes.startPage, assumedSide), assumedRoot, assumed).pageArea;
         const viewport: Size = { width: firstArea.width, height: firstArea.height };
         building = viewport;
@@ -467,7 +467,7 @@ export class PdfGenerator {
             canvases: input.canvases,
             viewport,
             recto,
-            firstSide: layout.firstSide(boxes, recto),
+            firstSide: layout.firstSide(boxes, recto, viewport),
             layout,
             profiles: input.profiles,
             colors,

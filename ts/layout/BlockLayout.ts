@@ -17,6 +17,7 @@ import type { ForeignPlace, ImageAlpha, ImageFormats, ImageSize } from "../image
 import type { ImagePainter } from "../paint/ImagePainter.js";
 import type { BoxNode, ElementBox, InlineSequence, InlineText, RegionFlow } from "../pdf/BoxTree.js";
 import type { ComputedStyle, PositionOption } from "../pdf/ComputedStyle.js";
+import type { Size } from "../pdf/PageCanvas.js";
 import type { SourceElement } from "../parse/SourceElement.js";
 import type { DisplayType } from "../pdf/DisplayTypes.js";
 import { DisplayTypes } from "../pdf/DisplayTypes.js";
@@ -728,13 +729,14 @@ export class BlockLayout {
         return this.clamped(sizes.inlineSize ?? Math.max(0, inlineSize - margins - this.inlineEdges(sizes)), sizes.minInlineSize, sizes.maxInlineSize);
     }
 
-    firstSide(box: ElementBox, recto: "left" | "right"): "left" | "right" {
+    firstSide(box: ElementBox, recto: "left" | "right", area: Size): "left" | "right" {
         // CSS Paged Media 3 §3.3: a page break that propagates to the root decides the side of the first printed page, the
         // empty pages before it being suppressed; CSS Fragmentation 4 §4.3: of the side values, the latest in the flow wins.
         const verso: "left" | "right" = recto === "left" ? "right" : "left";
         let named: "left" | "right" | undefined;
         let breaks: boolean = false;
-        for (const value of this.breakValues(box, "break-before", true)) {
+        const inlineSize: number = (this.sizes.frame(box.style) & BoxSizes.VERTICAL) === 0 ? area.width : area.height;
+        for (const value of this.breakValues(box, "break-before", true, inlineSize)) {
             const type: string | undefined = this.forcedType(value, PAGE_CONTEXT);
             breaks = breaks || type !== undefined;
             if (type === "left" || type === "right") {
@@ -2746,7 +2748,7 @@ export class BlockLayout {
                     if (previous !== undefined) {
                         // CSS Fragmentation 4 §4.3: a forced break puts what follows into the next fragmentainer, and at the top of
                         // one it is already there; §4.4: an unforced break here is a class A break point.
-                        const point: readonly [number, string | undefined] = this.betweenBoxes(previous, node, fragmenting);
+                        const point: readonly [number, string | undefined] = this.betweenBoxes(previous, node, fragmenting, inlineSize);
                         // A region break ends the content of its region container, whatever the pages around it hold.
                         if ((point[1] !== undefined && (filled || point[1] === REGION)) || this.reachesEarly(fragmenting, undefined)) {
                             token = this.forcedToken(box, index, sequence, point[1], fragmenting);
@@ -2856,7 +2858,7 @@ export class BlockLayout {
                     ? this.previousSibling(nodes, index) : undefined;
                 if (fragmenting !== undefined && previous !== undefined) {
                     fragmenting.path[fragmenting.path.length - 1][1] = index;
-                    const point: readonly [number, string | undefined] = this.betweenBoxes(previous, outside, fragmenting);
+                    const point: readonly [number, string | undefined] = this.betweenBoxes(previous, outside, fragmenting, inlineSize);
                     if ((point[1] !== undefined && (fragmenting.filled || point[1] === REGION)) || this.reachesEarly(fragmenting, undefined)) {
                         token = this.forcedToken(box, index, sequence, point[1], fragmenting);
                         break;
@@ -4478,8 +4480,8 @@ export class BlockLayout {
         }
     }
 
-    private betweenBoxes(previous: ElementBox, next: ElementBox, fragmenting: Fragmentation): readonly [number, string | undefined] {
-        const values: Array<string> = [...this.breakValues(previous, "break-after", false), ...this.breakValues(next, "break-before", true)];
+    private betweenBoxes(previous: ElementBox, next: ElementBox, fragmenting: Fragmentation, inlineSize: number): readonly [number, string | undefined] {
+        const values: Array<string> = [...this.breakValues(previous, "break-after", false, inlineSize), ...this.breakValues(next, "break-before", true, inlineSize)];
         // CSS Paged Media 3 §8.1: when "the end page value of the box preceding the break and start page value of the box
         // succeeding the break do not match, then a page break is forced between the two boxes".
         if (previous.endPage !== next.startPage) {
@@ -4528,13 +4530,14 @@ export class BlockLayout {
         return [forced === undefined && (avoided || fragmenting.avoid > 0) ? APPEAL_AVOID : APPEAL_PERFECT, forced];
     }
 
-    private breakValues(box: ElementBox, property: string, first: boolean): Array<string> {
+    private breakValues(box: ElementBox, property: string, first: boolean, inlineSize: number): Array<string> {
         // CSS Fragmentation 4 §3.1.1: "a break-before value on a first in-flow child box is propagated to its container", and
         // a break-after value on a last one, in the order the boxes start or end in the flow.
         const values: Array<string> = [];
         let current: ElementBox | undefined = box;
         let columns: boolean = false;
         let regions: boolean = false;
+        let width: number = inlineSize;
         while (current !== undefined) {
             // "This propagation stops before it breaks through the nearest matching fragmentation context": column and region breaks stay
             // in their container, where always is a break of its columns (§3.1); a page break goes on.
@@ -4544,6 +4547,15 @@ export class BlockLayout {
             }
             columns = columns || this.isMulticol(current);
             regions = regions || this.discards(current);
+            width = this.lineSize(current.style, width);
+            if (this.flexes.isFlex(current) || this.grids.isGrid(current)) {
+                for (const item of this.flexes.isFlex(current) ? this.flexes.edgeItems(current, first, width) : this.grids.edgeItems(current, first)) {
+                    const inner: Array<string> = this.breakValues(item, property, first, width)
+                        .filter((value: string): boolean => !(columns && COLUMN_BREAKS.has(value)) && !(regions && REGION_BREAKS.has(value)));
+                    values.push(...(first ? inner : inner.reverse()));
+                }
+                break;
+            }
             current = this.propagates(current) ? this.edgeChild(current, first) : undefined;
         }
         return first ? values : values.reverse();
@@ -5036,7 +5048,7 @@ export class BlockLayout {
         if (!this.initialStatic.has(entry.box)) {
             const placeholder: BoxFragment = entry.placeholder;
             const place: readonly [number, number, number, number] = this.sizes.mapped(entry.local, placeholder.inline, placeholder.block,
-                placeholder.inlineSize, placeholder.blockSize);
+                placeholder.inlineSize, placeholder.staticBlock ?? placeholder.blockSize);
             this.initialStatic.set(entry.box, [place[0], place[1] + this.flowOffset, place[2], place[3], entry.frame]);
         }
         entry.replace();
@@ -5259,7 +5271,7 @@ export class BlockLayout {
         this.pending.delete(fragment);
         if (transform !== undefined && !this.fixedStatic.has(fragment.box)) {
             // CSS Position 3 §3.5.2: the static-position rectangle keeps the writing mode of the static-position containing block, which aligns it.
-            this.fixedStatic.set(fragment.box, [...this.sizes.mapped(transform, fragment.inline, fragment.block, fragment.inlineSize, fragment.blockSize), frame]);
+            this.fixedStatic.set(fragment.box, [...this.sizes.mapped(transform, fragment.inline, fragment.block, fragment.inlineSize, fragment.staticBlock ?? fragment.blockSize), frame]);
         }
         return true;
     }
@@ -5637,7 +5649,7 @@ export class BlockLayout {
         const box: ElementBox = target.box;
         const setting: AbsoluteSetting = {
             box, container, base, containing: this.sizes.frame(container.box.style), inlineSize: containerInline, blockSize: containerBlock,
-            statics: this.sizes.mapped(local, target.inline, target.block, target.inlineSize, target.blockSize), staticFrame, parent, initial, found: {}
+            statics: this.sizes.mapped(local, target.inline, target.block, target.inlineSize, target.staticBlock ?? target.blockSize), staticFrame, parent, initial, found: {}
         };
         let chosen: AbsolutePlace = this.placeAbsolute(setting, box.style);
         const options: ReadonlyArray<PositionOption> | undefined = box.style.positionOptions;
@@ -5871,7 +5883,7 @@ export class BlockLayout {
         for (const entry of chain.waiting) {
             const local: Transform = this.sizes.compose([1, 0, 0, 1, 0, offsets[entry.part]], entry.local);
             const placeholder: BoxFragment = entry.placeholder;
-            const target: BoxFragment = { kind: "box", box: entry.box, inline: placeholder.inline, block: placeholder.block, inlineSize: placeholder.inlineSize, blockSize: placeholder.blockSize };
+            const target: BoxFragment = { kind: "box", box: entry.box, inline: placeholder.inline, block: placeholder.block, inlineSize: placeholder.inlineSize, blockSize: placeholder.staticBlock ?? placeholder.blockSize };
             const place: AbsolutePlace = this.absolute(target, this.sizes.compose(toArea, local), across, down, container, base, entry.frame, chain.initial,
                 entry.path[entry.path.length - 2]);
             if (first === this.initialArea) {
@@ -6553,8 +6565,13 @@ export class BlockLayout {
         // baselines as their fallbacks, and overflow alignment is ignored; CSS Box Alignment 3 §6.1: auto takes the parent's default alignment.
         const crossed: boolean = this.sizes.isOrthogonal(setting.staticFrame, setting.containing);
         const inline: boolean = (axis === 0) !== crossed;
-        const value: CssValue | undefined = this.selfValue(style.values[inline ? "justify-self" : "align-self"], setting.parent?.style.values[inline ? "justify-items" : "align-items"]);
-        const kind: string = this.anchorRules.alignment(value, inline, setting.staticFrame, own).kind;
+        let kind: string;
+        if (setting.parent !== undefined && this.flexes.isFlex(setting.parent)) {
+            kind = this.flexes.staticAlignment(setting.parent.style, style, inline, own);
+        } else {
+            const value: CssValue | undefined = this.selfValue(style.values[inline ? "justify-self" : "align-self"], setting.parent?.style.values[inline ? "justify-items" : "align-items"]);
+            kind = this.anchorRules.alignment(value, inline, setting.staticFrame, own).kind;
+        }
         if (kind === "center" || kind === "anchor-center") {
             return "static-center";
         }

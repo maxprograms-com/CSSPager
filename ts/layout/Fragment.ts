@@ -98,6 +98,7 @@ export interface BoxFragment {
     block: number;
     inlineSize: number;
     blockSize: number;
+    staticBlock?: number;
     margin?: Sides;
     border?: Sides;
     collapsed?: CollapsedBorders;

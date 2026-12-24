@@ -21,13 +21,9 @@ import { ItemBreaks } from "./ItemBreaks.js";
 import type { Breakable } from "./ItemBreaks.js";
 import { ItemFlow } from "./ItemFlow.js";
 import { MarginTrim } from "./MarginTrim.js";
-
-interface TrackSize {
-    minKind: string;
-    minValue: number;
-    maxKind: string;
-    maxValue: number;
-}
+import { AnchorPositioning } from "./AnchorPositioning.js";
+import { TrackSizing } from "./TrackSizing.js";
+import type { Track, TrackSize, TrackSpace } from "./TrackSizing.js";
 
 interface Part {
     names?: Array<string>;
@@ -40,14 +36,6 @@ interface Part {
 interface Template {
     parts: Array<Part>;
     subgrid: boolean;
-}
-
-interface Track {
-    size: TrackSize;
-    base: number;
-    limit: number;
-    flex: number;
-    collapsed: boolean;
 }
 
 interface Lines {
@@ -105,13 +93,11 @@ const NOT_ITEMS: ReadonlySet<string> = new Set<string>(["running", "footnote", "
 const FORCED: ReadonlySet<string> = new Set<string>(["page", "left", "right", "recto", "verso", "column", "always", "region"]);
 const SCROLLING: ReadonlySet<string> = new Set<string>(["hidden", "scroll", "auto"]);
 const INTRINSIC: ReadonlySet<string> = new Set<string>(["auto", "min-content", "max-content"]);
-const LIMITS: ReadonlySet<string> = new Set<string>(["auto", "min-content", "max-content", "fit-content"]);
 const AUTO: TrackSize = { minKind: "auto", minValue: 0, maxKind: "auto", maxValue: 0 };
 const TOLERANCE: number = 0.001;
 const INFINITE: number = Number.POSITIVE_INFINITY;
-const MIN_CONTENT: number = 1;
-const MAX_CONTENT: number = 2;
-const MINIMUM: number = 0;
+const MIN_CONTENT: number = TrackSizing.MIN_CONTENT;
+const MAX_CONTENT: number = TrackSizing.MAX_CONTENT;
 
 export class GridLayout {
 
@@ -121,11 +107,15 @@ export class GridLayout {
     private readonly stacked: WeakMap<ElementBox, boolean> = new WeakMap<ElementBox, boolean>();
 
     private readonly breaks: ItemBreaks;
+    private readonly tracking: TrackSizing;
+    private readonly anchors: AnchorPositioning;
 
     constructor(host: BlockLayout, sizes: BoxSizes) {
         this.host = host;
         this.sizes = sizes;
         this.breaks = new ItemBreaks(host);
+        this.tracking = new TrackSizing(sizes);
+        this.anchors = new AnchorPositioning(sizes);
     }
 
     isGrid(box: ElementBox): boolean {
@@ -158,21 +148,21 @@ export class GridLayout {
         const blockSize: number | undefined = sizes.blockSize === undefined ? undefined : this.clamped(sizes.blockSize, sizes.minBlockSize, sizes.maxBlockSize);
         const items: Array<GridItem> = [];
         const outside: Array<ElementBox> = [];
-        this.collect(box, frame, inlineSize, blockSize, items, outside);
+        this.collect(box, frame, inlineSize, items, outside);
         if (this.lanesBox(box)) {
             const stacked: FlexResult = this.lanes(box, sizes, inlineSize, blockSize, frame, items, room, incoming);
             if (incoming === undefined) {
-                this.outsiders(outside, inlineSize, stacked.children);
+                this.outsiders(outside, sizes, inlineSize, stacked.extent, stacked.children);
             }
             return stacked;
         }
         const inherited: Inherited | undefined = this.inheritedTracks.get(box);
         const columnGap: number = inherited?.columns !== undefined && this.isNormal(values["column-gap"]) ? inherited.columnGap : this.gap(values["column-gap"], inlineSize);
-        const rowGap: number = inherited?.rows !== undefined && this.isNormal(values["row-gap"]) ? inherited.rowGap : this.gap(values["row-gap"], blockSize ?? 0);
+        let rowGap: number = inherited?.rows !== undefined && this.isNormal(values["row-gap"]) ? inherited.rowGap : this.gap(values["row-gap"], blockSize ?? 0);
         const areaValue: CssValue | undefined = values["grid-template-areas"];
         const areas: Map<string, readonly [number, number, number, number]> = this.areas(areaValue);
         const columns: Lines = this.expand(this.template(values["grid-template-columns"]), inlineSize, columnGap, inherited?.columns);
-        const rows: Lines = this.expand(this.template(values["grid-template-rows"]), blockSize, rowGap, inherited?.rows);
+        const rows: Lines = this.expand(this.template(values["grid-template-rows"]), blockSize ?? sizes.maxBlockSize, rowGap, inherited?.rows, sizes.minBlockSize);
         this.fillAreas(columns, rows, areaValue, areas);
         const grid: readonly [number, number, number, number] = this.placed(items, columns, rows, values);
         const columnTracks: Array<Track> = this.build(columns, this.autoTracks(values["grid-auto-columns"]), grid[0], grid[1], items, false);
@@ -181,24 +171,31 @@ export class GridLayout {
         const columnContent: string = this.keyword(values["justify-content"], "normal");
         const rowContent: string = this.keyword(values["align-content"], "normal");
         this.sizeColumns(columnTracks, this.flattened(items, false), inlineSize, columnGap, columnContent, blockSize, inherited?.columns !== undefined);
-        for (const item of items) {
-            this.fitInline(item, this.span(columnTracks, item.columns, columnGap));
-            this.passDown(item, columnTracks, undefined, columnGap, rowGap);
+        let rowItems: Array<GridItem> = this.fitted(items, columnTracks, columnGap, rowGap, frame);
+        this.sizeRows(rowTracks, rowItems, blockSize, rowGap, rowContent, frame, inherited?.rows !== undefined, sizes);
+        // CSS Grid 2 §12.1 steps 3 and 4: the columns, and then the rows, once more when the row sizes change a min-content contribution.
+        const heights: Map<ElementBox, number> = new Map<ElementBox, number>(rowItems.map((item: GridItem): [ElementBox, number] =>
+            [item.box, this.span(rowTracks, item.rows, rowGap)]));
+        if (this.flattened(items, false).some((item: GridItem): boolean =>
+            Math.abs(this.host.intrinsic(item.box, heights.get(item.box) ?? blockSize)[0] - this.host.intrinsic(item.box, blockSize)[0]) > TOLERANCE)) {
+            this.sizeColumns(columnTracks, this.flattened(items, false), inlineSize, columnGap, columnContent, blockSize, inherited?.columns !== undefined, undefined, heights);
+            rowItems = this.fitted(items, columnTracks, columnGap, rowGap, frame);
+            this.sizeRows(rowTracks, rowItems, blockSize, rowGap, rowContent, frame, inherited?.rows !== undefined, sizes);
         }
-        const rowItems: Array<GridItem> = this.flattened(items, true);
-        for (const item of rowItems) {
-            if (!items.includes(item) && item.own !== true) {
-                this.fitInline(item, this.span(columnTracks, item.columns, columnGap));
-            }
-        }
-        this.sizeRows(rowTracks, rowItems, blockSize, rowGap, rowContent, frame, inherited?.rows !== undefined);
-        const columnOffsets: Array<number> = this.offsets(columnTracks, columnGap, inlineSize, columnContent, values["justify-content"]);
+        const columnOffsets: Array<number> = this.offsets(columnTracks, columnGap, inlineSize, this.sided(columnContent, frame), values["justify-content"]);
         const used: number = blockSize ?? this.clamped(this.extent(rowTracks, rowGap), sizes.minBlockSize, sizes.maxBlockSize);
+        // §5.2: percentages that were cyclic while the height was found refer to that height once it is known.
+        const gapValue: CssValue | undefined = values["row-gap"];
+        const relativeGap: boolean = gapValue !== undefined && (gapValue.kind === "percentage" || gapValue.kind === "calc");
+        if (blockSize === undefined && inherited?.rows === undefined && (relativeGap || rowTracks.some((track: Track): boolean => this.relative(track.size)))) {
+            rowGap = relativeGap ? this.gap(gapValue, used) : rowGap;
+            this.sizeRows(rowTracks, rowItems, used, rowGap, rowContent, frame, false);
+        }
         const rowOffsets: Array<number> = this.offsets(rowTracks, rowGap, used, rowContent, values["align-content"]);
         const children: Array<BoxFragment> = [];
         this.position(items, columnTracks, rowTracks, columnOffsets, rowOffsets, columnGap, rowGap, frame, children);
         if (incoming === undefined) {
-            this.outsiders(outside, inlineSize, children);
+            this.outsiders(outside, sizes, inlineSize, used, children);
             this.anchored(outside, box, sizes, [columns, rows], [columnOffsets, rowOffsets], [columnGap, rowGap], [-Math.min(grid[0], 0), -Math.min(grid[2], 0)], inlineSize, used);
         }
         const result: FlexResult = { children, extent: used, areas: this.areasOf(items) };
@@ -217,6 +214,42 @@ export class GridLayout {
         }
         this.baselines(items.filter((item: GridItem): boolean => result.areas?.some((area: readonly [BoxFragment, number, number]): boolean => area[0] === item.fragment) === true), result);
         return result;
+    }
+
+    edgeItems(box: ElementBox, first: boolean): Array<ElementBox> {
+        // CSS Grid 2 §13: the break values of the items are those of their rows, and those of the first and last row are the container's.
+        const values: Readonly<Record<string, CssValue>> = box.style.values;
+        const items: Array<GridItem> = [];
+        this.collect(box, this.sizes.frame(box.style), undefined, items, []);
+        if (this.lanesBox(box) || items.length === 0) {
+            return [];
+        }
+        const areaValue: CssValue | undefined = values["grid-template-areas"];
+        const columns: Lines = this.expand(this.template(values["grid-template-columns"]), undefined, 0, undefined);
+        const rows: Lines = this.expand(this.template(values["grid-template-rows"]), undefined, 0, undefined);
+        this.fillAreas(columns, rows, areaValue, this.areas(areaValue));
+        this.placed(items, columns, rows, values);
+        const edge: number = first ? Math.min(...items.map((item: GridItem): number => item.rows[0])) : Math.max(...items.map((item: GridItem): number => item.rows[1]));
+        return items.filter((item: GridItem): boolean => item.rows[first ? 0 : 1] === edge).map((item: GridItem): ElementBox => item.box);
+    }
+
+    private fitted(items: ReadonlyArray<GridItem>, columns: ReadonlyArray<Track>, columnGap: number, rowGap: number, frame: number): Array<GridItem> {
+        for (const item of items) {
+            this.resize(item, frame, this.span(columns, item.columns, columnGap), undefined);
+            this.fitInline(item, this.span(columns, item.columns, columnGap));
+            this.passDown(item, columns, undefined, columnGap, rowGap);
+        }
+        const result: Array<GridItem> = this.flattened(items, true);
+        for (const item of result) {
+            if (!items.includes(item) && item.own !== true) {
+                this.fitInline(item, this.span(columns, item.columns, columnGap));
+            }
+        }
+        return result;
+    }
+
+    private relative(size: TrackSize): boolean {
+        return size.minKind === "percent" || size.maxKind === "percent" || (size.maxKind === "fit-content" && (size.formula !== undefined || size.maxValue < 0));
     }
 
     private gapRules(items: ReadonlyArray<GridItem>, along: ReadonlyArray<Track>, cross: ReadonlyArray<Track>, alongOffsets: ReadonlyArray<number>, crossOffsets: ReadonlyArray<number>,
@@ -391,8 +424,7 @@ export class GridLayout {
         // CSS Grid 1 §13.2: an item with an automatic block size grows to hold its content where it breaks.
         const blockSize: number | undefined = item.sizes.blockSize === undefined ? undefined
             : this.clamped(item.sizes.blockSize, item.sizes.minBlockSize, item.sizes.maxBlockSize) + edges;
-        const stretched: boolean = item.sizes.blockSize === undefined && (item.blockAlign === "normal" || item.blockAlign === "stretch")
-            && before !== undefined && after !== undefined && !item.box.replaced;
+        const stretched: boolean = item.sizes.blockSize === undefined && this.stretches(item) && before !== undefined && after !== undefined;
         return {
             key: item.index, box: item.box, fragment, after: after ?? 0, stretched,
             lay: (space: number | undefined, token: BreakToken | undefined): BoxFragment => this.host.parallel((): BoxFragment =>
@@ -456,7 +488,7 @@ export class GridLayout {
             return undefined;
         }
         const inner: Array<GridItem> = [];
-        this.collect(item.box, this.sizes.frame(item.box.style), undefined, undefined, inner, []);
+        this.collect(item.box, this.sizes.frame(item.box.style), undefined, inner, []);
         const columnCount: number = item.columns[1] - item.columns[0];
         const rowCount: number = item.rows[1] - item.rows[0];
         const areaValue: CssValue | undefined = values["grid-template-areas"];
@@ -511,7 +543,7 @@ export class GridLayout {
             return undefined;
         }
         const inner: Array<GridItem> = [];
-        this.collect(item.box, this.sizes.frame(item.box.style), undefined, undefined, inner, []);
+        this.collect(item.box, this.sizes.frame(item.box.style), undefined, inner, []);
         const lines: Lines = this.expand(template, undefined, 0, new Array<number>(count).fill(0));
         const edge: (side: number) => number = (side: number): number => this.sizes.edges(item.sizes, side) + (this.margin(item, side) ?? 0);
         const result: Array<GridItem> = [];
@@ -553,13 +585,17 @@ export class GridLayout {
         return result;
     }
 
-    private outsiders(outside: ReadonlyArray<ElementBox>, inlineSize: number, children: Array<BoxFragment>): void {
-        // CSS Grid 1 §9.2: an absolutely positioned child of the container is not an item; its static position is the content-box origin.
+    private outsiders(outside: ReadonlyArray<ElementBox>, sizes: UsedSizes, inlineSize: number, blockSize: number, children: Array<BoxFragment>): void {
+        // CSS Grid 2 §10.2: an absolutely positioned child is not an item; it stands as the sole item would in an area whose edges are the
+        // padding edges of the container.
+        const padding: ReadonlyArray<number> = sizes.padding ?? [0, 0, 0, 0];
         for (const node of outside) {
             if (OUT_OF_FLOW.has(node.placement)) {
                 const placeholder: BoxFragment = this.host.placeholder(node);
-                placeholder.block = 0;
-                placeholder.inlineSize = inlineSize;
+                placeholder.inline = -padding[BoxSizes.INLINE_START];
+                placeholder.block = -padding[BoxSizes.BLOCK_START];
+                placeholder.inlineSize = inlineSize + padding[BoxSizes.INLINE_START] + padding[BoxSizes.INLINE_END];
+                placeholder.staticBlock = blockSize + padding[BoxSizes.BLOCK_START] + padding[BoxSizes.BLOCK_END];
                 children.push(placeholder);
             } else {
                 children.push(this.host.emptyPlace(node, 0));
@@ -573,7 +609,7 @@ export class GridLayout {
         const frame: number = this.sizes.frame(box.style);
         const items: Array<GridItem> = [];
         const outside: Array<ElementBox> = [];
-        this.collect(box, frame, undefined, blockBasis, items, outside);
+        this.collect(box, frame, undefined, items, outside);
         if (this.lanesBox(box)) {
             return this.lanesIntrinsic(box, items, blockBasis);
         }
@@ -620,7 +656,7 @@ export class GridLayout {
         return value === undefined || value.kind === "ident" ? 0 : Math.max(0, this.sizes.pixels(value, basis));
     }
 
-    private collect(box: ElementBox, frame: number, inlineSize: number | undefined, blockSize: number | undefined, items: Array<GridItem>, outside: Array<ElementBox>): void {
+    private collect(box: ElementBox, frame: number, inlineSize: number | undefined, items: Array<GridItem>, outside: Array<ElementBox>): void {
         const values: Readonly<Record<string, CssValue>> = box.style.values;
         let index: number = 0;
         for (const node of box.children) {
@@ -633,11 +669,14 @@ export class GridLayout {
             }
             const itemFrame: number = this.sizes.frame(node.style);
             const orthogonal: boolean = this.sizes.isOrthogonal(frame, itemFrame);
-            const own: UsedSizes = orthogonal ? this.sizes.of(node.style, blockSize, inlineSize, inlineSize) : this.sizes.of(node.style, inlineSize, blockSize);
+            // A percentage height refers to the grid area, which is not known until the rows are sized.
+            const own: UsedSizes = orthogonal ? this.sizes.of(node.style, undefined, inlineSize, inlineSize) : this.sizes.of(node.style, inlineSize);
             const style: Readonly<Record<string, CssValue>> = node.style.values;
             const order: CssValue | undefined = style["order"];
-            const justify: readonly [string, boolean] = this.self(style["justify-self"], values["justify-items"]);
-            const align: readonly [string, boolean] = this.self(style["align-self"], values["align-items"]);
+            const justify: [string, boolean] = this.self(style["justify-self"], values["justify-items"]);
+            const align: [string, boolean] = this.self(style["align-self"], values["align-items"]);
+            justify[0] = this.sided(this.own(justify[0], "inline", frame, itemFrame), frame);
+            align[0] = this.own(align[0], "block", frame, itemFrame);
             items.push({
                 box: node, sizes: orthogonal ? this.sizes.contained(own, frame, itemFrame) : own, orthogonal, order: order !== undefined && order.kind === "number" ? Math.trunc(order.value) : 0,
                 index: index++, rows: [0, 1], columns: [0, 1], rowEdges: [this.edge(style["grid-row-start"]), this.edge(style["grid-row-end"])],
@@ -648,7 +687,32 @@ export class GridLayout {
         items.sort((first: GridItem, second: GridItem): number => first.order - second.order || first.index - second.index);
     }
 
-    private self(value: CssValue | undefined, items: CssValue | undefined): readonly [string, boolean] {
+    private own(keyword: string, axis: string, frame: number, itemFrame: number): string {
+        // CSS Box Alignment 3 §4.1: self-start and self-end are the sides where the item's own writing mode starts and ends the axis.
+        if (keyword !== "self-start" && keyword !== "self-end") {
+            return keyword;
+        }
+        const forward: boolean = this.anchors.startSide(axis, frame, itemFrame) === (axis === "inline" ? BoxSizes.INLINE_START : BoxSizes.BLOCK_START);
+        return (keyword === "self-start") === forward ? "start" : "end";
+    }
+
+    private sided(keyword: string, frame: number): string {
+        // §4.1: left and right are physical sides of the inline axis.
+        if (keyword !== "left" && keyword !== "right") {
+            return keyword;
+        }
+        const leftIsStart: boolean = (frame & BoxSizes.VERTICAL) !== 0 || (frame & BoxSizes.INLINE_REVERSED) === 0;
+        return (keyword === "left") === leftIsStart ? "start" : "end";
+    }
+
+    private resize(item: GridItem, frame: number, width: number, height: number | undefined): void {
+        // CSS Grid 2 §12: the percentages of an item, its margins and padding included, refer to its grid area.
+        const style: ElementBox["style"] = item.box.style;
+        const own: UsedSizes = item.orthogonal ? this.sizes.of(style, height, width, width) : this.sizes.of(style, width, height);
+        item.sizes = item.orthogonal ? this.sizes.contained(own, frame, this.sizes.frame(style)) : own;
+    }
+
+    private self(value: CssValue | undefined, items: CssValue | undefined): [string, boolean] {
         // CSS Box Alignment 3 §6: auto takes the items value of the container; normal behaves as stretch for a grid item that is not replaced.
         let words: Array<string> = this.words(value);
         if (words.length === 0 || words[0] === "auto") {
@@ -743,7 +807,11 @@ export class GridLayout {
         }
         if (value.kind === "function" && value.name === "fit-content" && value.args.length > 0) {
             const limit: TrackSize = this.breadth(value.args[0]);
-            return { minKind: "auto", minValue: 0, maxKind: "fit-content", maxValue: limit.maxKind === "percent" ? -limit.maxValue : limit.maxValue };
+            const size: TrackSize = { minKind: "auto", minValue: 0, maxKind: "fit-content", maxValue: limit.maxKind === "percent" ? -limit.maxValue : limit.maxValue };
+            if (limit.formula !== undefined) {
+                size.formula = limit.formula;
+            }
+            return size;
         }
         return this.breadth(value);
     }
@@ -759,8 +827,12 @@ export class GridLayout {
         if (value.kind === "percentage") {
             return { minKind: "percent", minValue: value.value, maxKind: "percent", maxValue: value.value };
         }
-        if (value.kind === "length" || value.kind === "calc") {
-            const px: number = Math.max(0, value.kind === "length" ? value.px : this.sizes.pixels(value, 0));
+        if (value.kind === "calc") {
+            // A calculation that is still one has percentages, which refer to the size of the container.
+            return { minKind: "percent", minValue: 0, maxKind: "percent", maxValue: 0, formula: value };
+        }
+        if (value.kind === "length") {
+            const px: number = Math.max(0, value.px);
             return { minKind: "length", minValue: px, maxKind: "length", maxValue: px };
         }
         return AUTO;
@@ -827,7 +899,7 @@ export class GridLayout {
         }
     }
 
-    private expand(template: Template, available: number | undefined, gap: number, inherited: ReadonlyArray<number> | undefined): Lines {
+    private expand(template: Template, available: number | undefined, gap: number, inherited: ReadonlyArray<number> | undefined, least?: number): Lines {
         // CSS Grid 1 §7.2.3.2: auto-fill repeats as many times as fit the available space, at least once; auto-fit then collapses the repeated
         // tracks that no item occupies. CSS Grid 2 §9: a subgrid has the tracks of its parent, and the line names that it lists.
         const lines: Lines = { tracks: [], names: [[]], fit: new Set<number>() };
@@ -846,7 +918,8 @@ export class GridLayout {
         }
         const repeating: Part | undefined = template.parts.find((part: Part) => part.fill !== undefined);
         let times: number = 1;
-        if (repeating !== undefined && available !== undefined) {
+        const space: number | undefined = available ?? least;
+        if (repeating !== undefined && space !== undefined) {
             let others: number = 0;
             for (const part of template.parts) {
                 if (part.track !== undefined) {
@@ -861,7 +934,9 @@ export class GridLayout {
             for (const inner of repeating.parts as Array<Part>) {
                 width += inner.track === undefined ? 0 : this.fixedSize(inner.track) + gap;
             }
-            times = width <= 0 ? 1 : Math.max(1, Math.floor((available - others + gap) / width));
+            // §7.2.3.2: within a size or a maximum size as many as do not overflow it, and for a minimum size alone as few as fill it.
+            const count: number = (space - others + gap) / width;
+            times = width <= 0 ? 1 : Math.max(1, available === undefined ? Math.ceil(count - TOLERANCE) : Math.floor(count + TOLERANCE));
         }
         const emit: (parts: ReadonlyArray<Part>, fit: boolean) => void = (parts: ReadonlyArray<Part>, fit: boolean): void => {
             for (const part of parts) {
@@ -902,11 +977,17 @@ export class GridLayout {
         if (edge.name === "") {
             return edge.line > 0 ? edge.line - 1 : count + 1 + edge.line;
         }
+        // §8.3: a name alone takes the edge of the area of that name before a line of that name.
+        if (edge.line === 0) {
+            const area: number = lines.names.findIndex((names: Array<string>): boolean => names.includes(edge.name + (end ? "-end" : "-start")));
+            if (area >= 0) {
+                return area;
+            }
+        }
         const wanted: number = edge.line === 0 ? 1 : edge.line;
         const found: Array<number> = [];
-        const suffix: string = end ? "-end" : "-start";
         for (let index: number = 0; index < lines.names.length; index++) {
-            if (lines.names[index].includes(edge.name) || (edge.line === 0 && lines.names[index].includes(edge.name + suffix))) {
+            if (lines.names[index].includes(edge.name)) {
                 found.push(index);
             }
         }
@@ -1635,7 +1716,7 @@ export class GridLayout {
             } else {
                 size = auto[(position - explicit) % auto.length];
             }
-            tracks.push({ size, base: 0, limit: 0, flex: 0, collapsed: lines.fit.has(position) });
+            tracks.push({ size, base: 0, limit: 0, flex: 0, collapsed: lines.fit.has(position), min: "", max: "", argument: INFINITE, growable: false });
         }
         if (before > 0) {
             for (const item of items) {
@@ -1677,10 +1758,14 @@ export class GridLayout {
         const edges: number = this.sizes.edges(item.sizes, BoxSizes.INLINE_START) + this.sizes.edges(item.sizes, BoxSizes.INLINE_END);
         const margins: number = (startMargin ?? 0) + (endMargin ?? 0);
         let size: number;
+        const keyword: string = item.sizes.keywords === undefined ? "" : item.sizes.keywords[BoxSizes.PREFERRED_INLINE];
         if (item.sizes.inlineSize !== undefined) {
             size = item.sizes.inlineSize + edges;
-        } else if (stretching && (item.inlineAlign === "normal" || item.inlineAlign === "stretch") && startMargin !== undefined && endMargin !== undefined && !item.box.replaced) {
+        } else if (stretching && (keyword === "" || keyword === "stretch") && (item.inlineAlign === "stretch" || (item.inlineAlign === "normal" && item.sizes.ratio === undefined && !item.box.replaced))
+            && startMargin !== undefined && endMargin !== undefined) {
             size = area - margins;
+        } else if (keyword === "min-content" || keyword === "max-content") {
+            size = this.host.intrinsic(item.box)[keyword === "min-content" ? 0 : 1] - margins;
         } else {
             const content: readonly [number, number] = this.host.intrinsic(item.box);
             size = Math.min(Math.max(content[0] - margins, area - margins), content[1] - margins);
@@ -1689,221 +1774,138 @@ export class GridLayout {
     }
 
     private sizeColumns(tracks: Array<Track>, items: ReadonlyArray<GridItem>, available: number | undefined, gap: number, content: string, blockSize: number | undefined,
-        fixed: boolean, constraint?: number): void {
-        // CSS Grid 1 §12.3: track sizing in the inline axis; the contribution of an item is its outer min-content or max-content size, or its minimum one.
-        const contribution: (item: GridItem, kind: number) => number = (item: GridItem, kind: number): number => {
-            const outer: readonly [number, number] = this.host.intrinsic(item.box, blockSize);
-            return (kind === MINIMUM ? this.minimum(item, outer[0]) : outer[kind - 1]) + item.extra;
-        };
-        this.sizeAxis(tracks, items, false, contribution, available, gap, content, fixed, constraint);
-    }
-
-    private minimum(item: GridItem, content: number): number {
-        // CSS Grid 1 §6.6: the automatic minimum size of an item in a track with an auto minimum is its content size, or zero for a scroll container; a
-        // minimum size that is given decides otherwise.
-        const margins: number = (this.margin(item, BoxSizes.INLINE_START) ?? 0) + (this.margin(item, BoxSizes.INLINE_END) ?? 0);
-        if (item.sizes.minInlineSize !== undefined) {
-            return item.sizes.minInlineSize + this.sizes.edges(item.sizes, BoxSizes.INLINE_START) + this.sizes.edges(item.sizes, BoxSizes.INLINE_END) + margins;
-        }
-        const overflow: CssValue | undefined = item.box.style.values["overflow-x"];
-        return overflow !== undefined && overflow.kind === "ident" && SCROLLING.has(overflow.lower) ? margins : content;
-    }
-
-    private sizeRows(tracks: Array<Track>, items: ReadonlyArray<GridItem>, available: number | undefined, gap: number, content: string, frame: number, fixed: boolean): void {
-        // CSS Grid 1 §12.3: the rows are sized once the columns are, the contribution of an item being its height at the width of its area.
-        const contribution: (item: GridItem, kind: number) => number = (item: GridItem): number => {
-            const edges: number = this.sizes.edges(item.sizes, BoxSizes.BLOCK_START) + this.sizes.edges(item.sizes, BoxSizes.BLOCK_END);
-            const given: number | undefined = item.sizes.blockSize === undefined ? undefined
-                : this.clamped(item.sizes.blockSize, item.sizes.minBlockSize, item.sizes.maxBlockSize) + edges;
-            const laid: BoxFragment = this.host.item(item.box, frame, item.inlineSize, given, [0, 0, 0, 0], true);
-            return laid.blockSize + (this.margin(item, BoxSizes.BLOCK_START) ?? 0) + (this.margin(item, BoxSizes.BLOCK_END) ?? 0) + item.extra;
-        };
-        this.sizeAxis(tracks, items, true, contribution, available, gap, content, fixed);
-    }
-
-    private sizeAxis(tracks: Array<Track>, items: ReadonlyArray<GridItem>, rows: boolean, contribution: (item: GridItem, kind: number) => number, available: number | undefined,
-        gap: number, content: string, fixed: boolean, constraint?: number): void {
-        // CSS Grid 1 §12.4 to §12.8: initialize the tracks, resolve the intrinsic sizes, maximize the tracks, expand the flexible ones, stretch the auto ones.
+        fixed: boolean, constraint?: number, heights?: ReadonlyMap<ElementBox, number>): void {
         for (const track of tracks) {
-            this.initialize(track, available);
+            this.tracking.initialize(track, available);
         }
         if (fixed) {
             return;
         }
-        const range: (item: GridItem) => readonly [number, number] = (item: GridItem): readonly [number, number] => rows ? item.rows : item.columns;
-        const spans: Array<number> = [...new Set<number>(items.map((item: GridItem): number => range(item)[1] - range(item)[0]))].sort((a: number, b: number): number => a - b);
-        for (const count of spans) {
-            const group: Array<GridItem> = items.filter((item: GridItem) => range(item)[1] - range(item)[0] === count);
-            for (let pass: number = 0; pass < 3; pass++) {
-                this.intrinsicPass(tracks, group, range, contribution, gap, pass);
-            }
-        }
-        for (const track of tracks) {
-            if (!Number.isFinite(track.limit)) {
-                track.limit = track.base;
-            }
-        }
-        const live: Array<Track> = tracks.filter((track: Track) => !track.collapsed);
-        const gaps: number = live.length > 1 ? (live.length - 1) * gap : 0;
+        const measure: (item: GridItem, kind: number) => number = (item: GridItem, kind: number): number =>
+            this.host.intrinsic(item.box, heights?.get(item.box) ?? blockSize)[kind - 1] + item.extra;
+        const space: TrackSpace = { gap, stretch: content === "normal" || content === "stretch" };
         if (available !== undefined) {
-            this.grow(live.filter((track: Track) => track.flex === 0), available - gaps - live.reduce((sum: number, track: Track): number => sum + track.base, 0));
-        } else if (constraint === MAX_CONTENT) {
-            // §12.6: under a max-content constraint with no space to share, each track takes its growth limit.
-            for (const track of live) {
-                track.base = Math.max(track.base, track.limit);
-            }
+            space.available = available;
         }
-        this.expandFlex(tracks, items, range, contribution, available, gap, gaps);
-        if (available !== undefined && (content === "normal" || content === "stretch")) {
-            const free: number = available - gaps - live.reduce((sum: number, track: Track): number => sum + track.base, 0);
-            const autos: Array<Track> = live.filter((track: Track) => track.size.maxKind === "auto");
-            if (free > TOLERANCE && autos.length > 0) {
-                for (const track of autos) {
-                    track.base += free / autos.length;
-                }
-            }
+        if (constraint !== undefined) {
+            space.constraint = constraint;
         }
+        this.tracking.size(tracks, items, {
+            range: (item: GridItem): readonly [number, number] => item.columns,
+            minimum: (item: GridItem, spanned: ReadonlyArray<Track>): number => this.minimum(item, false, measure(item, MIN_CONTENT) - item.extra, spanned, gap) + item.extra,
+            content: measure
+        }, space);
     }
 
-    private initialize(track: Track, available: number | undefined): void {
-        // CSS Grid 1 §12.4: the base size is the fixed minimum, and the growth limit the fixed maximum; a flexible track starts with a base of zero, and a
-        // percentage that has nothing to refer to behaves as auto.
-        const size: TrackSize = track.size;
-        track.flex = size.maxKind === "flex" ? size.maxValue : 0;
-        if (size.minKind === "length") {
-            track.base = size.minValue;
-        } else {
-            track.base = size.minKind === "percent" && available !== undefined ? available * size.minValue / 100 : 0;
+    private minimum(item: GridItem, rows: boolean, content: number, spanned: ReadonlyArray<Track>, gap: number): number {
+        // CSS Grid 2 §12.5 and §6.6: the outer size with the used minimum size as the preferred one, unless the preferred size is definite; the
+        // automatic minimum is the content size only over an auto minimum, and not over several tracks of which one is flexible.
+        const own: UsedSizes = this.sizes.of(item.box.style);
+        if ((rows !== item.orthogonal ? own.blockSize : own.inlineSize) !== undefined) {
+            return content;
         }
-        if (size.maxKind === "length") {
-            track.limit = size.maxValue;
-        } else if (size.maxKind === "percent" && available !== undefined) {
-            track.limit = available * size.maxValue / 100;
-        } else {
-            track.limit = INFINITE;
+        const first: number = rows ? BoxSizes.BLOCK_START : BoxSizes.INLINE_START;
+        const last: number = rows ? BoxSizes.BLOCK_END : BoxSizes.INLINE_END;
+        const margins: number = (this.margin(item, first) ?? 0) + (this.margin(item, last) ?? 0);
+        const around: number = this.sizes.edges(item.sizes, first) + this.sizes.edges(item.sizes, last) + margins;
+        // Sizing 3 §5.2.1: a cyclic percentage in a minimum or a maximum does not count while the tracks are sized.
+        const block: boolean = rows !== item.orthogonal;
+        const minimum: number | undefined = block ? own.minBlockSize : own.minInlineSize;
+        if (minimum !== undefined) {
+            return minimum + around;
         }
-        if (track.limit < track.base) {
-            track.limit = track.base;
+        const horizontal: boolean = (this.sizes.frame(item.box.style) & BoxSizes.VERTICAL) === 0;
+        const overflow: CssValue | undefined = item.box.style.values[rows === horizontal ? "overflow-y" : "overflow-x"];
+        const scrolls: boolean = overflow !== undefined && overflow.kind === "ident" && SCROLLING.has(overflow.lower);
+        const automatic: boolean = spanned.some((track: Track): boolean => track.min === "auto")
+            && !(spanned.length > 1 && spanned.some((track: Track): boolean => track.flex > 0));
+        if (scrolls || !automatic) {
+            return around;
         }
+        let size: number = content;
+        if (spanned.every((track: Track): boolean => track.max === "fixed")) {
+            size = Math.min(size, Math.max(around, spanned.reduce((sum: number, track: Track): number => sum + track.limit, (spanned.length - 1) * gap)));
+        }
+        const maximum: number | undefined = block ? own.maxBlockSize : own.maxInlineSize;
+        return maximum === undefined ? size : Math.min(size, maximum + around);
     }
 
-    private intrinsicPass(tracks: Array<Track>, items: ReadonlyArray<GridItem>, range: (item: GridItem) => readonly [number, number], contribution: (item: GridItem, kind: number) => number,
-        gap: number, pass: number): void {
-        // CSS Grid 1 §12.5: the contribution of an item is shared among the intrinsic tracks it spans: its minimum contribution to the base sizes of
-        // tracks with an auto or min-content minimum, its max-content one to those with a max-content minimum, and a min-content or max-content one to
-        // the growth limits of the tracks with an intrinsic maximum. An item that spans a flexible track counts when the flexible tracks are sized.
+    private sizeRows(tracks: Array<Track>, items: ReadonlyArray<GridItem>, available: number | undefined, gap: number, content: string, frame: number, fixed: boolean,
+        bounds?: UsedSizes): void {
+        // CSS Grid 2 §12.3: the rows are sized once the columns are, the contribution of an item being its height at the width of its area.
+        for (const track of tracks) {
+            this.tracking.initialize(track, available);
+        }
+        if (fixed) {
+            return;
+        }
+        const shims: Map<GridItem, number> = this.shims(items, frame);
+        const height: (item: GridItem) => number = (item: GridItem): number => {
+            const laid: BoxFragment = this.probed(item, frame);
+            return laid.blockSize + (this.margin(item, BoxSizes.BLOCK_START) ?? 0) + (this.margin(item, BoxSizes.BLOCK_END) ?? 0);
+        };
+        const space: TrackSpace = { gap, stretch: content === "normal" || content === "stretch" };
+        if (available !== undefined) {
+            space.available = available;
+        } else if (bounds !== undefined) {
+            if (bounds.minBlockSize !== undefined) {
+                space.minimum = bounds.minBlockSize;
+            }
+            if (bounds.maxBlockSize !== undefined) {
+                space.maximum = bounds.maxBlockSize;
+            }
+        }
+        const measure: (item: GridItem) => number = (item: GridItem): number => height(item) + (shims.get(item) ?? 0) + item.extra;
+        this.tracking.size(tracks, items, {
+            range: (item: GridItem): readonly [number, number] => item.rows,
+            minimum: (item: GridItem, spanned: ReadonlyArray<Track>): number => this.minimum(item, true, measure(item) - item.extra, spanned, gap) + item.extra,
+            content: measure
+        }, space);
+    }
+
+    private probed(item: GridItem, frame: number): BoxFragment {
+        const edges: number = this.sizes.edges(item.sizes, BoxSizes.BLOCK_START) + this.sizes.edges(item.sizes, BoxSizes.BLOCK_END);
+        const size: number | undefined = item.sizes.blockSize ?? this.proportional(item);
+        const given: number | undefined = size === undefined ? undefined : this.clamped(size, item.sizes.minBlockSize, item.sizes.maxBlockSize) + edges;
+        return this.host.item(item.box, frame, item.inlineSize, given, [0, 0, 0, 0], true);
+    }
+
+    private proportional(item: GridItem): number | undefined {
+        // CSS Sizing 4 §4.1: an automatic block size follows the inline size through the preferred aspect ratio.
+        if (item.sizes.ratio === undefined || item.box.replaced || item.blockAlign === "stretch") {
+            return undefined;
+        }
+        const edges: number = this.sizes.edges(item.sizes, BoxSizes.INLINE_START) + this.sizes.edges(item.sizes, BoxSizes.INLINE_END);
+        return this.sizes.transferred(item.sizes, Math.max(0, item.inlineSize - edges), false);
+    }
+
+    private stretches(item: GridItem): boolean {
+        // CSS Grid 2 §6.2: normal stretches the automatic block size of a box that has no preferred aspect ratio.
+        return (item.blockAlign === "stretch" || (item.blockAlign === "normal" && item.sizes.ratio === undefined && !item.box.replaced))
+            && (item.sizes.keywords === undefined || item.sizes.keywords[BoxSizes.PREFERRED_BLOCK] === "" || item.sizes.keywords[BoxSizes.PREFERRED_BLOCK] === "stretch");
+    }
+
+    private shims(items: ReadonlyArray<GridItem>, frame: number): Map<GridItem, number> {
+        // CSS Grid 2 §12.5: the items that share a baseline are given the room that aligning them takes.
+        const distances: Map<GridItem, readonly [string, number]> = new Map<GridItem, readonly [string, number]>();
+        const most: Map<string, number> = new Map<string, number>();
         for (const item of items) {
-            const span: readonly [number, number] = range(item);
-            const spanned: Array<Track> = tracks.slice(span[0], span[1]).filter((track: Track) => !track.collapsed);
-            if (spanned.length === 0 || spanned.some((track: Track) => track.flex > 0)) {
+            const last: boolean = item.blockAlign === "last-baseline";
+            if (!last && item.blockAlign !== "baseline" && item.blockAlign !== "first-baseline") {
                 continue;
             }
-            const gaps: number = (spanned.length - 1) * gap;
-            const bases: number = spanned.reduce((sum: number, track: Track): number => sum + track.base, 0);
-            if (pass === 0) {
-                this.distribute(spanned.filter((track: Track) => track.size.minKind === "auto" || track.size.minKind === "min-content"), contribution(item, MINIMUM) - gaps - bases, true);
-            } else if (pass === 1) {
-                this.distribute(spanned.filter((track: Track) => track.size.minKind === "max-content"), contribution(item, MAX_CONTENT) - gaps - bases, true);
-            } else {
-                const affected: Array<Track> = spanned.filter((track: Track) => LIMITS.has(track.size.maxKind));
-                const kind: number = affected.every((track: Track) => track.size.maxKind === "min-content") ? MIN_CONTENT : MAX_CONTENT;
-                const limits: number = spanned.reduce((sum: number, track: Track): number => sum + (Number.isFinite(track.limit) ? track.limit : track.base), 0);
-                this.distribute(affected, contribution(item, kind) - gaps - limits, false);
-            }
+            const laid: BoxFragment = this.probed(item, frame);
+            const distance: number = last ? laid.blockSize - (laid.baseline ?? laid.blockSize) + (this.margin(item, BoxSizes.BLOCK_END) ?? 0)
+                : (this.margin(item, BoxSizes.BLOCK_START) ?? 0) + (laid.firstBaseline ?? laid.blockSize);
+            const group: string = last ? "last " + item.rows[1] : "first " + item.rows[0];
+            distances.set(item, [group, distance]);
+            most.set(group, Math.max(most.get(group) ?? 0, distance));
         }
-    }
-
-    private distribute(affected: ReadonlyArray<Track>, extra: number, base: boolean): void {
-        // CSS Grid 1 §12.5.1: the extra space is shared equally among the affected tracks, the base sizes growing up to the growth limits.
-        if (extra <= TOLERANCE || affected.length === 0) {
-            return;
+        const result: Map<GridItem, number> = new Map<GridItem, number>();
+        for (const [item, [group, distance]] of distances) {
+            result.set(item, (most.get(group) as number) - distance);
         }
-        if (!base) {
-            for (const track of affected) {
-                track.limit = (Number.isFinite(track.limit) ? track.limit : track.base) + extra / affected.length;
-            }
-            return;
-        }
-        this.grow(affected, extra);
-        for (const track of affected) {
-            track.limit = Math.max(track.limit, track.base);
-        }
-    }
-
-    private grow(tracks: ReadonlyArray<Track>, free: number): void {
-        // CSS Grid 1 §12.6: the free space is shared among the tracks, each growing up to its growth limit.
-        let rest: number = free;
-        let open: Array<Track> = tracks.filter((track: Track) => track.limit - track.base > TOLERANCE);
-        while (rest > TOLERANCE && open.length > 0) {
-            const share: number = rest / open.length;
-            const next: Array<Track> = [];
-            for (const track of open) {
-                const grant: number = Math.min(share, track.limit - track.base);
-                track.base += grant;
-                rest -= grant;
-                if (track.limit - track.base > TOLERANCE) {
-                    next.push(track);
-                }
-            }
-            open = next;
-        }
-    }
-
-    private expandFlex(tracks: Array<Track>, items: ReadonlyArray<GridItem>, range: (item: GridItem) => readonly [number, number], contribution: (item: GridItem, kind: number) => number,
-        available: number | undefined, gap: number, gaps: number): void {
-        // CSS Grid 1 §12.7: the size of an fr is the space the other tracks leave shared by the flex factors, a track whose base is larger being treated as
-        // inflexible; in an indefinite space it is the largest that the flexible tracks and the items that cross them need.
-        const flexible: Array<Track> = tracks.filter((track: Track) => !track.collapsed && track.flex > 0);
-        if (flexible.length === 0) {
-            return;
-        }
-        const fraction: (space: number, among: ReadonlyArray<Track>) => number = (space: number, among: ReadonlyArray<Track>): number => {
-            let open: Array<Track> = [...among];
-            let left: number = space;
-            for (;;) {
-                const sum: number = open.reduce((total: number, track: Track): number => total + track.flex, 0);
-                const size: number = left / Math.max(1, sum);
-                const inflexible: Array<Track> = open.filter((track: Track) => track.flex * size < track.base);
-                if (inflexible.length === 0) {
-                    return size;
-                }
-                for (const track of inflexible) {
-                    left -= track.base;
-                }
-                open = open.filter((track: Track) => !inflexible.includes(track));
-                if (open.length === 0) {
-                    return 0;
-                }
-            }
-        };
-        let size: number = 0;
-        if (available !== undefined) {
-            let space: number = available - gaps;
-            for (const track of tracks) {
-                space -= track.collapsed || track.flex > 0 ? 0 : track.base;
-            }
-            size = fraction(Math.max(0, space), flexible);
-        } else {
-            for (const track of flexible) {
-                size = Math.max(size, track.flex > 1 ? track.base / track.flex : track.base);
-            }
-            for (const item of items) {
-                const span: readonly [number, number] = range(item);
-                const crossed: Array<Track> = tracks.slice(span[0], span[1]).filter((track: Track) => !track.collapsed);
-                const among: Array<Track> = crossed.filter((track: Track) => track.flex > 0);
-                if (among.length === 0) {
-                    continue;
-                }
-                let space: number = contribution(item, MAX_CONTENT) - (crossed.length - 1) * gap;
-                for (const track of crossed) {
-                    space -= track.flex === 0 ? track.base : 0;
-                }
-                size = Math.max(size, fraction(Math.max(0, space), among));
-            }
-        }
-        for (const track of flexible) {
-            track.base = Math.max(track.base, size * track.flex);
-        }
+        return result;
     }
 
     private offsets(tracks: ReadonlyArray<Track>, gap: number, available: number, content: string, value: CssValue | undefined): Array<number> {
@@ -1958,13 +1960,10 @@ export class GridLayout {
         columnGap: number, rowGap: number, frame: number, out: Array<BoxFragment>): void {
         // CSS Grid 1 §10.6: an item is aligned in its grid area, its auto margins taking the free space first; the items that share a first baseline in a
         // row are put on it.
-        const shared: Map<number, number> = new Map<number, number>();
         for (const item of items) {
-            if (item.blockAlign === "baseline" || item.blockAlign === "first-baseline") {
-                const laid: BoxFragment = this.host.item(item.box, frame, item.inlineSize, undefined, [0, 0, 0, 0], true);
-                shared.set(item.rows[0], Math.max(shared.get(item.rows[0]) ?? 0, (this.margin(item, BoxSizes.BLOCK_START) ?? 0) + (laid.firstBaseline ?? laid.blockSize)));
-            }
+            this.resize(item, frame, this.span(columns, item.columns, columnGap), this.span(rows, item.rows, rowGap));
         }
+        const shims: Map<GridItem, number> = this.shims(items, frame);
         for (const item of items) {
             const width: number = this.span(columns, item.columns, columnGap);
             const height: number = this.span(rows, item.rows, rowGap);
@@ -1976,8 +1975,13 @@ export class GridLayout {
             let blockSize: number | undefined;
             if (item.sizes.blockSize !== undefined) {
                 blockSize = this.clamped(item.sizes.blockSize, item.sizes.minBlockSize, item.sizes.maxBlockSize) + edges;
-            } else if ((item.blockAlign === "normal" || item.blockAlign === "stretch") && beforeMargin !== undefined && afterMargin !== undefined && !item.box.replaced) {
+            } else if (this.stretches(item) && beforeMargin !== undefined && afterMargin !== undefined) {
                 blockSize = this.clamped(height - beforeMargin - afterMargin - edges, item.sizes.minBlockSize, item.sizes.maxBlockSize) + edges;
+            } else {
+                const proportional: number | undefined = this.proportional(item);
+                if (proportional !== undefined) {
+                    blockSize = this.clamped(proportional, item.sizes.minBlockSize, item.sizes.maxBlockSize) + edges;
+                }
             }
             this.passDown(item, columns, rows, columnGap, rowGap);
             const margins: [number, number, number, number] = [beforeMargin ?? 0, endMargin ?? 0, afterMargin ?? 0, startMargin ?? 0];
@@ -1992,8 +1996,9 @@ export class GridLayout {
             if (beforeMargin === undefined || afterMargin === undefined) {
                 block = beforeMargin === undefined ? Math.max(0, freeBlock) / (afterMargin === undefined ? 2 : 1) : beforeMargin;
             }
-            if (item.blockAlign === "baseline" || item.blockAlign === "first-baseline") {
-                block = (shared.get(item.rows[0]) ?? 0) - (fragment.firstBaseline ?? fragment.blockSize);
+            const shim: number | undefined = shims.get(item);
+            if (shim !== undefined) {
+                block = item.blockAlign === "last-baseline" ? freeBlock - shim + (beforeMargin ?? 0) : (beforeMargin ?? 0) + shim;
             }
             fragment.inline = columnOffsets[item.columns[0]] + inline;
             fragment.block = rowOffsets[item.rows[0]] + block;
