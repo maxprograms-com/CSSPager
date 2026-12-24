@@ -686,12 +686,12 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] text-decoration
 - [x] text-decoration-color
 - [x] text-decoration-line
-- [ ] text-decoration-skip
-- [ ] text-decoration-skip-box
-- [ ] text-decoration-skip-ink
-- [ ] text-decoration-skip-inset
-- [ ] text-decoration-skip-self
-- [ ] text-decoration-skip-spaces
+- [x] text-decoration-skip
+- [x] text-decoration-skip-box
+- [x] text-decoration-skip-ink
+- [x] text-decoration-skip-inset
+- [x] text-decoration-skip-self
+- [x] text-decoration-skip-spaces
 - [x] text-decoration-style
 - [x] text-decoration-thickness
 - [x] text-emphasis
