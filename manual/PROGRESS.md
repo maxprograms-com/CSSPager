@@ -10,7 +10,7 @@ An item is documented when a table row in a DITA topic of the manual ([CSSPager.
 
 Features that do not apply to PDF output (those that need time, interaction, scrolling or speech) are not listed.
 
-The inventory has 113 selectors, 637 properties, 37 at-rules, and 94 descriptors.
+The inventory has 113 selectors, 636 properties, 37 at-rules, and 94 descriptors.
 
 The inventory follows the code. When a selector, property, at-rule, or descriptor is added to or removed from the code, its line is added to or removed from this file.
 
@@ -1039,11 +1039,6 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] item-pack
 - [x] item-track
 - [x] item-wrap
-
-### CSS Template Layout 3 (css-template-3)
-
-- [ ] chains
-- [ ] flow
 
 ### CSS Page Floats 3 (css-page-floats-3)
 
