@@ -19,6 +19,7 @@ import { FontCatalog } from "../fonts/FontCatalog.js";
 import type { OutlineBounds } from "../fonts/CompactOutlines.js";
 import type { Bitmap, ColorStop, Paint } from "../fonts/ColorFont.js";
 import { ColorFont } from "../fonts/ColorFont.js";
+import { FontDamaged } from "../fonts/FontDamaged.js";
 import { GlyphOutlines } from "../fonts/GlyphOutlines.js";
 import type { CatalogFace, FontInstance } from "../fonts/Typeface.js";
 import type { Matrix, PathData } from "../geometry/PathGeometry.js";
@@ -146,8 +147,12 @@ export class ColorGlyphPainter {
 
     colored(font: FontInstance, glyph: number): boolean {
         const color: ColorFont | undefined = ColorFont.of(font.typeface);
-        return color !== undefined && (color.paint(glyph) !== undefined || color.layers(glyph) !== undefined || color.svgDocument(glyph) !== undefined
-            || color.bitmap(glyph) !== undefined);
+        try {
+            return color !== undefined && (color.paint(glyph) !== undefined || color.layers(glyph) !== undefined || color.svgDocument(glyph) !== undefined
+                || color.bitmap(glyph) !== undefined);
+        } catch (error) {
+            throw FontDamaged.from(font.typeface, error);
+        }
     }
 
     outlined(font: FontInstance): boolean {
@@ -326,6 +331,15 @@ export class ColorGlyphPainter {
     }
 
     paint(glyphs: ReadonlyArray<ColorGlyph>, style: ComputedStyle, opacity: number, pdf: PdfPage, sheared: boolean = false): void {
+        // The glyphs of one run come from one font.
+        try {
+            this.colorGlyphs(glyphs, style, opacity, pdf, sheared);
+        } catch (error) {
+            throw glyphs.length === 0 ? error : FontDamaged.from(glyphs[0].font.typeface, error);
+        }
+    }
+
+    private colorGlyphs(glyphs: ReadonlyArray<ColorGlyph>, style: ComputedStyle, opacity: number, pdf: PdfPage, sheared: boolean): void {
         // CSS Fill and Stroke 3 §3.4.1: fill-opacity is the opacity of the painting that fills, so overlapping layers take it
         // once, in a group. OpenType COLR: "Applications that support COLR version 1 should give preference to the version 1 color glyph."
         const layered: Array<ColorGlyph> = [];

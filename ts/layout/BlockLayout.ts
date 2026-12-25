@@ -449,6 +449,7 @@ export class BlockLayout {
     private readonly fixedPaths: Map<ElementBox, ReadonlyArray<ElementBox>> = new Map<ElementBox, ReadonlyArray<ElementBox>>();
     private readonly boxOrder: Map<ElementBox, number> = new Map<ElementBox, number>();
     private readonly copyOrigins: WeakMap<ElementBox, ElementBox> = new WeakMap<ElementBox, ElementBox>();
+    private readonly floatSiblings: WeakMap<ElementBox, ElementBox> = new WeakMap<ElementBox, ElementBox>();
     private readonly rectangles: WeakMap<ElementBox, Map<string, ElementBox>> = new WeakMap<ElementBox, Map<string, ElementBox>>();
     private readonly chains: Map<ElementBox, Chain> = new Map<ElementBox, Chain>();
     private readonly inlineChains: Map<ElementBox, InlineChain> = new Map<ElementBox, InlineChain>();
@@ -1663,19 +1664,51 @@ export class BlockLayout {
         return copy;
     }
 
+    stackFollowers(placed: Array<StackedFloat>, first: StackedFloat, inlineSize: number, blockSize: number, frame: number): ElementBox | undefined {
+        // CSS Overflow 4 Appendix A: each further box of a page float is one more page float after it; the first with no room is returned.
+        let next: ElementBox | undefined = first.next;
+        while (next !== undefined) {
+            const candidate: StackedFloat = this.pageFloat(next, inlineSize, blockSize, frame);
+            if (!this.floatStack.arrange([...placed, candidate], inlineSize, blockSize).fits) {
+                return next;
+            }
+            placed.push(candidate);
+            next = candidate.next;
+        }
+        return undefined;
+    }
+
+    private nextFloat(anchor: ElementBox, box: ElementBox, token: BreakToken, previous: BreakToken | undefined): ElementBox | undefined {
+        const found: readonly [ElementBox, BreakToken] | undefined = this.following(box, token, previous);
+        if (found === undefined) {
+            return undefined;
+        }
+        // A float is laid out more than once, and the box after it has to stay the same object.
+        let sibling: ElementBox | undefined = this.floatSiblings.get(box);
+        if (sibling === undefined) {
+            sibling = found[0] === box || found[0] === this.variantSources.get(box) ? this.siblingCopy(found[0]) : found[0];
+            this.floatSiblings.set(box, sibling);
+            // The floats that wait are kept in document order, where a further box stands with the element it comes from.
+            this.snapOrigins.set(sibling, this.snapOrigin(anchor));
+        }
+        this.siblingStarts.set(sibling, found[1]);
+        return sibling;
+    }
+
     pageFloat(box: ElementBox, inlineSize: number, blockSize: number, frame: number): StackedFloat {
         // CSS Page Floats 3 §3.1: the float's formatting context has "the same dimensions and placement as the float reference"; §3.2: for a
         // block-start or block-end float the initial maximum of its inline size "is '100%'".
-        const values: Readonly<Record<string, CssValue>> = box.style.values;
+        const styled: ElementBox = this.firstBox(box) ?? box;
+        const values: Readonly<Record<string, CssValue>> = styled.style.values;
         // A page float names its side, and the marker of a snapped box stands for a box whose side is kept as long as the marker is placed.
         const side: number = this.floatStack.side(values["float"], frame) ?? this.snapped.get(this.snapOrigin(box)) as number;
-        let copy: ElementBox | undefined = this.pageCopies.get(box);
+        let copy: ElementBox | undefined = this.pageCopies.get(styled);
         if (copy === undefined) {
             const limited: boolean = (side === BoxSizes.BLOCK_START || side === BoxSizes.BLOCK_END) && this.keyword(values["max-inline-size"]) === "none";
-            const style: ComputedStyle = limited ? { ...box.style, values: Object.assign(Object.create(values) as Record<string, CssValue>, { "max-inline-size": FULL_SIZE }) }
-                : box.style;
-            copy = { ...box, style, placement: "float" };
-            this.pageCopies.set(box, copy);
+            const style: ComputedStyle = limited ? { ...styled.style, values: Object.assign(Object.create(values) as Record<string, CssValue>, { "max-inline-size": FULL_SIZE }) }
+                : styled.style;
+            copy = { ...styled, style, placement: "float" };
+            this.pageCopies.set(styled, copy);
             this.copyOrigins.set(copy, this.snapOrigin(box));
         }
         const laid: ElementBox = copy;
@@ -1684,8 +1717,14 @@ export class BlockLayout {
         this.frame = frame;
         this.sign = 1;
         try {
-            const placed: readonly [BoxFragment, number] = this.apart((): readonly [BoxFragment, number] => this.atomic(laid, inlineSize, blockSize));
+            const start: BreakToken | undefined = this.siblingStarts.get(styled);
+            const placed: readonly [BoxFragment, number] = this.apart((): readonly [BoxFragment, number] => this.atomic(laid, inlineSize, blockSize, undefined, start));
             const fragment: BoxFragment = placed[0];
+            let next: ElementBox | undefined;
+            if (fragment.token?.continues === true) {
+                next = this.nextFloat(box, styled, fragment.token, start);
+                delete fragment.token;
+            }
             this.positioned(fragment, false);
             const before: number = fragment.marginBefore === undefined ? 0 : fragment.marginBefore[0] + fragment.marginBefore[1];
             const after: number = fragment.marginAfter === undefined ? 0 : fragment.marginAfter[0] + fragment.marginAfter[1];
@@ -1696,6 +1735,9 @@ export class BlockLayout {
             const offset: CssValue | undefined = values["float-offset"];
             if (offset !== undefined) {
                 stacked.offset = offset;
+            }
+            if (next !== undefined) {
+                stacked.next = next;
             }
             return stacked;
         } finally {
@@ -4106,6 +4148,10 @@ export class BlockLayout {
                     // §10: content is displayed even when no container has room for it, so a float goes into an empty column whatever its size.
                     if (candidate !== undefined && (placed.length === 0 || this.floatStack.arrange([...placed, candidate], columns.width, height).fits)) {
                         placed.push(candidate);
+                        const left: ElementBox | undefined = this.stackFollowers(placed, candidate, columns.width, height, frame);
+                        if (left !== undefined) {
+                            waiting.push([left, index + 1]);
+                        }
                     } else {
                         waiting.push([box, Math.max(column, index + 1)]);
                     }
@@ -4144,12 +4190,16 @@ export class BlockLayout {
                         waiting.push([anchor, index + 1]);
                         continue;
                     }
+                    const left: ElementBox | undefined = this.stackFollowers(trial, candidate, columns.width, height, frame);
                     const again: BoxFragment = this.columnPiece(content, columns, height, kinds, begin, trial, end);
                     const held: Array<ElementBox> = this.anchorsIn(again, true, []);
                     if ([...own, anchor].every((box: ElementBox) => held.includes(box))) {
                         placed = trial;
                         fragment = again;
                         own.push(anchor);
+                        if (left !== undefined) {
+                            waiting.push([left, index + 1]);
+                        }
                     } else {
                         waiting.push([anchor, index + 1]);
                     }

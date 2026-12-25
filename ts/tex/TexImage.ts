@@ -199,7 +199,7 @@ export class TexImage extends MathImage {
             },
             scaleDowns: (name: string): readonly [number, number] | undefined => {
                 const instance: FontInstance | undefined = this.instance(font, name);
-                return instance === undefined ? undefined : new MathTable(instance.typeface.tables["MATH"]).scaleDowns();
+                return instance === undefined ? undefined : new MathTable(instance.typeface).scaleDowns();
             },
             standard: (name: string | undefined): boolean => font.chain.length === 1 && (name === undefined || this.instance(font, name) === undefined)
         };

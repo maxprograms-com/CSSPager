@@ -235,7 +235,7 @@ export class MathLayout {
         // OpenType MATH: the table of the typeface, read once.
         let table: MathTable | undefined = this.tables.get(instance.typeface);
         if (table === undefined) {
-            table = new MathTable(instance.typeface.tables["MATH"]);
+            table = new MathTable(instance.typeface);
             this.tables.set(instance.typeface, table);
         }
         return table;

@@ -10,6 +10,7 @@
  *     Maxprograms - initial API and implementation
  *******************************************************************************/
 
+import { FontDamaged } from "./FontDamaged.js";
 import { PhantomPointVariations } from "./PhantomPointVariations.js";
 import { RegionScalar } from "./RegionScalar.js";
 import type {
@@ -27,6 +28,14 @@ export class InstanceBuilder {
     private readonly regionScalar: RegionScalar = new RegionScalar();
 
     build(typeface: Typeface, axisValues: Readonly<Record<string, number>>): FontInstance {
+        try {
+            return this.varied(typeface, axisValues);
+        } catch (error) {
+            throw FontDamaged.from(typeface, error);
+        }
+    }
+
+    private varied(typeface: Typeface, axisValues: Readonly<Record<string, number>>): FontInstance {
         const advances: Float64Array = Float64Array.from(typeface.glyphs.advances);
         const verticalSource: Uint16Array | undefined = typeface.glyphs.verticalAdvances;
         const verticalAdvances: Float64Array | undefined = verticalSource === undefined ? undefined : Float64Array.from(verticalSource);

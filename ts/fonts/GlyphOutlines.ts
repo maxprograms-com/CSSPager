@@ -15,6 +15,7 @@ import { PathGeometry } from "../geometry/PathGeometry.js";
 import { ByteCursor } from "./ByteCursor.js";
 import type { OutlineBounds } from "./CompactOutlines.js";
 import { CompactOutlines } from "./CompactOutlines.js";
+import { FontDamaged } from "./FontDamaged.js";
 import type { PhantomDeltas } from "./PhantomPointVariations.js";
 import { PhantomPointVariations } from "./PhantomPointVariations.js";
 import type { FontInstance, Typeface } from "./Typeface.js";
@@ -65,6 +66,14 @@ export class GlyphOutlines {
     }
 
     bounds(instance: FontInstance, glyph: number): OutlineBounds | undefined {
+        try {
+            return this.boundsOf(instance, glyph);
+        } catch (error) {
+            throw FontDamaged.from(instance.typeface, error);
+        }
+    }
+
+    private boundsOf(instance: FontInstance, glyph: number): OutlineBounds | undefined {
         // The bounding box of a glyph's outline at the instance, in font units: the glyf header, which the glyph's points
         // give at a variation instance, the CharString of CFF and CFF2, or the character box of the AFM file.
         if (instance.emboldening !== undefined) {
@@ -112,10 +121,11 @@ export class GlyphOutlines {
     path(instance: FontInstance, glyph: number): PathData | undefined {
         // The outline at the instance in font units, from glyf or from the CharStrings of CFF and CFF2; the standard fonts have
         // only the metrics of their AFM files.
-        if (instance.emboldening !== undefined) {
-            return this.grownPath(instance, instance.emboldening, glyph);
+        try {
+            return instance.emboldening !== undefined ? this.grownPath(instance, instance.emboldening, glyph) : this.designed(instance, glyph);
+        } catch (error) {
+            throw FontDamaged.from(instance.typeface, error);
         }
-        return this.designed(instance, glyph);
     }
 
     overlapping(instance: FontInstance, glyph: number): PathData | undefined {
@@ -132,16 +142,24 @@ export class GlyphOutlines {
         if (known !== undefined) {
             return known ?? undefined;
         }
-        const designed: PathData | undefined = this.designed(instance, glyph);
-        const outline: PathData | null = designed === undefined ? null : this.geometry.shapeOf(designed, GRID) ?? null;
-        glyphs.set(glyph, outline);
-        return outline ?? undefined;
+        try {
+            const designed: PathData | undefined = this.designed(instance, glyph);
+            const outline: PathData | null = designed === undefined ? null : this.geometry.shapeOf(designed, GRID) ?? null;
+            glyphs.set(glyph, outline);
+            return outline ?? undefined;
+        } catch (error) {
+            throw FontDamaged.from(instance.typeface, error);
+        }
     }
 
     programPoints(instance: FontInstance, glyph: number): OutlinePoints | undefined {
         // The curves of a synthesized bold glyph are quadratic ones raised to cubic ones, so each gives back its one control point.
         if (instance.emboldening === undefined) {
-            return this.points(instance.typeface.tables, glyph, instance.coordinates);
+            try {
+                return this.points(instance.typeface.tables, glyph, instance.coordinates);
+            } catch (error) {
+                throw FontDamaged.from(instance.typeface, error);
+            }
         }
         const path: PathData | undefined = this.path(instance, glyph);
         if (path === undefined) {

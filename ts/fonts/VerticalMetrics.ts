@@ -12,6 +12,7 @@
 
 import { CompactOutlines } from "./CompactOutlines.js";
 import type { OutlineBounds } from "./CompactOutlines.js";
+import { FontDamaged } from "./FontDamaged.js";
 import { GlyphOutlines } from "./GlyphOutlines.js";
 import { InstanceBuilder } from "./InstanceBuilder.js";
 import { PhantomPointVariations } from "./PhantomPointVariations.js";
@@ -48,6 +49,14 @@ export class VerticalMetrics {
     }
 
     originY(instance: FontInstance, glyph: number): number {
+        try {
+            return this.verticalOrigin(instance, glyph);
+        } catch (error) {
+            throw FontDamaged.from(instance.typeface, error);
+        }
+    }
+
+    private verticalOrigin(instance: FontInstance, glyph: number): number {
         let origins: InstanceOrigins | undefined = VerticalMetrics.instances.get(instance);
         if (origins === undefined) {
             origins = this.prepare(instance);

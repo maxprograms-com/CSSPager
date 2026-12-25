@@ -13,6 +13,7 @@
 import type { Matrix } from "../geometry/PathGeometry.js";
 import type { BitmapPixels } from "./EmbeddedBitmaps.js";
 import { EmbeddedBitmaps } from "./EmbeddedBitmaps.js";
+import { FontDamaged } from "./FontDamaged.js";
 import { InstanceBuilder } from "./InstanceBuilder.js";
 import type { DeltaSetIndexMap, ItemVariationStore, Typeface } from "./Typeface.js";
 import { VariationReader } from "./VariationReader.js";
@@ -96,7 +97,11 @@ export class ColorFont {
             const tables: Readonly<Record<string, Buffer>> = typeface.tables;
             const color: boolean = (tables["COLR"] !== undefined && tables["CPAL"] !== undefined) || tables["SVG "] !== undefined || tables["sbix"] !== undefined
                 || (tables["CBDT"] !== undefined && tables["CBLC"] !== undefined);
-            font = color ? new ColorFont(tables, typeface.glyphCount) : null;
+            try {
+                font = color ? new ColorFont(tables, typeface.glyphCount) : null;
+            } catch (error) {
+                throw FontDamaged.from(typeface, error);
+            }
             ColorFont.fonts.set(typeface, font);
         }
         return font ?? undefined;

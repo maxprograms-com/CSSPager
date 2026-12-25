@@ -892,12 +892,16 @@ export class PageDriver {
                 this.waiting.push([anchor, position + 1]);
                 continue;
             }
+            const left: ElementBox | undefined = layout.stackFollowers(trial, candidate, inline, extent, frame);
             const again: Laid = this.inArea(root, canvas, ended, trial, token, end);
             const held: Array<ElementBox> = this.floatAnchors(again, trial);
             if ([...own, anchor].every((box: ElementBox) => held.includes(box))) {
                 placed = trial;
                 laid = again;
                 own.push(anchor);
+                if (left !== undefined) {
+                    this.waiting.push([left, position + 1]);
+                }
             } else {
                 this.waiting.push([anchor, position + 1]);
             }
@@ -939,6 +943,10 @@ export class PageDriver {
             // §10: all content is displayed, so a float that no page has room for goes on a page where it is the first.
             if (placed.length === 0 || layout.floatStack.arrange([...placed, candidate], inline, extent).fits) {
                 placed.push(candidate);
+                const left: ElementBox | undefined = layout.stackFollowers(placed, candidate, inline, extent, frame);
+                if (left !== undefined) {
+                    this.waiting.push([left, position + 1]);
+                }
             } else {
                 this.waiting.push([box, position + 1]);
             }

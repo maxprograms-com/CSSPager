@@ -25,6 +25,7 @@ export interface StackedFloat {
     before: number;
     offset?: CssValue;
     closes: number;
+    next?: ElementBox;
 }
 
 export interface FloatArea {

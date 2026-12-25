@@ -265,6 +265,9 @@ export class CompactOutlines {
         for (let entry: number = 0; entry <= count; entry++) {
             offsets[entry] = base + data.readUIntBE(header + 1 + entry * size, size);
         }
+        if (offsets[count] > data.length) {
+            throw new Error("A CFF INDEX of the font runs past the end of its table");
+        }
         return { offsets, end: offsets[count] };
     }
 

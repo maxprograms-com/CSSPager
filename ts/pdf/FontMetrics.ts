@@ -326,7 +326,7 @@ export class FontMetrics {
         const high: number = Math.max(inherited, computed);
         let levels: number = high - low;
         let scale: number = 1;
-        const scaleDowns: readonly [number, number] | undefined = new MathTable(this.firstFont(parent).typeface.tables["MATH"]).scaleDowns();
+        const scaleDowns: readonly [number, number] | undefined = new MathTable(this.firstFont(parent).typeface).scaleDowns();
         if (scaleDowns !== undefined) {
             if (low <= 0 && high >= 2) {
                 scale *= scaleDowns[1];

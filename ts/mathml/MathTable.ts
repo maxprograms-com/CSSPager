@@ -11,7 +11,8 @@
  *******************************************************************************/
 
 import { Coverage } from "../fonts/layout/Coverage.js";
-import type { FaceMetrics } from "../fonts/Typeface.js";
+import { FontDamaged } from "../fonts/FontDamaged.js";
+import type { FaceMetrics, Typeface } from "../fonts/Typeface.js";
 
 export interface MathConstants {
     scriptPercentScaleDown: number;
@@ -121,37 +122,42 @@ export class MathTable {
     private readonly horizontal?: Coverage;
     private readonly constructions: Map<number, GlyphConstruction | null> = new Map<number, GlyphConstruction | null>();
 
-    constructor(table?: Buffer) {
+    constructor(typeface: Typeface) {
         // OpenType MATH: a header of version, then the offsets of MathConstants, MathGlyphInfo and MathVariants; MathML Core §5:
         // a part that a missing table or an invalid offset hides is not available.
+        const table: Buffer | undefined = typeface.tables["MATH"];
         if (table === undefined || table.length < 10) {
             return;
         }
         this.table = table;
-        const constants: number = table.readUInt16BE(4);
-        if (constants !== 0 && constants + CONSTANTS_SIZE <= table.length) {
-            this.constantsAt = constants;
-        }
-        const info: number = table.readUInt16BE(6);
-        const italics: readonly [Coverage, number] | undefined = info !== 0 && info + 4 <= table.length ? this.covered(info, table.readUInt16BE(info)) : undefined;
-        const accents: readonly [Coverage, number] | undefined = info !== 0 && info + 4 <= table.length ? this.covered(info, table.readUInt16BE(info + 2)) : undefined;
-        if (italics !== undefined) {
-            this.italics = italics;
-        }
-        if (accents !== undefined) {
-            this.accents = accents;
-        }
-        const variants: number = table.readUInt16BE(8);
-        if (variants !== 0 && variants + 10 <= table.length) {
-            this.variantsAt = variants;
-            const vertical: number = table.readUInt16BE(variants + 2);
-            const horizontal: number = table.readUInt16BE(variants + 4);
-            if (vertical !== 0) {
-                this.vertical = new Coverage(table, variants + vertical);
+        try {
+            const constants: number = table.readUInt16BE(4);
+            if (constants !== 0 && constants + CONSTANTS_SIZE <= table.length) {
+                this.constantsAt = constants;
             }
-            if (horizontal !== 0) {
-                this.horizontal = new Coverage(table, variants + horizontal);
+            const info: number = table.readUInt16BE(6);
+            const italics: readonly [Coverage, number] | undefined = info !== 0 && info + 4 <= table.length ? this.covered(info, table.readUInt16BE(info)) : undefined;
+            const accents: readonly [Coverage, number] | undefined = info !== 0 && info + 4 <= table.length ? this.covered(info, table.readUInt16BE(info + 2)) : undefined;
+            if (italics !== undefined) {
+                this.italics = italics;
             }
+            if (accents !== undefined) {
+                this.accents = accents;
+            }
+            const variants: number = table.readUInt16BE(8);
+            if (variants !== 0 && variants + 10 <= table.length) {
+                this.variantsAt = variants;
+                const vertical: number = table.readUInt16BE(variants + 2);
+                const horizontal: number = table.readUInt16BE(variants + 4);
+                if (vertical !== 0) {
+                    this.vertical = new Coverage(table, variants + vertical);
+                }
+                if (horizontal !== 0) {
+                    this.horizontal = new Coverage(table, variants + horizontal);
+                }
+            }
+        } catch (error) {
+            throw FontDamaged.from(typeface, error);
         }
     }
 

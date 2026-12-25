@@ -10,14 +10,12 @@
  *     Maxprograms - initial API and implementation
  *******************************************************************************/
 
+import { FontRejected } from "../fonts/FontRejected.js";
 import type { Typeface } from "../fonts/Typeface.js";
 
-export class FontExhausted extends Error {
-
-    readonly face: string;
+export class FontExhausted extends FontRejected {
 
     constructor(typeface: Typeface) {
-        super("The font " + typeface.names.postScriptName + " (" + typeface.source + ") needs more codes than a PDF font has, so it is ignored");
-        this.face = typeface.source + "#" + typeface.index;
+        super(typeface, "needs more codes than a PDF font has");
     }
 }

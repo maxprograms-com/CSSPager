@@ -64,7 +64,7 @@ import { UserAgentRules } from "./pdf/UserAgentRules.js";
 import { ValueSubstitution } from "./pdf/ValueSubstitution.js";
 import { WhiteSpaceProcessor } from "./pdf/WhiteSpaceProcessor.js";
 import { SvgImage } from "./svg/SvgImage.js";
-import { FontExhausted } from "./writer/FontExhausted.js";
+import { FontRejected } from "./fonts/FontRejected.js";
 import { PdfDocument } from "./writer/PdfDocument.js";
 
 export interface PageSetup {
@@ -169,7 +169,7 @@ export class PdfGenerator {
                 this.compose(xmlPath, cssPath, pdfPath);
                 return;
             } catch (error) {
-                if (!(error instanceof FontExhausted) || this.ignoredFonts.has(error.face)) {
+                if (!(error instanceof FontRejected) || this.ignoredFonts.has(error.face)) {
                     throw error;
                 }
                 // The text is already measured with the font, so the document is laid out again without it.

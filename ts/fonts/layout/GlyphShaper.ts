@@ -11,6 +11,7 @@
  *******************************************************************************/
 
 import { CharacterMapLookup } from "../CharacterMapLookup.js";
+import { FontDamaged } from "../FontDamaged.js";
 import type { FontInstance, Typeface } from "../Typeface.js";
 import { DiacriticShaper } from "./DiacriticShaper.js";
 import { FeatureShaper } from "./FeatureShaper.js";
@@ -70,12 +71,16 @@ export class GlyphShaper {
             return this.shaped(codepoints, request, instance);
         } catch (error) {
             if (!(error instanceof RangeError)) {
-                throw error;
+                throw FontDamaged.from(instance.typeface, error);
             }
             this.diagnostics.push("The layout tables of the font " + instance.typeface.source + " cannot be read and are ignored: " + error.message);
             FontLayout.discard(instance.typeface);
             this.openType.delete(instance.typeface);
-            return this.shaped(codepoints, request, instance);
+            try {
+                return this.shaped(codepoints, request, instance);
+            } catch (again) {
+                throw FontDamaged.from(instance.typeface, again);
+            }
         }
     }
 

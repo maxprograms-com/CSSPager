@@ -291,13 +291,16 @@ export class PhantomPointVariations {
         const longOffsets: boolean = (gvar.readUInt16BE(14) & 1) !== 0;
         const arrayOffset: number = gvar.readUInt32BE(16);
         const entry: number = 20 + glyph * (longOffsets ? 4 : 2);
-        if (glyph >= gvar.readUInt16BE(12) || entry + (longOffsets ? 8 : 4) > gvar.length) {
+        if (glyph >= gvar.readUInt16BE(12)) {
             return;
         }
         const start: number = arrayOffset + (longOffsets ? gvar.readUInt32BE(entry) : gvar.readUInt16BE(entry) * 2);
         const end: number = arrayOffset + (longOffsets ? gvar.readUInt32BE(entry + 4) : gvar.readUInt16BE(entry + 2) * 2);
-        if (end <= start || end > gvar.length) {
+        if (end <= start) {
             return;
+        }
+        if (end > gvar.length) {
+            throw new Error("The gvar table of the font ends before its variation data does");
         }
         const totalPoints: number = pointCount + 4;
         const header: ByteCursor = new ByteCursor(gvar, start, end);

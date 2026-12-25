@@ -12,6 +12,7 @@
 
 import type { OutlineBounds } from "../fonts/CompactOutlines.js";
 import { CompactOutlines } from "../fonts/CompactOutlines.js";
+import { FontDamaged } from "../fonts/FontDamaged.js";
 import { GlyphOutlines } from "../fonts/GlyphOutlines.js";
 import type { FaceMetrics, FontInstance, LineMetrics, Typeface, VerticalOrigins } from "../fonts/Typeface.js";
 import type { FontResource, FontRun } from "./PdfFont.js";
@@ -56,13 +57,17 @@ export class EmbeddedPdfFont extends PdfFont {
         const object: number = file.reserve();
         this.resource = { key: "F" + object, object };
         if (tables["glyf"] === undefined && instance.emboldening === undefined) {
-            const compact: CompactOutlines | undefined = CompactOutlines.of(tables, instance.coordinates);
-            if (compact !== undefined) {
-                this.compact = compact;
-                const cids: Uint32Array | undefined = compact.cids();
-                if (cids !== undefined) {
-                    this.cids = cids;
+            try {
+                const compact: CompactOutlines | undefined = CompactOutlines.of(tables, instance.coordinates);
+                if (compact !== undefined) {
+                    this.compact = compact;
+                    const cids: Uint32Array | undefined = compact.cids();
+                    if (cids !== undefined) {
+                        this.cids = cids;
+                    }
                 }
+            } catch (error) {
+                throw FontDamaged.from(instance.typeface, error);
             }
         }
     }
@@ -158,6 +163,15 @@ export class EmbeddedPdfFont extends PdfFont {
     }
 
     write(): void {
+        // The subset and the metrics are read from the font only here, so damage in them first shows up here.
+        try {
+            this.embed();
+        } catch (error) {
+            throw FontDamaged.from(this.instance.typeface, error);
+        }
+    }
+
+    private embed(): void {
         // §9.7.6: a Type 0 font whose one descendant is the CIDFont of §9.7.4, with the font program embedded as §9.9 says
         // and a ToUnicode CMap for the text of each glyph.
         const typeface: Typeface = this.instance.typeface;

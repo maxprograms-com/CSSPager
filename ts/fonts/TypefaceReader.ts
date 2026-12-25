@@ -53,7 +53,7 @@ export class TypefaceReader {
             typeface.variations = variations;
         }
         if (tables["glyf"] !== undefined) {
-            this.required(tables, "loca", 0);
+            this.checkOutlines(tables["glyf"], this.required(tables, "loca", 0), head.readInt16BE(50) !== 0, glyphCount);
         } else {
             CompactOutlines.of(tables, new Float64Array(variations?.axes.length ?? 0));
         }
@@ -66,6 +66,15 @@ export class TypefaceReader {
             throw new Error("The font has no valid " + tag + " table");
         }
         return table;
+    }
+
+    private checkOutlines(glyf: Buffer, loca: Buffer, longOffsets: boolean, glyphCount: number): void {
+        // OpenType loca: the offsets ascend, so the last one that the table holds shows whether glyf has all the glyph data.
+        const size: number = longOffsets ? 4 : 2;
+        const last: number = Math.min(glyphCount, Math.floor(loca.length / size) - 1);
+        if (last >= 0 && (longOffsets ? loca.readUInt32BE(last * size) : loca.readUInt16BE(last * size) * 2) > glyf.length) {
+            throw new Error("The glyf table of the font ends before its glyphs do");
+        }
     }
 
     private metrics(tables: Readonly<Record<string, Buffer>>, head: Buffer, hhea: Buffer): FaceMetrics {
