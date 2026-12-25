@@ -9,4 +9,5 @@
     <keydef keys="ch-named-strings"/>
     <keydef keys="ch-links"/>
     <keydef keys="ch-conditional-rules"/>
+    <keydef keys="ch-positioning"/>
 </map>

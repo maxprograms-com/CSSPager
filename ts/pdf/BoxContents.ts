@@ -13,6 +13,7 @@
 import type { PageSetup } from "../PdfGenerator.js";
 import type { BoxBuilder } from "./BoxBuilder.js";
 import type { BoxNode, ElementBox, InlineItem, InlineSequence, TextSequence } from "./BoxTree.js";
+import type { AppliedFallback } from "./ComputedStyle.js";
 import type { CounterSymbol } from "./CounterStyles.js";
 import type { CrossReferences } from "./CrossReferences.js";
 import type { FirstLetterBoxes } from "./FirstLetterBoxes.js";
@@ -32,6 +33,15 @@ export class BoxContents {
         // CSS Conditional 5 §5.1: the contents of a size query container are built when layout knows its size, and then go
         // through the same white space processing, first letters and text preparation as the rest of the box tree.
         if (!builder.containerContents(box, inlineSize, blockSize)) {
+            return false;
+        }
+        this.prepare(whiteSpace, letters, text, box);
+        return true;
+    }
+
+    anchoredContents(builder: BoxBuilder, whiteSpace: WhiteSpaceProcessor, letters: FirstLetterBoxes, text: InlineTextBuilder, box: ElementBox,
+        applied?: AppliedFallback): boolean {
+        if (!builder.anchoredContents(box, applied)) {
             return false;
         }
         this.prepare(whiteSpace, letters, text, box);

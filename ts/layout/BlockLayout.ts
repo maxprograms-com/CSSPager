@@ -16,7 +16,7 @@ import type { Matrix4 } from "../svg/SvgGeometry.js";
 import type { ForeignPlace, ImageAlpha, ImageFormats, ImageSize } from "../images/ImageFormats.js";
 import type { ImagePainter } from "../paint/ImagePainter.js";
 import type { BoxNode, ElementBox, InlineSequence, InlineText, RegionFlow } from "../pdf/BoxTree.js";
-import type { ComputedStyle, PositionOption } from "../pdf/ComputedStyle.js";
+import type { AppliedFallback, ComputedStyle, PositionOption } from "../pdf/ComputedStyle.js";
 import type { Size } from "../pdf/PageCanvas.js";
 import type { SourceElement } from "../parse/SourceElement.js";
 import type { DisplayType } from "../pdf/DisplayTypes.js";
@@ -419,6 +419,7 @@ export class BlockLayout {
     shapeImages?: (value: CssValue, style: ComputedStyle, width: number, height: number) => ImageAlpha | undefined;
     contentImages?: ImagePainter;
     fragments?: (box: ElementBox, number: number) => ElementBox | null;
+    anchorContents?: (box: ElementBox, applied?: AppliedFallback) => boolean;
     private readonly variantNumbers: WeakMap<ElementBox, number> = new WeakMap<ElementBox, number>();
     private readonly variantSources: WeakMap<ElementBox, ElementBox> = new WeakMap<ElementBox, ElementBox>();
     readonly siblingStarts: WeakMap<ElementBox, BreakToken> = new WeakMap<ElementBox, BreakToken>();
@@ -5858,25 +5859,45 @@ export class BlockLayout {
         if (start !== undefined) {
             setting.start = start;
         }
+        this.restyle(box);
         let chosen: AbsolutePlace = this.placeAbsolute(setting, box.style);
         const options: ReadonlyArray<PositionOption> | undefined = box.style.positionOptions;
         if (options !== undefined && chosen.overflows) {
             const styles: Array<ComputedStyle> = [box.style];
+            const applied: Map<ComputedStyle, AppliedFallback> = new Map<ComputedStyle, AppliedFallback>();
             for (const option of options) {
                 const style: ComputedStyle = option.area === undefined ? option.style : this.anchorRules.withArea(option.style, option.area);
-                styles.push(option.tactics.length === 0 ? style : this.anchorRules.tactic(style, option.tactics, setting.containing));
+                const final: ComputedStyle = option.tactics.length === 0 ? style : this.anchorRules.tactic(style, option.tactics, setting.containing);
+                styles.push(final);
+                if (box.anchoredContainer === true) {
+                    const fallback: AppliedFallback = { tactics: option.tactics, containing: setting.containing, own: this.sizes.frame(final) };
+                    if (option.name !== undefined) {
+                        fallback.name = option.name;
+                    }
+                    if (option.area !== undefined) {
+                        fallback.area = option.area;
+                    }
+                    applied.set(final, fallback);
+                }
             }
+            let kept: ComputedStyle = box.style;
             for (const style of this.tryOrder(setting, styles)) {
                 // §6.5 skips the option in use, which in a first layout is the base styles; "If cb rect was negative-size in either axis and
                 // corrected into zero-size, continue", and so if "el rect is not fully contained within cb rect".
                 if (style === box.style) {
                     continue;
                 }
+                // CSS Anchor Positioning 2 §2: an anchored container is measured with the styles that the option gives its descendants.
+                this.restyle(box, applied.get(style));
                 const place: AbsolutePlace = this.placeAbsolute(setting, style);
                 if (!place.corrected && !place.overflows) {
                     chosen = place;
+                    kept = style;
                     break;
                 }
+            }
+            if (this.restyle(box, applied.get(kept))) {
+                chosen = this.placeAbsolute(setting, kept);
             }
         }
         const rectangle: readonly [number, number, number, number] = this.sizes.mapped(this.sizes.inverse(local), chosen.inline, chosen.block, chosen.across, chosen.down);
@@ -5889,6 +5910,21 @@ export class BlockLayout {
         target.blockSize = rectangle[3];
         this.positionVisibility(chosen, target);
         return chosen;
+    }
+
+    private restyle(box: ElementBox, applied?: AppliedFallback): boolean {
+        if (box.anchoredContainer !== true || this.anchorContents === undefined || !this.anchorContents(box, applied)) {
+            return false;
+        }
+        // What was measured from the contents that the box had before is left.
+        this.columnBoxes.delete(box);
+        this.columnSizes.delete(box);
+        this.columnMeasures.delete(box);
+        this.holders.delete(box);
+        this.outlines.delete(box);
+        this.rectangles.delete(box);
+        this.tables.forget();
+        return true;
     }
 
     holdsPages(): boolean {

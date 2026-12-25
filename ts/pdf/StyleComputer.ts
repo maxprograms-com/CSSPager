@@ -35,9 +35,10 @@ import { CssUnits } from "../css/values/CssUnits.js";
 import { CssValueParser } from "../css/values/CssValueParser.js";
 import { CssValueSerializer } from "../css/values/CssValueSerializer.js";
 import { DynamicRangeLimit } from "../css/values/DynamicRangeLimit.js";
+import { FallbackQuery } from "../layout/FallbackQuery.js";
 import type { SourceElement } from "../parse/SourceElement.js";
 import { BaseUrls } from "./BaseUrls.js";
-import type { ComputedStyle } from "./ComputedStyle.js";
+import type { AppliedFallback, ComputedStyle } from "./ComputedStyle.js";
 import type { DisplayType } from "./DisplayTypes.js";
 import { DisplayTypes } from "./DisplayTypes.js";
 import type { ContainerAxis, ZoomSource } from "./ElementUnits.js";
@@ -62,6 +63,7 @@ export interface QueryContainer {
     parent?: ComputedStyle;
     root?: ComputedStyle;
     size?: Size;
+    fallback?: AppliedFallback;
 }
 
 export interface StyleInput {
@@ -188,6 +190,7 @@ export class StyleComputer {
     private readonly parameters: LinkParameters = new LinkParameters();
     private readonly units: CssUnits = new CssUnits();
     private readonly asciiCase: AsciiCase = new AsciiCase();
+    private readonly fallbacks: FallbackQuery = new FallbackQuery();
     private readonly logical: LogicalProperties;
     private readonly initialValues: Map<string, CssValue> = new Map<string, CssValue>();
     private noInitial?: Set<string>;
@@ -533,10 +536,12 @@ export class StyleComputer {
         // CSS Conditional 5 §5.4: the nearest ancestor with the name that is "a valid query container for all the container
         // features" is selected, so for size features one that accepts size queries on their axes; with none it is unknown.
         const axes: Array<ContainerAxis> | undefined = condition.query === undefined ? undefined : this.substitution.sizeAxes(condition.query);
+        const anchored: boolean = condition.query !== undefined && this.substitution.queriesAnchoring(condition.query);
         let selected: QueryContainer | undefined;
         for (const container of containers()) {
             if ((condition.name === undefined || this.containerNames(container.style)?.includes(condition.name) === true)
-                && (axes === undefined || axes.every((axis: ContainerAxis) => this.acceptsAxis(container, axis)))) {
+                && (axes === undefined || axes.every((axis: ContainerAxis) => this.acceptsAxis(container, axis)))
+                && (!anchored || this.containerTypes(container.style)?.includes("anchored") === true)) {
                 selected = container;
                 break;
             }
@@ -585,6 +590,7 @@ export class StyleComputer {
             resolution.custom = resolution.custom ?? new Map<string, CustomValue | null>();
             resolution.custom.set(name, value);
         }
+        resolution.host.anchored = (words: ReadonlyArray<string>): boolean => this.fallbacks.matches(container.fallback, words);
         return resolution.host;
     }
 

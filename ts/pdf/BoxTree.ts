@@ -71,6 +71,7 @@ export interface ElementBox {
     linkUri?: string;
     linkDestination?: string;
     queryContainer?: boolean;
+    anchoredContainer?: boolean;
     wrapped?: boolean;
     hasStartEdge: boolean;
     hasEndEdge: boolean;

@@ -46,7 +46,7 @@ import { BoxContents } from "./pdf/BoxContents.js";
 import type { ElementBox, TextSequence } from "./pdf/BoxTree.js";
 import { Cascade } from "./pdf/Cascade.js";
 import { ColorProfiles } from "./pdf/ColorProfiles.js";
-import type { ComputedStyle } from "./pdf/ComputedStyle.js";
+import type { AppliedFallback, ComputedStyle } from "./pdf/ComputedStyle.js";
 import { CounterStyles } from "./pdf/CounterStyles.js";
 import { CrossReferences } from "./pdf/CrossReferences.js";
 import { FirstLetterBoxes } from "./pdf/FirstLetterBoxes.js";
@@ -445,6 +445,10 @@ export class PdfGenerator {
             letters = letters ?? new FirstLetterBoxes(boxBuilder, whiteSpace);
             this.contents.prepare(whiteSpace, letters, text, variant);
         });
+        layout.anchorContents = (box: ElementBox, applied?: AppliedFallback): boolean => {
+            letters = letters ?? new FirstLetterBoxes(boxBuilder, whiteSpace);
+            return this.contents.anchoredContents(boxBuilder, whiteSpace, letters, text, box, applied);
+        };
         // CSS Shapes 1 §6.1: shape-outside takes the alpha of any <image>, which the painter of images computes for gradients and cross-fades too.
         const shapes: ImagePainter = new ImagePainter(images, new BoxSizes((): number | undefined => undefined), document, colors);
         layout.shapeImages = (value: CssValue, style: ComputedStyle, width: number, height: number): ImageAlpha | undefined => shapes.alpha(value, style, width, height);

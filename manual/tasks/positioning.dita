@@ -220,6 +220,42 @@ note {
                     </fig>
                 </info>
             </step>
+            <step id="style-by-the-place">
+                <cmd>Style what is in a box by the place it took</cmd>
+                <info>
+                    <p>Give the box <codeph>container-type: anchored</codeph> and an <codeph>@container</codeph> rule can ask which entry of <codeph>position-try-fallbacks</codeph> was used, with <codeph>anchored(fallback: …)</codeph>. The rule styles what is inside the box, and its <codeph>::before</codeph> and <codeph>::after</codeph> pseudo-elements, not the box itself. In this example each note points to its mark. A note goes to the left of its mark, or to the right when there is no room on the left, and its arrow turns around:</p>
+                </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">note {
+    position: absolute;
+    position-anchor: --mark;
+    position-area: left center;
+    position-try-fallbacks: right center;
+    container-type: anchored;
+}
+note::before { content: "points right > "; }
+
+@container anchored(fallback: right) {
+    note::before { content: "&lt; points left "; }
+}
+</pre>
+                </stepxmp>
+                <info>
+                    <p>The value you ask for is written like the entry that was used:</p>
+                    <ul>
+                        <li><codeph>none</codeph> when the box kept its own declarations. <codeph>anchored(fallback)</codeph>, without a value, is true when any entry was used.</li>
+                        <li>The name of the <codeph>@position-try</codeph> rule, the tactics, or both. They must be the same as in the entry, and the tactics in the same order: an entry <codeph>--side flip-inline</codeph> does not answer to <codeph>--side</codeph> alone.</li>
+                        <li>A <codeph>position-area</codeph> value. It matches the entry that names the same area, whatever words each uses. <codeph>any</codeph> stands for any row or column, and so does the one that you leave out: <codeph>right</codeph> matches an entry <codeph>bottom right</codeph>.</li>
+                    </ul>
+                    <p>CSSPager measures each entry with the styles that the rules give for it, so a rule that changes the size of the content can change the entry that fits.</p>
+                    <fig id="positioning-anchored-query-figure">
+                        <title>A note styled by the place it took</title>
+                        <image href="../images/positioning-anchored-query.svg" placement="break" scale="100">
+                            <alt>Two blue marks in a containing block, one at its left edge and one near its right edge. A dashed red outline left of the first mark reaches out of the containing block. The first note stands right of its mark and reads "points left". The second note stands left of its mark and reads "points right".</alt>
+                        </image>
+                    </fig>
+                </info>
+            </step>
             <step id="hide-with-the-anchor">
                 <cmd>Hide a box when its anchor is not shown</cmd>
                 <info>

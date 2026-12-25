@@ -938,8 +938,8 @@
                     <tbody>
                         <row>
                             <entry><codeph>container-type</codeph></entry>
-                            <entry>Lets the size queries of <codeph>@container</codeph> test the element. <codeph>inline-size</codeph> answers queries about the size along the lines of text, and <codeph>size</codeph> about both sizes. The element is then sized in those directions as if it were empty. Every element answers style queries, whatever its type.</entry>
-                            <entry><codeph>normal</codeph>, <codeph>size</codeph> or <codeph>inline-size</codeph></entry>
+                            <entry>Lets the size queries of <codeph>@container</codeph> test the element. <codeph>inline-size</codeph> answers queries about the size along the lines of text, and <codeph>size</codeph> about both sizes. The element is then sized in those directions as if it were empty. Every element answers style queries, whatever its type. <codeph>anchored</codeph> lets <codeph>anchored()</codeph> queries test which position fallback a positioned element took, and keeps the counters of its content inside it. It can be written with <codeph>size</codeph> or <codeph>inline-size</codeph>.</entry>
+                            <entry><codeph>normal</codeph>, or <codeph>size</codeph> or <codeph>inline-size</codeph>, <codeph>anchored</codeph>, or one of the first two with <codeph>anchored</codeph></entry>
                             <entry><codeph>normal</codeph></entry>
                             <entry><xref href="https://www.w3.org/TR/css-conditional-5/#container-type" scope="external" format="html">CSS Conditional 5 §5.1</xref></entry>
                         </row>
@@ -1009,6 +1009,24 @@
                             <entry><codeph>landscape</codeph> | <codeph>portrait</codeph></entry>
                             <entry>The orientation of the container</entry>
                             <entry><xref href="https://www.w3.org/TR/css-conditional-5/#descdef-container-orientation" scope="external" format="html">CSS Conditional 5 §6.1</xref></entry>
+                        </row>
+                    </tbody>
+                </tgroup>
+            </table>
+        </section>
+        <section id="container-anchored-features">
+            <title>Container anchored features</title>
+            <p>An anchored query is written <codeph>anchored()</codeph>. It tests the nearest ancestor that has <codeph>container-type: anchored</codeph>, and its conditions can be joined with <codeph>and</codeph>, <codeph>or</codeph> and <codeph>not</codeph>. See <xref keyref="ch-positioning/style-by-the-place">Positioning</xref>.</p>
+            <table id="container-anchored-features__table">
+                <tgroup cols="5">
+                    <thead conkeyref="ref-headers/head-properties"><row><entry/><entry/><entry/><entry/><entry/></row></thead>
+                    <tbody>
+                        <row>
+                            <entry><codeph>fallback</codeph></entry>
+                            <entry>The entry of <codeph>position-try-fallbacks</codeph> that the positioned element took.</entry>
+                            <entry><codeph>none</codeph>; the name of an <codeph>@position-try</codeph> rule, tactics, or both; or a <codeph>position-area</codeph> value, where <codeph>any</codeph> can stand for a row or a column</entry>
+                            <entry>The entry of the container</entry>
+                            <entry><xref href="https://www.w3.org/TR/css-anchor-position-2/#descdef-container-fallback" scope="external" format="html">CSS Anchor Positioning 2 §2.3.1</xref></entry>
                         </row>
                     </tbody>
                 </tgroup>

@@ -68,7 +68,7 @@ The inventory follows the code. When a selector, property, at-rule, or descripto
 
 - [x] @container / aspect-ratio
 - [x] @container / block-size
-- [ ] @container / fallback
+- [x] @container / fallback
 - [x] @container / height
 - [x] @container / inline-size
 - [x] @container / orientation

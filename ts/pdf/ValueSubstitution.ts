@@ -53,6 +53,7 @@ export interface SubstitutionHost {
     matches(property: string, value?: string): TriState;
     numeric(text: string): [number, string] | undefined;
     containersHold(queries: ReadonlyArray<ContainerQuery>): boolean;
+    anchored?(words: ReadonlyArray<string>): boolean;
     enter(key: string): boolean;
     leave(key: string): boolean;
 }
@@ -201,6 +202,39 @@ export class ValueSubstitution {
         return axes;
     }
 
+    queriesAnchoring(query: string): boolean {
+        // CSS Anchor Positioning 2 §2.2: anchored() is a query of an anchored query container.
+        return this.syntax.tokens(query).some((token: Token) => token.type === tokenTypes.Function && this.syntax.functionName(token) === "anchored");
+    }
+
+    private anchoredQuery(tokens: ReadonlyArray<Token>, scope: Scope): TriState {
+        // CSS Anchor Positioning 2 §2.2: <anchored-query> = not <anchored-in-parens> | <anchored-in-parens> [ [ and | or ] ... ]* |
+        // <anchored-feature>, where <general-enclosed> is unknown.
+        const first: Token | undefined = this.components(tokens)[0]?.[0];
+        if (first !== undefined && (first.type === tokenTypes.LeftParenthesis || (first.type === tokenTypes.Ident && this.asciiCase.foldLower(first.text) === "not"))) {
+            return this.booleanExpression(tokens, (unit: ReadonlyArray<Token>): TriState => unit[0].type !== tokenTypes.LeftParenthesis ? "unknown"
+                : this.anchoredQuery(this.syntax.trim(unit.slice(1, unit.length - 1)), scope)) ?? "unknown";
+        }
+        const parts: Array<Array<Token>> = this.syntax.split(tokens, tokenTypes.Colon);
+        const head: Array<Token> = this.syntax.trim(parts[0]);
+        if (scope.host.anchored === undefined || head.length !== 1 || head[0].type !== tokenTypes.Ident || this.asciiCase.foldLower(head[0].text) !== "fallback") {
+            return "unknown";
+        }
+        if (parts.length === 1) {
+            // Media Queries 5 §2.4.2: in a boolean context a discrete feature is true when its value is not none.
+            return scope.host.anchored(["none"]) ? "false" : "true";
+        }
+        const substituted: Substituted | undefined = this.substitute(this.syntax.trim(tokens.slice(parts[0].length + 1)), { ...scope, random: true });
+        if (substituted === undefined || !this.table.matchesDescriptor("container", "fallback",this.syntax.serialize(this.syntax.trim(substituted.tokens)))) {
+            return "unknown";
+        }
+        const words: Array<string> = substituted.tokens.filter((token: Token) => token.type === tokenTypes.Ident).map((token: Token): string => {
+            const word: string = this.escaping.unescape(token.text);
+            return word.startsWith("--") ? word : this.asciiCase.foldLower(word);
+        });
+        return scope.host.anchored(words) ? "true" : "false";
+    }
+
     private containerTest(unit: ReadonlyArray<Token>, scope: Scope, horizontal: boolean, size?: Size): TriState {
         if (unit[0].type === tokenTypes.LeftParenthesis) {
             const inner: Array<Token> = this.syntax.trim(unit.slice(1, unit.length - 1));
@@ -213,6 +247,9 @@ export class ValueSubstitution {
         }
         if (unit[0].type !== tokenTypes.Function) {
             return "unknown";
+        }
+        if (this.syntax.functionName(unit[0]) === "anchored") {
+            return this.anchoredQuery(this.syntax.trim(unit.slice(1, unit.length - 1)), scope);
         }
         // A scroll-state() query is unknown, like every query about scrolling: a page does not scroll.
         return this.syntax.functionName(unit[0]) === "style" ? this.styleQuery(this.syntax.trim(unit.slice(1, unit.length - 1)), scope) : "unknown";

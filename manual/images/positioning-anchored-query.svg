@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="200" viewBox="0 0 480 200">
+    <g font-family="Helvetica, Arial, sans-serif" font-size="11" text-anchor="middle" fill="#222222">
+        <rect x="120" y="20" width="340" height="110" fill="#ffffff" stroke="#888888" stroke-dasharray="3 3"/>
+        <text x="420" y="36" font-size="9" fill="#555555">containing block</text>
+        <rect x="14" y="62" width="106" height="30" fill="none" stroke="#b03030" stroke-dasharray="4 3"/>
+        <text x="67" y="106" font-size="9" fill="#b03030">left center does not fit</text>
+        <rect x="120" y="62" width="30" height="30" fill="#dbe7f3" stroke="#1d4f7a"/>
+        <rect x="150" y="62" width="106" height="30" fill="#fdf1d6" stroke="#7a4a10"/>
+        <text x="203" y="81">&lt; points left</text>
+        <text x="203" y="106" font-size="9">fallback: right center</text>
+        <rect x="410" y="62" width="30" height="30" fill="#dbe7f3" stroke="#1d4f7a"/>
+        <rect x="304" y="62" width="106" height="30" fill="#fdf1d6" stroke="#7a4a10"/>
+        <text x="357" y="81">points right &gt;</text>
+        <text x="357" y="106" font-size="9">no fallback</text>
+        <text x="240" y="160" font-size="10" fill="#555555">The note on the first mark moved to the right, so the @container rule changes its text.</text>
+        <text x="240" y="176" font-size="10" fill="#555555">The note on the second mark stays on the left and keeps the text of its own rule.</text>
+    </g>
+</svg>

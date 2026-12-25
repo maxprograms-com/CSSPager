@@ -17,7 +17,7 @@ import type { CssValue, FunctionValue, IdentValue } from "../css/values/CssValue
 import { SourceElement } from "../parse/SourceElement.js";
 import type { BoxNode, ElementBox, NamedString, Placement, TextSequence } from "./BoxTree.js";
 import type { Cascade } from "./Cascade.js";
-import type { ComputedStyle, PositionOption } from "./ComputedStyle.js";
+import type { AppliedFallback, ComputedStyle, PositionOption } from "./ComputedStyle.js";
 import { ContentValues } from "./ContentValues.js";
 import type { Counter, CounterChange, CounterSet } from "./CounterScopes.js";
 import type { CrossReferences } from "./CrossReferences.js";
@@ -51,6 +51,7 @@ interface Context {
     copies?: Array<TextSequence>;
     scope?: number;
     size?: Size;
+    fallback?: AppliedFallback;
     formula?: boolean;
     flowing?: string;
 }
@@ -276,7 +277,7 @@ export class BoxBuilder {
                 // "If there is a @position-try rule with the given name", its option; "Otherwise, this value has no effect."
                 const tried: Map<string, DeclaredValue> | undefined = this.cascade.positionOption(element, holds, dashed, pseudoElement);
                 if (tried !== undefined) {
-                    options.push({ style: this.computer.compute(StyleComputer.input(tried, this.viewport, candidates, parent, root, element, pseudoElement)), tactics });
+                    options.push({ style: this.computer.compute(StyleComputer.input(tried, this.viewport, candidates, parent, root, element, pseudoElement)), tactics, name: dashed });
                 }
             }
         }
@@ -288,6 +289,9 @@ export class BoxBuilder {
             const container: QueryContainer = { element: context.element, style: context.style };
             if (context.size !== undefined) {
                 container.size = context.size;
+            }
+            if (context.fallback !== undefined) {
+                container.fallback = context.fallback;
             }
             if (context.parent !== undefined) {
                 container.parent = context.parent.style;
@@ -478,6 +482,16 @@ export class BoxBuilder {
             }
             this.deferrals.set(first, deferral);
         }
+        if (first.kind === "box" && !replaced && this.displays.isAnchoredContainer(style.values)) {
+            first.anchoredContainer = true;
+            if (!deferred) {
+                const source: Deferral = { context, display, depth };
+                if (items !== undefined) {
+                    source.items = items;
+                }
+                this.deferrals.set(first, source);
+            }
+        }
         if ((this.firstLetterRules || this.firstLineRules) && !replaced && first.kind === "box" && this.displays.isBlockContainer(display)) {
             this.registerFirstLetter(first, context);
             this.registerFirstLine(first, context);
@@ -661,6 +675,37 @@ export class BoxBuilder {
             return false;
         }
         context.size = horizontal ? { width: inlineSize, height: block } : { width: block, height: inlineSize };
+        this.rebuild(box, deferral);
+        return true;
+    }
+
+    anchoredContents(box: ElementBox, applied?: AppliedFallback): boolean {
+        // CSS Anchor Positioning 2 §2.1: the descendants of an anchored container are styled by the position option that applies to it.
+        const deferral: Deferral | undefined = this.deferrals.get(box);
+        if (deferral === undefined) {
+            return false;
+        }
+        const context: Context = deferral.context;
+        const known: AppliedFallback | undefined = context.fallback;
+        if (known === applied || (known !== undefined && applied !== undefined && known.name === applied.name && known.area === applied.area
+            && known.containing === applied.containing && known.own === applied.own && known.tactics.join(" ") === applied.tactics.join(" "))) {
+            return false;
+        }
+        if (applied === undefined) {
+            delete context.fallback;
+        } else {
+            context.fallback = applied;
+        }
+        // A size container that layout has not sized yet has no contents to build again.
+        if (box.queryContainer === true && context.size === undefined) {
+            return false;
+        }
+        this.rebuild(box, deferral);
+        return true;
+    }
+
+    private rebuild(box: ElementBox, deferral: Deferral): void {
+        const context: Context = deferral.context;
         this.forget(box.children);
         const previous: CounterSet = this.previous;
         const pending: Array<NamedString> = this.pendingStrings;
@@ -692,7 +737,6 @@ export class BoxBuilder {
         this.pendingStrings = pending;
         this.content.quoteDepth = depth;
         this.linkCalls();
-        return true;
     }
 
     fragmentOf(box: ElementBox, number: number, prepare: (variant: ElementBox) => void): ElementBox | null {
@@ -745,6 +789,14 @@ export class BoxBuilder {
         const legacy: ComputedStyle | undefined = this.legacyBox(source.context);
         if (legacy !== undefined) {
             this.clamp(variant, legacy);
+        }
+        if (this.displays.isAnchoredContainer(style.values)) {
+            variant.anchoredContainer = true;
+            const deferral: Deferral = { context, display: source.display, depth: source.depth };
+            if (source.items !== undefined) {
+                deferral.items = source.items;
+            }
+            this.deferrals.set(variant, deferral);
         }
         prepare(variant);
         variants.set(number, variant);

@@ -28,4 +28,13 @@ export interface PositionOption {
     style: ComputedStyle;
     tactics: ReadonlyArray<string>;
     area?: CssValue;
+    name?: string;
+}
+
+export interface AppliedFallback {
+    name?: string;
+    tactics: ReadonlyArray<string>;
+    area?: CssValue;
+    containing: number;
+    own: number;
 }

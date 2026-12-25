@@ -33,7 +33,7 @@ import { BoxContents } from "../pdf/BoxContents.js";
 import type { ElementBox } from "../pdf/BoxTree.js";
 import { Cascade } from "../pdf/Cascade.js";
 import type { ColorProfiles } from "../pdf/ColorProfiles.js";
-import type { ComputedStyle } from "../pdf/ComputedStyle.js";
+import type { AppliedFallback, ComputedStyle } from "../pdf/ComputedStyle.js";
 import { CounterStyles } from "../pdf/CounterStyles.js";
 import { CrossReferences } from "../pdf/CrossReferences.js";
 import { FirstLetterBoxes } from "../pdf/FirstLetterBoxes.js";
@@ -278,6 +278,8 @@ export class SvgForeignContent {
         layout.fragments = (box: ElementBox, number: number): ElementBox | null => builder.fragmentOf(box, number, (variant: ElementBox): void => {
             this.contents.prepare(whiteSpace, letters, base.text, variant);
         });
+        layout.anchorContents = (box: ElementBox, applied?: AppliedFallback): boolean =>
+            this.contents.anchoredContents(builder, whiteSpace, letters, base.text, box, applied);
         const shapes: ImagePainter = new ImagePainter(images, new BoxSizes((): number | undefined => undefined), this.document, base.colors);
         shapes.elements = base.elements;
         layout.shapeImages = (value: CssValue, style: ComputedStyle, width: number, height: number): ImageAlpha | undefined => shapes.alpha(value, style, width, height);

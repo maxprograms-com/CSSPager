@@ -119,6 +119,7 @@ const PROSE_GRAMMARS: ReadonlyMap<string, readonly [string, string]> = new Map<s
     ["css-page-floats-3 float", ["block-start | block-end | inline-start | inline-end | snap-block | snap-inline | left | right | top | bottom | none",
         "block-start | block-end | inline-start | inline-end | snap-block | snap-block( <length>{1,2} [ , [ start | end | near ] ]? ) | snap-inline"
         + " | snap-inline( <length>{1,2} [ , [ left | right | near ] ]? ) | left | right | top | bottom | none"]],
+    ["css-conditional-5 container-type", ["normal | [ [ size | inline-size ] || scroll-state ]", "normal | [ [ size | inline-size ] || scroll-state || anchored ]"]],
     ["SVG2 path-length", ["none | <length> [0,\u221E]", "none | <length [0,\u221E]>"]],
     ["SVG2 vector-effect", ["none | non-scaling-stroke | non-scaling-size | non-rotation | fixed-position",
         "none | [ non-scaling-stroke || non-scaling-size || non-rotation || fixed-position ]"]],

@@ -9,4 +9,5 @@
     <keydef keys="ch-named-strings" href="tasks/named-strings.dita"/>
     <keydef keys="ch-links" href="tasks/links.dita"/>
     <keydef keys="ch-conditional-rules" href="tasks/conditional-rules.dita"/>
+    <keydef keys="ch-positioning" href="tasks/positioning.dita"/>
 </map>

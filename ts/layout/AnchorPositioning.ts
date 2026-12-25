@@ -59,7 +59,7 @@ export class AnchorPositioning {
         this.sizes = sizes;
     }
 
-    area(value: CssValue | undefined, frame: number, own: number): Area | undefined {
+    area(value: CssValue | undefined, frame: number, own: number, query: boolean = false): Area | undefined {
         // CSS Anchor Positioning 1 §3.1.2: a pair of keywords selects the rows and columns of the grid, flow-relative ones in the writing mode of the
         // containing block or, the self-* ones, of the box; an ambiguous keyword takes the axis the other one leaves, the block axis first.
         if (value === undefined || (value.kind === "ident" && value.lower === "none")) {
@@ -78,7 +78,8 @@ export class AnchorPositioning {
         if (words.length === 1) {
             // "If only a single keyword is given, it behaves as if the second keyword is span-all if the given keyword is unambigous about its
             // axis; otherwise, it behaves as if the given keyword was repeated."
-            words.push(words[0].axis === undefined ? words[0] : { kind: "all", self: false });
+            // CSS Anchor Positioning 2 §2.3.1: in a query "implicit 'any'" takes the axis that an unambiguous keyword leaves.
+            words.push(words[0].axis === undefined ? words[0] : { kind: query ? "any" : "all", self: false });
         }
         let first: string | undefined = words[0].axis === undefined ? undefined : this.cbAxis(words[0].axis, frame, own);
         let second: string | undefined = words[1].axis === undefined ? undefined : this.cbAxis(words[1].axis, frame, own);
@@ -104,6 +105,9 @@ export class AnchorPositioning {
         }
         if (keyword === "span-all") {
             return { kind: "all", self: false };
+        }
+        if (keyword === "any") {
+            return { kind: "any", self: false };
         }
         const span: boolean = keyword.startsWith("span-");
         let base: string = span ? keyword.slice(5) : keyword;
@@ -145,6 +149,8 @@ export class AnchorPositioning {
                 return [1, 1];
             case "all":
                 return [0, 2];
+            case "any":
+                return [-1, -1];
             case "start":
                 tracks = [0, 0];
                 break;

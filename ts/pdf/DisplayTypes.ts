@@ -205,6 +205,8 @@ export class DisplayTypes {
         for (const keyword of this.keywords(values["container-type"])) {
             if (keyword === "size" || keyword === "inline-size") {
                 flags |= DisplayTypes.STYLE_CONTAINMENT | DisplayTypes.SIZE_QUERIES | this.containmentOf(keyword);
+            } else if (keyword === "anchored") {
+                flags |= DisplayTypes.STYLE_CONTAINMENT;
             }
         }
         if (flags === 0 || display.box !== undefined) {
@@ -225,6 +227,10 @@ export class DisplayTypes {
             flags &= ~(DisplayTypes.SIZE_CONTAINMENT | DisplayTypes.INLINE_SIZE_CONTAINMENT | DisplayTypes.SIZE_QUERIES);
         }
         return flags;
+    }
+
+    isAnchoredContainer(values: Readonly<Record<string, CssValue>>): boolean {
+        return this.keywords(values["container-type"]).includes("anchored");
     }
 
     isTransformable(display: DisplayType, replaced: boolean): boolean {
