@@ -371,7 +371,22 @@ teaser {
                             <alt>Two boxes of the same size side by side. The first holds four lines of text and the second holds the two lines that did not fit.</alt>
                         </image>
                     </fig>
+                    <p>The boxes of a float, a flex item, a grid item, an inline block, an absolutely positioned element and a table cell go on in the same way. The new box is one more float, item, inline block or cell, placed after the first one. An absolutely positioned box takes the same position as the first one, so give it its own with <codeph>::nth-fragment()</codeph>:</p>
                 </info>
+                <stepxmp>
+                    <pre outputclass="language-css21">card {
+    display: block;
+    position: absolute;
+    top: 0;
+    continue: fragments;
+    width: 50px;
+    height: 24px;
+}
+card::nth-fragment(2) {
+    left: 60px;
+}
+</pre>
+                </stepxmp>
             </step>
             <step id="size-with-containment">
                 <cmd>Give a size to a box that ignores its content</cmd>

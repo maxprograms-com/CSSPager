@@ -455,8 +455,8 @@ export class BoxBuilder {
         this.assignStrings(boxes, strings === undefined ? leading : (leading === undefined ? strings : [...leading, ...strings]));
         this.keepState(boxes, counters, start);
         const first: BoxNode = boxes[0];
-        if (this.fragmentRules && !deferred && first.kind === "box" && !replaced && this.displays.isBlockContainer(display) && !first.replaced
-            && this.fragmentsInto(context, style)) {
+        if (this.fragmentRules && !deferred && first.kind === "box" && !replaced
+            && (this.displays.isBlockContainer(display) || this.displays.isItemContainer(display)) && !first.replaced && this.fragmentsInto(context, style)) {
             const source: Deferral = { context, display, depth };
             if (items !== undefined) {
                 source.items = items;

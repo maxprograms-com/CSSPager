@@ -22,11 +22,14 @@ import type { AlignedLine } from "./CharacterAlignment.js";
 import { CharacterAlignment } from "./CharacterAlignment.js";
 import { ContentAlignment } from "./ContentAlignment.js";
 import type { BoxFragment, BreakToken, CollapsedBorders, EdgeSource, LineFragment, ObjectArea, Sides } from "./Fragment.js";
+import { FragmentChain } from "./FragmentChain.js";
 
 interface Slot {
     cell: ElementBox;
     row: number;
     column: number;
+    source: ElementBox;
+    number: number;
 }
 
 interface Grid {
@@ -66,6 +69,7 @@ export class TableLayout {
     private readonly host: BlockLayout;
     private readonly sizes: BoxSizes;
     private readonly grids: WeakMap<ElementBox, Grid> = new WeakMap<ElementBox, Grid>();
+    private readonly chains: WeakMap<ElementBox, FragmentChain> = new WeakMap<ElementBox, FragmentChain>();
     private readonly alignment: ContentAlignment = new ContentAlignment();
     private readonly characters: CharacterAlignment = new CharacterAlignment();
     private gridWidth?: number;
@@ -137,6 +141,10 @@ export class TableLayout {
         const grid: Grid = this.structure(box);
         const sizes: UsedSizes = this.sizes.of(box.style);
         const tracks: readonly [Float64Array, Float64Array] = this.tracks(box, grid);
+        const collapse: boolean = this.collapses(box);
+        if (this.chained(box, grid, (slot: Slot): number => tracks[1][slot.column], collapse)) {
+            return this.intrinsic(box);
+        }
         const edges: number = this.tableEdges(box, grid, sizes, BoxSizes.INLINE_START) + this.tableEdges(box, grid, sizes, BoxSizes.INLINE_END);
         const live: number = this.liveColumns(grid);
         const outer: number = edges + this.spacing(box)[0] * (live === 0 ? 0 : live + 1);
@@ -195,7 +203,8 @@ export class TableLayout {
             content[1] += tracks[1][column];
         }
         const given: number | undefined = this.preferred(sizes, content, inlineEdges, containerInline);
-        let outer: number = this.gridWidth ?? Math.max(content[0], given ?? this.automatic(sizes, content, inlineEdges, containerInline));
+        const wrapped: number | undefined = this.gridWidth;
+        let outer: number = wrapped ?? Math.max(content[0], given ?? this.automatic(sizes, content, inlineEdges, containerInline));
         delete this.gridWidth;
         const widths: Float64Array = this.isFixed(box) ?this.fixedWidths(box, grid, outer - inlineEdges - gaps) : this.distributed(box, tracks, outer - inlineEdges - gaps);
         // CSS Line Grid 1 §3.2: "The resulting table must not exceed its original measure if it had a non-auto measure", and with an auto one
@@ -208,6 +217,13 @@ export class TableLayout {
             offsets[column + 1] = offsets[column] + widths[column] + (collapsedColumns[column] === 1 ? 0 : spacing[0]);
         }
         const rowsInline: number = live === 0 ? 0 : offsets[grid.count] - spacing[0];
+        if (this.chained(box, grid, (slot: Slot): number => offsets[slot.column + 1] - offsets[slot.column] - spacing[0], collapse)) {
+            // The new cells are new columns, so the widths are found again.
+            if (wrapped !== undefined) {
+                this.gridWidth = wrapped;
+            }
+            return this.layout(box, containerInline, containerBlock, space, incoming, origin);
+        }
         this.aligned(grid, offsets, spacing[0]);
         const fragmenting: boolean = space !== undefined && this.host.isFragmenting();
         const room: number = space ?? Number.POSITIVE_INFINITY;
@@ -401,6 +417,37 @@ export class TableLayout {
             fragment.baseline = lastBaseline;
         }
         return fragment;
+    }
+
+    private chain(box: ElementBox): FragmentChain {
+        let chain: FragmentChain | undefined = this.chains.get(box);
+        if (chain === undefined) {
+            chain = new FragmentChain(this.host);
+            this.chains.set(box, chain);
+        }
+        return chain;
+    }
+
+    private chained(box: ElementBox, grid: Grid, width: (slot: Slot) => number, collapse: boolean): boolean {
+        // CSS Overflow 4 Appendix A: what a cell leaves over goes into one more cell of its row, which is found by laying it out.
+        const chain: FragmentChain = this.chain(box);
+        const tableFrame: number = this.sizes.frame(box.style);
+        const hidden: Uint8Array = this.hiddenColumns(grid);
+        for (const origins of grid.cells) {
+            for (const slot of origins) {
+                if (hidden[slot.column] === 1 || !chain.follows(slot.source)) {
+                    continue;
+                }
+                const edges: [number, number, number, number] | undefined = collapse ? this.cellBorders(grid, slot) : undefined;
+                chain.record(slot.source, slot.number, this.host.cell(slot.cell, tableFrame, width(slot), edges, undefined, chain.start(slot.source, slot.number)));
+            }
+        }
+        if (!chain.grow()) {
+            return false;
+        }
+        this.grids.delete(box);
+        this.forget();
+        return true;
     }
 
     private shareHeight(grid: Grid, rows: ReadonlyArray<BoxFragment>, indexes: ReadonlyArray<number>, tableHeight: number, excess: number): number {
@@ -655,10 +702,15 @@ export class TableLayout {
             const width: number = disappears ? 0 : offsets[slot.column + 1] - offsets[slot.column] - gap;
             const edges: [number, number, number, number] | undefined = collapse ? this.cellBorders(grid, slot) : undefined;
             const resuming: BreakToken | undefined = incoming?.parallel?.[position];
+            const from: BreakToken | undefined = resuming ?? this.chain(grid.table).start(slot.source, slot.number);
             // CSS Fragmentation 4 §2.1: the contents of the cells of a row are parallel flows, each breaking on its own;
             // a cell that ended before the break continues as an empty fragment.
-            const fragment: BoxFragment = space === undefined ? this.host.cell(cell, tableFrame, width, edges, undefined, resuming)
-                : this.host.parallel((): BoxFragment => this.host.cell(cell, tableFrame, width, edges, space, resuming), resuming);
+            const fragment: BoxFragment = space === undefined ? this.host.cell(cell, tableFrame, width, edges, undefined, from)
+                : this.host.parallel((): BoxFragment => this.host.cell(cell, tableFrame, width, edges, space, from), resuming);
+            // A cell that ended at its own limit is not one that the page broke.
+            if (fragment.token?.continues === true) {
+                delete fragment.token;
+            }
             if (space !== undefined) {
                 broken = broken || fragment.token !== undefined;
                 appeal = Math.min(appeal, this.host.breakAppeal(fragment.token));
@@ -1002,7 +1054,7 @@ export class TableLayout {
                 }
             }
         }
-        this.form(grid);
+        this.form(grid, this.chain(box));
         grid.count = Math.max(grid.count, grid.declared);
         this.fillMissing(grid);
         this.grids.set(box, grid);
@@ -1021,18 +1073,20 @@ export class TableLayout {
                     kind: "box", style, display: MISSING_CELL, placement: "in-flow", replaced: false, hasStartEdge: true, hasEndEdge: true,
                     usedPage: row.usedPage, startPage: row.usedPage, endPage: row.usedPage, children: []
                 };
-                grid.cells[index].push({ cell, row: index, column });
+                grid.cells[index].push({ cell, row: index, column, source: cell, number: 1 });
             }
         }
     }
 
-    private form(grid: Grid): void {
+    private form(grid: Grid, chain: FragmentChain): void {
         // CSS Tables 3 §3.3.1: "There is no way to specify the span of a cell in css", so each cell takes the next column of its row.
         for (let row: number = 0; row < grid.rows.length; row++) {
             const origins: Array<Slot> = [];
             for (const node of grid.rows[row].children) {
                 if (node.kind === "box" && node.placement === "in-flow" && node.display.internal === "table-cell") {
-                    origins.push({ cell: node, row, column: origins.length });
+                    for (const [cell, number] of chain.boxes(node)) {
+                        origins.push({ cell, row, column: origins.length, source: node, number });
+                    }
                 }
             }
             grid.cells.push(origins);
@@ -1243,7 +1297,7 @@ export class TableLayout {
                 }
                 const width: number = offsets[slot.column + 1] - offsets[slot.column] - gap;
                 const edges: [number, number, number, number] | undefined = collapse ? this.cellBorders(grid, slot) : undefined;
-                const fragment: BoxFragment = this.host.cell(slot.cell, frame, width, edges);
+                const fragment: BoxFragment = this.host.cell(slot.cell, frame, width, edges, undefined, this.chain(grid.table).start(slot.source, slot.number));
                 const line: AlignedLine | undefined = this.characters.measure(fragment, character);
                 if (line === undefined) {
                     continue;

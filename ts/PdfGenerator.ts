@@ -441,7 +441,9 @@ export class PdfGenerator {
         const layout: BlockLayout = new BlockLayout(input.metrics, text, images, (box: ElementBox, inlineSize: number, blockSize?: number): boolean =>
             this.contents.containerContents(boxBuilder, whiteSpace, letters as FirstLetterBoxes, text, box, inlineSize, blockSize));
         layout.fragments = (box: ElementBox, number: number): ElementBox | null => boxBuilder.fragmentOf(box, number, (variant: ElementBox): void => {
-            this.contents.prepare(whiteSpace, letters as FirstLetterBoxes, text, variant);
+            // The side of the first page asks for the break values of fragment boxes before the whole tree is prepared.
+            letters = letters ?? new FirstLetterBoxes(boxBuilder, whiteSpace);
+            this.contents.prepare(whiteSpace, letters, text, variant);
         });
         // CSS Shapes 1 §6.1: shape-outside takes the alpha of any <image>, which the painter of images computes for gradients and cross-fades too.
         const shapes: ImagePainter = new ImagePainter(images, new BoxSizes((): number | undefined => undefined), document, colors);

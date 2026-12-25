@@ -10,7 +10,7 @@ An item is documented when a table row in a DITA topic of the manual ([CSSPager.
 
 Features that do not apply to PDF output (those that need time, interaction, scrolling or speech) are not listed.
 
-The inventory has 113 selectors, 636 properties, 37 at-rules, and 94 descriptors.
+The inventory has 113 selectors, 637 properties, 37 at-rules, and 94 descriptors.
 
 The inventory follows the code. When a selector, property, at-rule, or descriptor is added to or removed from the code, its line is added to or removed from this file.
 
@@ -1080,7 +1080,7 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 
 ### CSS Overflow 4 (css-overflow-4)
 
-- [ ] -webkit-line-clamp
+- [x] -webkit-line-clamp
 - [x] block-ellipsis
 - [x] continue
 - [x] line-clamp
@@ -1096,6 +1096,10 @@ Each selector, combinator, pseudo-class, and pseudo-element that [SelectorCompil
 - [x] overflow-clip-margin-left
 - [x] overflow-clip-margin-right
 - [x] overflow-clip-margin-top
+
+### Compatibility Standard (compat)
+
+- [x] -webkit-box-orient
 
 ### CSS Transforms 1 (css-transforms-1)
 

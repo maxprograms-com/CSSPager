@@ -17,6 +17,7 @@ import type { FlexResult } from "./FlexLayout.js";
 import type { UsedSizes } from "./BoxSizes.js";
 import { BoxSizes } from "./BoxSizes.js";
 import type { BoxFragment, BreakToken, GapRule } from "./Fragment.js";
+import { FragmentChain } from "./FragmentChain.js";
 import { ItemBreaks } from "./ItemBreaks.js";
 import type { Breakable } from "./ItemBreaks.js";
 import { ItemFlow } from "./ItemFlow.js";
@@ -86,6 +87,10 @@ interface GridItem {
     offset: number;
     outer: number;
     extra: number;
+    chain: FragmentChain;
+    source: ElementBox;
+    number: number;
+    key: number;
 }
 
 const OUT_OF_FLOW: ReadonlySet<string> = new Set<string>(["absolute", "fixed"]);
@@ -140,6 +145,17 @@ export class GridLayout {
     }
 
     layout(box: ElementBox, left: UsedSizes, whole: UsedSizes, inlineSize: number, room?: number, incoming?: BreakToken): FlexResult {
+        const chain: FragmentChain = new FragmentChain(this.host);
+        for (; ;) {
+            const result: FlexResult | undefined = this.attempt(box, left, whole, inlineSize, room, incoming, chain);
+            if (result !== undefined) {
+                return result;
+            }
+        }
+    }
+
+    private attempt(box: ElementBox, left: UsedSizes, whole: UsedSizes, inlineSize: number, room: number | undefined, incoming: BreakToken | undefined,
+        chain: FragmentChain): FlexResult | undefined {
         // CSS Grid 1 §7 to §12: the explicit grid, the placement of the items, the sizes of the tracks, and the alignment of the items in their grid areas.
         // A grid that goes on is laid out as the whole that it was; lanes stacked in the block axis place what is left in the size that is left.
         const sizes: UsedSizes = this.lanesBox(box) && !this.orientation(box) ? left : whole;
@@ -148,9 +164,12 @@ export class GridLayout {
         const blockSize: number | undefined = sizes.blockSize === undefined ? undefined : this.clamped(sizes.blockSize, sizes.minBlockSize, sizes.maxBlockSize);
         const items: Array<GridItem> = [];
         const outside: Array<ElementBox> = [];
-        this.collect(box, frame, inlineSize, items, outside);
+        this.collect(box, frame, inlineSize, items, outside, chain);
         if (this.lanesBox(box)) {
             const stacked: FlexResult = this.lanes(box, sizes, inlineSize, blockSize, frame, items, room, incoming);
+            if (chain.grow()) {
+                return undefined;
+            }
             if (incoming === undefined) {
                 this.outsiders(outside, sizes, inlineSize, stacked.extent, stacked.children);
             }
@@ -174,10 +193,10 @@ export class GridLayout {
         let rowItems: Array<GridItem> = this.fitted(items, columnTracks, columnGap, rowGap, frame);
         this.sizeRows(rowTracks, rowItems, blockSize, rowGap, rowContent, frame, inherited?.rows !== undefined, sizes);
         // CSS Grid 2 §12.1 steps 3 and 4: the columns, and then the rows, once more when the row sizes change a min-content contribution.
-        const heights: Map<ElementBox, number> = new Map<ElementBox, number>(rowItems.map((item: GridItem): [ElementBox, number] =>
-            [item.box, this.span(rowTracks, item.rows, rowGap)]));
+        const heights: Map<GridItem, number> = new Map<GridItem, number>(rowItems.map((item: GridItem): [GridItem, number] =>
+            [item, this.span(rowTracks, item.rows, rowGap)]));
         if (this.flattened(items, false).some((item: GridItem): boolean =>
-            Math.abs(this.host.intrinsic(item.box, heights.get(item.box) ?? blockSize)[0] - this.host.intrinsic(item.box, blockSize)[0]) > TOLERANCE)) {
+            Math.abs(this.host.intrinsic(item.box, heights.get(item) ?? blockSize)[0] - this.host.intrinsic(item.box, blockSize)[0]) > TOLERANCE)) {
             this.sizeColumns(columnTracks, this.flattened(items, false), inlineSize, columnGap, columnContent, blockSize, inherited?.columns !== undefined, undefined, heights);
             rowItems = this.fitted(items, columnTracks, columnGap, rowGap, frame);
             this.sizeRows(rowTracks, rowItems, blockSize, rowGap, rowContent, frame, inherited?.rows !== undefined, sizes);
@@ -194,6 +213,9 @@ export class GridLayout {
         const rowOffsets: Array<number> = this.offsets(rowTracks, rowGap, used, rowContent, values["align-content"]);
         const children: Array<BoxFragment> = [];
         this.position(items, columnTracks, rowTracks, columnOffsets, rowOffsets, columnGap, rowGap, frame, children);
+        if (chain.grow()) {
+            return undefined;
+        }
         if (incoming === undefined) {
             this.outsiders(outside, sizes, inlineSize, used, children);
             this.anchored(outside, box, sizes, [columns, rows], [columnOffsets, rowOffsets], [columnGap, rowGap], [-Math.min(grid[0], 0), -Math.min(grid[2], 0)], inlineSize, used);
@@ -220,7 +242,7 @@ export class GridLayout {
         // CSS Grid 2 §13: the break values of the items are those of their rows, and those of the first and last row are the container's.
         const values: Readonly<Record<string, CssValue>> = box.style.values;
         const items: Array<GridItem> = [];
-        this.collect(box, this.sizes.frame(box.style), undefined, items, []);
+        this.collect(box, this.sizes.frame(box.style), undefined, items, [], new FragmentChain(this.host));
         if (this.lanesBox(box) || items.length === 0) {
             return [];
         }
@@ -407,7 +429,7 @@ export class GridLayout {
         const kept: Map<number, BoxFragment> = this.breaks.cut([rows], result, room, incoming);
         const areas: Array<readonly [BoxFragment, number, number]> = [];
         for (const item of items) {
-            const fragment: BoxFragment | undefined = kept.get(item.index);
+            const fragment: BoxFragment | undefined = kept.get(item.key);
             if (fragment !== undefined) {
                 item.fragment = fragment;
                 areas.push([fragment, item.rows[0], item.columns[0]]);
@@ -426,9 +448,16 @@ export class GridLayout {
             : this.clamped(item.sizes.blockSize, item.sizes.minBlockSize, item.sizes.maxBlockSize) + edges;
         const stretched: boolean = item.sizes.blockSize === undefined && this.stretches(item) && before !== undefined && after !== undefined;
         return {
-            key: item.index, box: item.box, fragment, after: after ?? 0, stretched,
-            lay: (space: number | undefined, token: BreakToken | undefined): BoxFragment => this.host.parallel((): BoxFragment =>
-                this.host.item(item.box, frame, item.inlineSize, blockSize, margins, false, room === undefined ? undefined : space, token), token)
+            key: item.key, box: item.box, fragment, after: after ?? 0, stretched,
+            lay: (space: number | undefined, token: BreakToken | undefined): BoxFragment => {
+                const laid: BoxFragment = this.host.parallel((): BoxFragment => this.host.item(item.box, frame, item.inlineSize, blockSize, margins, false,
+                    room === undefined ? undefined : space, token ?? item.chain.start(item.source, item.number)), token);
+                // A box that ended at its own limit is not a box that the page broke.
+                if (laid.token?.continues === true) {
+                    delete laid.token;
+                }
+                return laid;
+            }
         };
     }
 
@@ -488,7 +517,7 @@ export class GridLayout {
             return undefined;
         }
         const inner: Array<GridItem> = [];
-        this.collect(item.box, this.sizes.frame(item.box.style), undefined, inner, []);
+        this.collect(item.box, this.sizes.frame(item.box.style), undefined, inner, [], new FragmentChain(this.host));
         const columnCount: number = item.columns[1] - item.columns[0];
         const rowCount: number = item.rows[1] - item.rows[0];
         const areaValue: CssValue | undefined = values["grid-template-areas"];
@@ -543,7 +572,7 @@ export class GridLayout {
             return undefined;
         }
         const inner: Array<GridItem> = [];
-        this.collect(item.box, this.sizes.frame(item.box.style), undefined, inner, []);
+        this.collect(item.box, this.sizes.frame(item.box.style), undefined, inner, [], new FragmentChain(this.host));
         const lines: Lines = this.expand(template, undefined, 0, new Array<number>(count).fill(0));
         const edge: (side: number) => number = (side: number): number => this.sizes.edges(item.sizes, side) + (this.margin(item, side) ?? 0);
         const result: Array<GridItem> = [];
@@ -609,7 +638,27 @@ export class GridLayout {
         const frame: number = this.sizes.frame(box.style);
         const items: Array<GridItem> = [];
         const outside: Array<ElementBox> = [];
-        this.collect(box, frame, undefined, items, outside);
+        const chain: FragmentChain = new FragmentChain(this.host);
+        this.collect(box, frame, undefined, items, outside, chain);
+        // CSS Regions 1 §7.2.1: the intrinsic sizes are those of the whole content, so every box that it takes is made first.
+        for (; ;) {
+            for (const item of items) {
+                if (!chain.follows(item.source)) {
+                    continue;
+                }
+                const edges: number = this.sizes.edges(item.sizes, BoxSizes.BLOCK_START) + this.sizes.edges(item.sizes, BoxSizes.BLOCK_END);
+                const given: number | undefined = item.sizes.blockSize === undefined ? undefined
+                    : this.clamped(item.sizes.blockSize, item.sizes.minBlockSize, item.sizes.maxBlockSize) + edges;
+                chain.record(item.source, item.number, this.host.item(item.box, frame, this.host.intrinsic(item.box, blockBasis)[1], given, [0, 0, 0, 0], true,
+                    undefined, chain.start(item.source, item.number)));
+            }
+            if (!chain.grow()) {
+                break;
+            }
+            items.length = 0;
+            outside.length = 0;
+            this.collect(box, frame, undefined, items, outside, chain);
+        }
         if (this.lanesBox(box)) {
             return this.lanesIntrinsic(box, items, blockBasis);
         }
@@ -656,7 +705,7 @@ export class GridLayout {
         return value === undefined || value.kind === "ident" ? 0 : Math.max(0, this.sizes.pixels(value, basis));
     }
 
-    private collect(box: ElementBox, frame: number, inlineSize: number | undefined, items: Array<GridItem>, outside: Array<ElementBox>): void {
+    private collect(box: ElementBox, frame: number, inlineSize: number | undefined, items: Array<GridItem>, outside: Array<ElementBox>, chain: FragmentChain): void {
         const values: Readonly<Record<string, CssValue>> = box.style.values;
         let index: number = 0;
         for (const node of box.children) {
@@ -667,24 +716,28 @@ export class GridLayout {
                 outside.push(node);
                 continue;
             }
-            const itemFrame: number = this.sizes.frame(node.style);
-            const orthogonal: boolean = this.sizes.isOrthogonal(frame, itemFrame);
-            // A percentage height refers to the grid area, which is not known until the rows are sized.
-            const own: UsedSizes = orthogonal ? this.sizes.of(node.style, undefined, inlineSize, inlineSize) : this.sizes.of(node.style, inlineSize);
-            const style: Readonly<Record<string, CssValue>> = node.style.values;
-            const order: CssValue | undefined = style["order"];
-            const justify: [string, boolean] = this.self(style["justify-self"], values["justify-items"]);
-            const align: [string, boolean] = this.self(style["align-self"], values["align-items"]);
-            justify[0] = this.sided(this.own(justify[0], "inline", frame, itemFrame), frame);
-            align[0] = this.own(align[0], "block", frame, itemFrame);
-            items.push({
-                box: node, sizes: orthogonal ? this.sizes.contained(own, frame, itemFrame) : own, orthogonal, order: order !== undefined && order.kind === "number" ? Math.trunc(order.value) : 0,
-                index: index++, rows: [0, 1], columns: [0, 1], rowEdges: [this.edge(style["grid-row-start"]), this.edge(style["grid-row-end"])],
-                columnEdges: [this.edge(style["grid-column-start"]), this.edge(style["grid-column-end"])], placed: false, inlineAlign: justify[0], blockAlign: align[0],
-                inlineSafe: justify[1], blockSafe: align[1], inlineSize: 0, span: 1, offset: 0, outer: 0, extra: 0
-            });
+            for (const [variant, number] of chain.boxes(node)) {
+                const itemFrame: number = this.sizes.frame(variant.style);
+                const orthogonal: boolean = this.sizes.isOrthogonal(frame, itemFrame);
+                // A percentage height refers to the grid area, which is not known until the rows are sized.
+                const own: UsedSizes = orthogonal ? this.sizes.of(variant.style, undefined, inlineSize, inlineSize) : this.sizes.of(variant.style, inlineSize);
+                const style: Readonly<Record<string, CssValue>> = variant.style.values;
+                const order: CssValue | undefined = style["order"];
+                const justify: [string, boolean] = this.self(style["justify-self"], values["justify-items"]);
+                const align: [string, boolean] = this.self(style["align-self"], values["align-items"]);
+                justify[0] = this.sided(this.own(justify[0], "inline", frame, itemFrame), frame);
+                align[0] = this.own(align[0], "block", frame, itemFrame);
+                items.push({
+                    box: variant, sizes: orthogonal ? this.sizes.contained(own, frame, itemFrame) : own, orthogonal, order: order !== undefined && order.kind === "number" ? Math.trunc(order.value) : 0,
+                    index, rows: [0, 1], columns: [0, 1], rowEdges: [this.edge(style["grid-row-start"]), this.edge(style["grid-row-end"])],
+                    columnEdges: [this.edge(style["grid-column-start"]), this.edge(style["grid-column-end"])], placed: false, inlineAlign: justify[0], blockAlign: align[0],
+                    inlineSafe: justify[1], blockSafe: align[1], inlineSize: 0, span: 1, offset: 0, outer: 0, extra: 0,
+                    chain, source: node, number, key: index + box.children.length * (number - 1)
+                });
+            }
+            index++;
         }
-        items.sort((first: GridItem, second: GridItem): number => first.order - second.order || first.index - second.index);
+        items.sort((first: GridItem, second: GridItem): number => first.order - second.order || first.index - second.index || first.number - second.number);
     }
 
     private own(keyword: string, axis: string, frame: number, itemFrame: number): string {
@@ -1490,7 +1543,8 @@ export class GridLayout {
             } else {
                 this.passDown(this.at(item, line, false), tracks, undefined, columnGap, rowGap);
             }
-            const fragment: BoxFragment = this.host.item(item.box, frame, item.inlineSize, given, margins, false);
+            const fragment: BoxFragment = this.host.item(item.box, frame, item.inlineSize, given, margins, false, undefined, item.chain.start(item.source, item.number));
+            item.chain.record(item.source, item.number, fragment);
             item.fragment = fragment;
             return Math.max(0, byRows ? fragment.inlineSize + margins[1] + margins[3] : fragment.blockSize + margins[0] + margins[2]);
         };
@@ -1505,16 +1559,16 @@ export class GridLayout {
         if (fragmenting && !byRows) {
             // CSS Grid 3 §7.1: each track is fragmented on its own; a broken item "retains its placement in the grid axis for all its
             // fragments", and a pushed one "is placed again by the next grid container fragment".
-            const broken: (item: GridItem) => boolean = (item: GridItem): boolean => tokens[item.index] !== undefined && tokens[item.index]?.ended !== true;
-            const pending: Array<GridItem> = [...items.filter(broken), ...items.filter((item: GridItem): boolean => tokens[item.index] === undefined)];
+            const broken: (item: GridItem) => boolean = (item: GridItem): boolean => tokens[item.key] !== undefined && tokens[item.key]?.ended !== true;
+            const pending: Array<GridItem> = [...items.filter(broken), ...items.filter((item: GridItem): boolean => tokens[item.key] === undefined)];
             for (const item of pending.filter(broken)) {
-                const lane: number = tokens[item.index]?.lane ?? 0;
+                const lane: number = tokens[item.key]?.lane ?? 0;
                 item.placed = true;
                 item.columns = [lane, lane + Math.min(item.span, tracks.length)];
             }
             const part: (item: GridItem, top: number) => readonly [number, boolean] | undefined = (item: GridItem, top: number): readonly [number, boolean] | undefined => {
                 const whole: number = item.outer;
-                const token: BreakToken | undefined = tokens[item.index];
+                const token: BreakToken | undefined = tokens[item.key];
                 const before: number = token === undefined ? this.margin(item, BoxSizes.BLOCK_START) ?? 0 : 0;
                 const after: number = this.margin(item, BoxSizes.BLOCK_END) ?? 0;
                 const space: number = (room ?? INFINITE) - top - before;
@@ -1528,7 +1582,11 @@ export class GridLayout {
                 const edges: number = this.sizes.edges(item.sizes, BoxSizes.BLOCK_START) + this.sizes.edges(item.sizes, BoxSizes.BLOCK_END);
                 const given: number | undefined = item.sizes.blockSize === undefined ? undefined
                     : this.clamped(item.sizes.blockSize, item.sizes.minBlockSize, item.sizes.maxBlockSize) + edges;
-                const laid: BoxFragment = this.host.parallel((): BoxFragment => this.host.item(item.box, frame, item.inlineSize, given, margins, false, space, token), token);
+                const laid: BoxFragment = this.host.parallel((): BoxFragment => this.host.item(item.box, frame, item.inlineSize, given, margins, false, space,
+                    token ?? item.chain.start(item.source, item.number)), token);
+                if (laid.token?.continues === true) {
+                    delete laid.token;
+                }
                 const overflows: boolean = this.host.overflowed(laid.token);
                 const avoided: boolean = laid.token !== undefined && this.host.avoidsBreak(this.keyword(item.box.style.values["break-inside"], "auto"));
                 const unwanted: boolean = overflows || avoided || (laid.token === undefined && laid.blockSize > space + TOLERANCE);
@@ -1545,16 +1603,16 @@ export class GridLayout {
                     return [size, false];
                 }
                 split = true;
-                tokens[item.index] = { ...laid.token, spent: (token?.spent ?? 0) + space, lane: item.columns[0] };
+                tokens[item.key] = { ...laid.token, spent: (token?.spent ?? 0) + space, lane: item.columns[0] };
                 return [size, true];
             };
             this.stack(pending, tracks, gridGap, stackGap, tolerance, dense, byRows, reverse, measure, room, leftover, reasons, part);
             items = pending.filter((item: GridItem): boolean => !leftover.includes(item));
             for (const item of items) {
-                const token: BreakToken | undefined = tokens[item.index];
+                const token: BreakToken | undefined = tokens[item.key];
                 // A token of this fragment counts more progress than the one that the item came with.
-                if (token === undefined || token === incoming?.items?.[item.index]) {
-                    tokens[item.index] = { box: item.box, consumed: 0, child: item.box.children.length, sequence: item.box.inline?.length ?? 0, ended: true };
+                if (token === undefined || token === incoming?.items?.[item.key]) {
+                    tokens[item.key] = { box: item.box, consumed: 0, child: item.box.children.length, sequence: item.box.inline?.length ?? 0, ended: true };
                 }
             }
         } else {
@@ -1774,7 +1832,7 @@ export class GridLayout {
     }
 
     private sizeColumns(tracks: Array<Track>, items: ReadonlyArray<GridItem>, available: number | undefined, gap: number, content: string, blockSize: number | undefined,
-        fixed: boolean, constraint?: number, heights?: ReadonlyMap<ElementBox, number>): void {
+        fixed: boolean, constraint?: number, heights?: ReadonlyMap<GridItem, number>): void {
         for (const track of tracks) {
             this.tracking.initialize(track, available);
         }
@@ -1782,7 +1840,7 @@ export class GridLayout {
             return;
         }
         const measure: (item: GridItem, kind: number) => number = (item: GridItem, kind: number): number =>
-            this.host.intrinsic(item.box, heights?.get(item.box) ?? blockSize)[kind - 1] + item.extra;
+            this.host.intrinsic(item.box, heights?.get(item) ?? blockSize)[kind - 1] + item.extra;
         const space: TrackSpace = { gap, stretch: content === "normal" || content === "stretch" };
         if (available !== undefined) {
             space.available = available;
@@ -1867,7 +1925,7 @@ export class GridLayout {
         const edges: number = this.sizes.edges(item.sizes, BoxSizes.BLOCK_START) + this.sizes.edges(item.sizes, BoxSizes.BLOCK_END);
         const size: number | undefined = item.sizes.blockSize ?? this.proportional(item);
         const given: number | undefined = size === undefined ? undefined : this.clamped(size, item.sizes.minBlockSize, item.sizes.maxBlockSize) + edges;
-        return this.host.item(item.box, frame, item.inlineSize, given, [0, 0, 0, 0], true);
+        return this.host.item(item.box, frame, item.inlineSize, given, [0, 0, 0, 0], true, undefined, item.chain.start(item.source, item.number));
     }
 
     private proportional(item: GridItem): number | undefined {
@@ -1985,7 +2043,8 @@ export class GridLayout {
             }
             this.passDown(item, columns, rows, columnGap, rowGap);
             const margins: [number, number, number, number] = [beforeMargin ?? 0, endMargin ?? 0, afterMargin ?? 0, startMargin ?? 0];
-            const fragment: BoxFragment = this.host.item(item.box, frame, item.inlineSize, blockSize, margins, false);
+            const fragment: BoxFragment = this.host.item(item.box, frame, item.inlineSize, blockSize, margins, false, undefined, item.chain.start(item.source, item.number));
+            item.chain.record(item.source, item.number, fragment);
             const freeInline: number = width - fragment.inlineSize - (startMargin ?? 0) - (endMargin ?? 0);
             const freeBlock: number = height - fragment.blockSize - (beforeMargin ?? 0) - (afterMargin ?? 0);
             let inline: number = (startMargin ?? 0) + this.align(item.inlineAlign, freeInline, item.inlineSafe);

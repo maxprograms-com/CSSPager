@@ -14,7 +14,7 @@ import type { CssValue } from "../css/values/CssValue.js";
 import { ScriptTags } from "../fonts/layout/ScriptTags.js";
 import type { Matrix } from "../geometry/PathGeometry.js";
 import type { ImageAlpha } from "../images/ImageFormats.js";
-import type { ElementBox, InitialLetter, InlineItem, InlineSequence, InlineText, RubyColumn, RubyExtras, RubySegment, TextRun, TextSequence } from "../pdf/BoxTree.js";
+import type { BoxNode, ElementBox, InitialLetter, InlineItem, InlineSequence, InlineText, RubyColumn, RubyExtras, RubySegment, TextRun, TextSequence } from "../pdf/BoxTree.js";
 import type { ComputedStyle } from "../pdf/ComputedStyle.js";
 import type { DisplayType } from "../pdf/DisplayTypes.js";
 import { EmphasisMarks } from "../pdf/EmphasisMarks.js";
@@ -30,7 +30,7 @@ import type { BlockLayout, Snapshot } from "./BlockLayout.js";
 import type { UsedSizes } from "./BoxSizes.js";
 import { BoxSizes } from "./BoxSizes.js";
 import { ContentAlignment } from "./ContentAlignment.js";
-import type { BoxFragment, LineFragment, Margins, ObjectArea, TextPiece } from "./Fragment.js";
+import type { BoxFragment, BreakToken, LineFragment, Margins, ObjectArea, TextPiece } from "./Fragment.js";
 import type { Ink } from "./LetterGeometry.js";
 import { LetterGeometry } from "./LetterGeometry.js";
 import { PieceSpans } from "./PieceSpans.js";
@@ -40,6 +40,12 @@ import { TextOverflow } from "./TextOverflow.js";
 export type TextEdges = readonly [string, string];
 
 type Values = Readonly<Record<string, CssValue>>;
+
+interface Expansion {
+    key: string;
+    sequence: InlineSequence;
+    starts: ReadonlyArray<readonly [ElementBox, BreakToken]>;
+}
 
 interface Measured {
     sequence: InlineSequence;
@@ -246,6 +252,7 @@ export class InlineLayout {
     private readonly spans: PieceSpans = new PieceSpans();
     private readonly ruby: RubyLayout = new RubyLayout();
     private readonly levels: WeakMap<InlineSequence, AnnotationLevel | null> = new WeakMap<InlineSequence, AnnotationLevel | null>();
+    private readonly expansions: WeakMap<InlineSequence, Expansion> = new WeakMap<InlineSequence, Expansion>();
     private readonly initials: InitialLetters;
     private readonly overflows: TextOverflow;
     private readonly geometry: LetterGeometry = new LetterGeometry();
@@ -263,10 +270,61 @@ export class InlineLayout {
         this.host = host;
     }
 
+    private expanded(sequence: InlineSequence, inlineSize: number | undefined, blockBasis: number | undefined): InlineSequence {
+        // CSS Overflow 4 Appendix A: each further box of an inline block is one more atomic inline right after it.
+        if (this.host.fragments === undefined || sequence.text === undefined || !sequence.items.some((item: InlineItem): boolean => this.continues(item))) {
+            return sequence;
+        }
+        // A width can change how many boxes there are, and where each one starts.
+        const key: string = inlineSize + "x" + blockBasis;
+        const kept: Expansion | undefined = this.expansions.get(sequence);
+        if (kept !== undefined && kept.key === key) {
+            for (const [box, start] of kept.starts) {
+                this.host.siblingStarts.set(box, start);
+            }
+            return kept.sequence;
+        }
+        const made: Map<BoxNode, Array<ElementBox>> = new Map<BoxNode, Array<ElementBox>>();
+        const starts: Array<readonly [ElementBox, BreakToken]> = [];
+        const spread: (items: ReadonlyArray<InlineItem>) => Array<InlineItem> = (items: ReadonlyArray<InlineItem>): Array<InlineItem> => {
+            const result: Array<InlineItem> = [];
+            for (const item of items) {
+                if (!this.continues(item)) {
+                    result.push(item);
+                    continue;
+                }
+                let boxes: Array<ElementBox> | undefined = made.get(item.node);
+                if (boxes === undefined) {
+                    boxes = this.host.inlineBoxes(item.node as ElementBox, inlineSize, blockBasis);
+                    made.set(item.node, boxes);
+                    for (const box of boxes.slice(1)) {
+                        starts.push([box, this.host.siblingStarts.get(box) as BreakToken]);
+                    }
+                }
+                for (const box of boxes) {
+                    result.push({ kind: "object", node: box });
+                }
+            }
+            return result;
+        };
+        const copy: InlineSequence = { ...sequence, items: spread(sequence.items) };
+        if (sequence.firstLine !== undefined) {
+            copy.firstLine = { ...sequence.firstLine, items: spread(sequence.firstLine.items) };
+        }
+        this.text.prepare([copy]);
+        this.expansions.set(sequence, { key, sequence: copy, starts });
+        return copy;
+    }
+
+    private continues(item: InlineItem): boolean {
+        return item.kind === "object" && item.node.kind === "box" && this.host.fragmentBox(item.node);
+    }
+
     layout(sequence: InlineSequence, inlineSize: number, inlineStart: number, origin: number, top: number, out: Array<BoxFragment | LineFragment>,
         blockBasis?: number, resume?: number, marks?: Array<Snapshot>, cut?: readonly [number, number]): Array<LineFragment> | undefined {
         // CSS Pseudo-Elements 4 §2.1: the first formatted line has the styles of ::first-line, so it is made from the text
         // prepared with them, and the lines after it from the text of the block; lines resumed after a break are not first.
+        sequence = this.expanded(sequence, inlineSize, blockBasis);
         const lined: InlineSequence = resume === undefined ? sequence.firstLine ?? sequence : sequence;
         if (lined.text === undefined || sequence.text === undefined) {
             return undefined;
@@ -904,6 +962,7 @@ export class InlineLayout {
     intrinsic(sequence: InlineSequence, blockBasis?: number): readonly [number, number] {
         // CSS Sizing 3 §4.1: the min-content size is the size with every soft wrap opportunity taken, and the max-content
         // size the one with none; §5.2.1: percentages count as zero in these contributions.
+        sequence = this.expanded(sequence, undefined, blockBasis);
         const text: InlineText | undefined = sequence.text;
         if (text === undefined) {
             return [0, 0];
@@ -1056,6 +1115,10 @@ export class InlineLayout {
                     const letterBlock: number | undefined = initial !== undefined && initial.atomic && initial.box === item.node ? this.initials.span(initial, sequence.style.values)
                         : undefined;
                     const placed: readonly [BoxFragment, number] = this.host.atomic(item.node, inlineSize, blockBasis, undefined, undefined, letterBlock);
+                    // What the box leaves over is in the next item, so nothing of it goes on to another page.
+                    if (placed[0].token?.continues === true) {
+                        delete placed[0].token;
+                    }
                     measured.atomics = measured.atomics ?? new Map<number, readonly [BoxFragment, number]>();
                     measured.atomics.set(position, [placed[0], placed[0].inline]);
                     measured.advances[position] += placed[1];

@@ -18,6 +18,7 @@ import type { BlockLayout } from "./BlockLayout.js";
 import type { UsedSizes } from "./BoxSizes.js";
 import { BoxSizes } from "./BoxSizes.js";
 import type { BoxFragment, BreakToken, GapRule } from "./Fragment.js";
+import { FragmentChain } from "./FragmentChain.js";
 import { ItemBreaks } from "./ItemBreaks.js";
 import type { Breakable } from "./ItemBreaks.js";
 import { ItemFlow } from "./ItemFlow.js";
@@ -59,9 +60,14 @@ interface FlexContext {
     contentSafe: boolean;
     items: string;
     itemsSafe: boolean;
+    chain: FragmentChain;
 }
 
 interface FlexItem {
+    chain: FragmentChain;
+    source: ElementBox;
+    number: number;
+    key: number;
     box: ElementBox;
     sizes: UsedSizes;
     frame: number;
@@ -132,8 +138,20 @@ export class FlexLayout {
     }
 
     layout(box: ElementBox, sizes: UsedSizes, inlineSize: number, room?: number, incoming?: BreakToken): FlexResult {
+        const chain: FragmentChain = new FragmentChain(this.host);
+        for (; ;) {
+            const result: FlexResult | undefined = this.attempt(box, sizes, inlineSize, room, incoming, chain);
+            if (result !== undefined) {
+                return result;
+            }
+        }
+    }
+
+    private attempt(box: ElementBox, sizes: UsedSizes, inlineSize: number, room: number | undefined, incoming: BreakToken | undefined,
+        chain: FragmentChain): FlexResult | undefined {
         // CSS Flexbox 1 §9: the layout algorithm, run in the logical axes of the flex container; the item order is the order-modified document order.
         const context: FlexContext = this.context(box, inlineSize, sizes);
+        context.chain = chain;
         const items: Array<FlexItem> = [];
         const outside: Array<ElementBox> = [];
         this.collect(context, items, outside);
@@ -153,6 +171,9 @@ export class FlexLayout {
                 placed.set(item, fragment);
                 children.push(fragment);
             }
+        }
+        if (chain.grow()) {
+            return undefined;
         }
         for (const node of incoming !== undefined ? [] : outside) {
             if (OUT_OF_FLOW.has(node.placement)) {
@@ -236,7 +257,7 @@ export class FlexLayout {
                 .map((entry: Breakable): Array<Breakable> => [entry]));
         const kept: Map<number, BoxFragment> = this.breaks.cut(flows, result, room, incoming);
         for (const item of [...placed.keys()]) {
-            const fragment: BoxFragment | undefined = kept.get(item.index);
+            const fragment: BoxFragment | undefined = kept.get(item.key);
             if (fragment === undefined) {
                 placed.delete(item);
             } else {
@@ -254,9 +275,16 @@ export class FlexLayout {
         const blockSize: number | undefined = automatic ? undefined : (context.row ? item.cross : item.target + item.mainEdges);
         const margins: [number, number, number, number] = this.used(item, context);
         return {
-            key: item.index, box: item.box, fragment, after: context.row ? item.crossMargins[1] : item.mainMargins[1], stretched: context.row && stretched,
-            lay: (space: number | undefined, token: BreakToken | undefined): BoxFragment => this.host.parallel((): BoxFragment =>
-                this.host.item(item.box, context.frame, inlineSize, blockSize, margins, false, room === undefined ? undefined : space, token), token)
+            key: item.key, box: item.box, fragment, after: context.row ? item.crossMargins[1] : item.mainMargins[1], stretched: context.row && stretched,
+            lay: (space: number | undefined, token: BreakToken | undefined): BoxFragment => {
+                const laid: BoxFragment = this.host.parallel((): BoxFragment => this.host.item(item.box, context.frame, inlineSize, blockSize, margins, false,
+                    room === undefined ? undefined : space, token ?? item.chain.start(item.source, item.number)), token);
+                // A box that ended at its own limit is not a box that the page broke.
+                if (laid.token?.continues === true) {
+                    delete laid.token;
+                }
+                return laid;
+            }
         };
     }
 
@@ -267,6 +295,25 @@ export class FlexLayout {
         const items: Array<FlexItem> = [];
         const outside: Array<ElementBox> = [];
         this.collect(context, items, outside);
+        // CSS Regions 1 §7.2.1: the intrinsic sizes are those of the whole content, so every box that it takes is made first.
+        for (; ;) {
+            for (const item of items) {
+                if (!context.chain.follows(item.source)) {
+                    continue;
+                }
+                const sizes: UsedSizes = this.view(item, context);
+                const edges: number = this.sizes.edges(sizes, BoxSizes.BLOCK_START) + this.sizes.edges(sizes, BoxSizes.BLOCK_END);
+                const given: number | undefined = sizes.blockSize === undefined ? undefined : this.clamped(sizes.blockSize, sizes.minBlockSize, sizes.maxBlockSize) + edges;
+                context.chain.record(item.source, item.number, this.host.item(item.box, context.frame, this.host.intrinsic(item.box, blockBasis)[1], given, [0, 0, 0, 0],
+                    true, undefined, context.chain.start(item.source, item.number)));
+            }
+            if (!context.chain.grow()) {
+                break;
+            }
+            items.length = 0;
+            outside.length = 0;
+            this.collect(context, items, outside);
+        }
         const live: Array<FlexItem> = items.filter((item: FlexItem) => !item.collapsed);
         for (const item of live) {
             this.prepare(item, context);
@@ -362,7 +409,7 @@ export class FlexLayout {
         const context: FlexContext = {
             box, frame, row, reverse: direction.endsWith("reverse"), wrapReverse: wrap === "wrap-reverse", wraps: wrap !== "nowrap", dense: ItemFlow.pack(values)[0], balance: ItemFlow.pack(values)[1],
             mainGap: row ? columnGap : rowGap, crossGap: row ? rowGap : columnGap, justify: justify[0], justifySafe: justify[1], content: content[0], contentSafe: content[1],
-            items: items[0], itemsSafe: items[1]
+            items: items[0], itemsSafe: items[1], chain: new FragmentChain(this.host)
         };
         if (inlineSize !== undefined) {
             context.inlineSize = inlineSize;
@@ -504,18 +551,21 @@ export class FlexLayout {
                 outside.push(node);
                 continue;
             }
-            const frame: number = this.sizes.frame(node.style);
-            const order: CssValue | undefined = node.style.values["order"];
-            const visibility: CssValue | undefined = node.style.values["visibility"];
-            items.push({
-                box: node, sizes: {}, frame, orthogonal: this.sizes.isOrthogonal(context.frame, frame), order: order !== undefined && order.kind === "number" ? Math.trunc(order.value) : 0,
-                index: index++, grow: 0, shrink: 1, collapsed: visibility !== undefined && visibility.kind === "ident" && visibility.lower === "collapse", mainEdges: 0, crossEdges: 0,
-                mainMargins: [0, 0], crossMargins: [0, 0], mainAuto: [false, false], crossAuto: [false, false], base: 0, hypothetical: 0, minimum: 0, maximum: Number.POSITIVE_INFINITY,
-                target: 0, frozen: false, cross: 0, crossGiven: false, align: "stretch", safe: false, baseline: 0, lastBaseline: 0, position: 0, crossPosition: 0,
-                measured: new Map<string, BoxFragment>(), strut: 0
-            });
+            for (const [variant, number] of context.chain.boxes(node)) {
+                const frame: number = this.sizes.frame(variant.style);
+                const order: CssValue | undefined = variant.style.values["order"];
+                const visibility: CssValue | undefined = variant.style.values["visibility"];
+                items.push({
+                    box: variant, sizes: {}, frame, orthogonal: this.sizes.isOrthogonal(context.frame, frame), order: order !== undefined && order.kind === "number" ? Math.trunc(order.value) : 0,
+                    index, grow: 0, shrink: 1, collapsed: visibility !== undefined && visibility.kind === "ident" && visibility.lower === "collapse", mainEdges: 0, crossEdges: 0,
+                    mainMargins: [0, 0], crossMargins: [0, 0], mainAuto: [false, false], crossAuto: [false, false], base: 0, hypothetical: 0, minimum: 0, maximum: Number.POSITIVE_INFINITY,
+                    target: 0, frozen: false, cross: 0, crossGiven: false, align: "stretch", safe: false, baseline: 0, lastBaseline: 0, position: 0, crossPosition: 0,
+                    measured: new Map<string, BoxFragment>(), strut: 0, chain: context.chain, source: node, number, key: index + context.box.children.length * (number - 1)
+                });
+            }
+            index++;
         }
-        items.sort((first: FlexItem, second: FlexItem): number => first.order - second.order || first.index - second.index);
+        items.sort((first: FlexItem, second: FlexItem): number => first.order - second.order || first.index - second.index || first.number - second.number);
     }
 
     private view(item: FlexItem, context: FlexContext): UsedSizes {
@@ -778,7 +828,7 @@ export class FlexLayout {
         const key: string = inlineSize + "x" + blockSize;
         let fragment: BoxFragment | undefined = item.measured.get(key);
         if (fragment === undefined) {
-            fragment = this.host.item(item.box, context.frame, inlineSize, blockSize, [0, 0, 0, 0], true);
+            fragment = this.host.item(item.box, context.frame, inlineSize, blockSize, [0, 0, 0, 0], true, undefined, item.chain.start(item.source, item.number));
             item.measured.set(key, fragment);
         }
         return fragment;
@@ -1139,7 +1189,9 @@ export class FlexLayout {
         const border: number = item.target + item.mainEdges;
         const inlineSize: number = context.row ? border : item.cross;
         const blockSize: number | undefined = context.row ? (item.crossGiven ? item.cross : undefined) : border;
-        const fragment: BoxFragment = this.host.item(item.box, context.frame, inlineSize, blockSize, this.used(item, context), false);
+        const fragment: BoxFragment = this.host.item(item.box, context.frame, inlineSize, blockSize, this.used(item, context), false, undefined,
+            item.chain.start(item.source, item.number));
+        item.chain.record(item.source, item.number, fragment);
         const forward: number = item.position + item.mainMargins[0];
         const mainPlace: number = context.reverse ? main - (forward + border) : forward;
         const crossSize: number = context.row ? fragment.blockSize : fragment.inlineSize;

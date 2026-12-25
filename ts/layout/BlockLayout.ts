@@ -34,6 +34,7 @@ import type { MotionHolder } from "./MotionContainers.js";
 import { ContentAlignment } from "./ContentAlignment.js";
 import { Exclusions } from "./Exclusions.js";
 import { FlexLayout } from "./FlexLayout.js";
+import { FragmentChain } from "./FragmentChain.js";
 import type { FlexResult } from "./FlexLayout.js";
 import type { FloatArea, StackedFloat } from "./FloatStack.js";
 import { FloatStack } from "./FloatStack.js";
@@ -206,6 +207,7 @@ interface AbsoluteSetting {
     parent: ElementBox | undefined;
     initial: boolean;
     found: AnchorFound;
+    start?: BreakToken;
 }
 
 interface OptionArea {
@@ -244,6 +246,8 @@ interface Waiting {
     part: number;
     path: ReadonlyArray<ElementBox>;
     replace: (piece?: BoxFragment) => () => void;
+    start?: BreakToken;
+    sibling?: boolean;
 }
 
 interface Chain {
@@ -289,6 +293,7 @@ interface Overflow {
 interface Spread {
     pieces: Array<readonly [BoxFragment, number, number]>;
     rest?: BreakToken;
+    continued?: BreakToken;
     beyond: boolean;
     start: number;
 }
@@ -415,6 +420,8 @@ export class BlockLayout {
     contentImages?: ImagePainter;
     fragments?: (box: ElementBox, number: number) => ElementBox | null;
     private readonly variantNumbers: WeakMap<ElementBox, number> = new WeakMap<ElementBox, number>();
+    private readonly variantSources: WeakMap<ElementBox, ElementBox> = new WeakMap<ElementBox, ElementBox>();
+    readonly siblingStarts: WeakMap<ElementBox, BreakToken> = new WeakMap<ElementBox, BreakToken>();
     innerLayout?: (box: ElementBox, sizes: UsedSizes, inlineSize?: number) => BoxFragment | undefined;
     private readonly floatCopies: WeakMap<ElementBox, ElementBox> = new WeakMap<ElementBox, ElementBox>();
     private readonly pageCopies: WeakMap<ElementBox, ElementBox> = new WeakMap<ElementBox, ElementBox>();
@@ -522,6 +529,7 @@ export class BlockLayout {
         const frame: number = this.sizes.frame(box.style);
         const orthogonal: boolean = this.sizes.isOrthogonal(containerFrame, frame);
         const sizes: UsedSizes = orthogonal ? this.sizes.of(box.style, undefined, inlineSize, inlineSize) : this.sizes.of(box.style, inlineSize, blockSize);
+        const limit: number | undefined = sizes.maxBlockSize;
         delete sizes.margin;
         delete sizes.inlineSize;
         delete sizes.minInlineSize;
@@ -543,13 +551,18 @@ export class BlockLayout {
                 if (blockSize !== undefined) {
                     sizes.inlineSize = Math.max(0, blockSize - this.inlineEdges(sizes));
                 }
-                fragment = this.turned(this.crossed(box, sizes, frame, undefined, inlineSize, measure), 0, sizes, containerFrame, frame);
+                fragment = this.turned(this.crossed(box, sizes, frame, undefined, inlineSize, measure, incoming), 0, sizes, containerFrame, frame);
             } else {
                 if (blockSize !== undefined) {
                     sizes.blockSize = Math.max(0, blockSize - this.sizes.edges(sizes, BoxSizes.BLOCK_START) - this.sizes.edges(sizes, BoxSizes.BLOCK_END));
                 }
+                // A box limited only by its maximum size still has to be cut at it.
+                if (blockSize === undefined && limit !== undefined && this.discards(box)) {
+                    sizes.maxBlockSize = limit;
+                }
                 const content: number = Math.max(0, inlineSize - this.inlineEdges(sizes));
-                fragment = measure ? this.probe(box, sizes, content, 0, true, 0, 0) : this.flow(box, sizes, content, 0, true, 0, 0, undefined, space, incoming);
+                fragment = measure ? this.probe(box, sizes, content, 0, true, 0, 0, undefined, incoming)
+                    : this.flow(box, sizes, content, 0, true, 0, 0, undefined, space, incoming);
                 this.reoriented(fragment, containerFrame, frame);
             }
             const own: [number, number, number, number] = [0, 0, 0, 0];
@@ -1348,16 +1361,25 @@ export class BlockLayout {
 
     place(box: ElementBox, inlineStart: number, inlineSize: number, origin: number, top: number, required: number, out: Array<BoxFragment | LineFragment>,
         blockBasis?: number, incoming?: BreakToken): boolean {
+        const styled: ElementBox | undefined = this.firstBox(box);
+        if (styled === undefined) {
+            return true;
+        }
+        box = styled;
         const side: string = this.keyword(box.style.values["float"]);
         const laid: ElementBox = this.floatBox(box);
+        // The next box of an element that continues is a new float, not the rest of one.
+        const sibling: boolean = incoming?.continues === true;
+        const start: BreakToken | undefined = sibling ? incoming : undefined;
+        const fresh: boolean = incoming === undefined || sibling;
         // CSS Fragmentation 4 §2.1: a float is a parallel flow; one that starts after the end of the fragmentainer goes whole to
         // the next one, and so does every later float, since CSS 2 §9.5.1 rules 5 and 6 keep their order.
         const fragmenting: Fragmentation | undefined = this.end < Number.POSITIVE_INFINITY ? this.fragmenting : undefined;
-        if (fragmenting !== undefined && incoming === undefined && (this.pushedFloat || Math.max(origin + top, this.clearEdge(box)) >= this.end - TOLERANCE)) {
-            this.pushFloat(box, inlineStart, inlineSize);
+        if (fragmenting !== undefined && fresh && (this.pushedFloat || Math.max(origin + top, this.clearEdge(box)) >= this.end - TOLERANCE)) {
+            this.pushFloat(box, inlineStart, inlineSize, start);
             return true;
         }
-        let placed: readonly [BoxFragment, number] = incoming === undefined ? this.atomic(laid, inlineSize, blockBasis)
+        let placed: readonly [BoxFragment, number] = fresh ? this.atomic(laid, inlineSize, blockBasis, undefined, start)
             : this.parallel((): readonly [BoxFragment, number] => this.atomic(laid, inlineSize, blockBasis, this.end - origin - top, incoming), incoming);
         let fragment: BoxFragment = placed[0];
         const before: number = fragment.marginBefore === undefined ? 0 : fragment.marginBefore[0] + fragment.marginBefore[1];
@@ -1399,26 +1421,26 @@ export class BlockLayout {
         if (required >= 0 && available - placed[1] < required - TOLERANCE) {
             return false;
         }
-        if (fragmenting !== undefined && incoming === undefined && block >= this.end - TOLERANCE) {
+        if (fragmenting !== undefined && fresh && block >= this.end - TOLERANCE) {
             // The earlier floats pushed this one below the end of the fragmentainer, so it starts after the end and goes whole to the next one.
-            this.pushFloat(box, inlineStart, inlineSize);
+            this.pushFloat(box, inlineStart, inlineSize, start);
             return true;
         }
-        if (fragmenting !== undefined && incoming === undefined && block + height > this.end + TOLERANCE) {
+        if (fragmenting !== undefined && fresh && block + height > this.end + TOLERANCE) {
             // A float that does not fit breaks in its own flow, and a monolithic one goes to the next fragmentainer unless
             // nothing comes before it in this one.
             if (this.isMonolithic(box)) {
                 if (fragmenting.filled) {
-                    this.pushFloat(box, inlineStart, inlineSize);
+                    this.pushFloat(box, inlineStart, inlineSize, start);
                     return true;
                 }
             } else {
-                placed = this.parallel((): readonly [BoxFragment, number] => this.atomic(laid, inlineSize, blockBasis, this.end - block - before));
+                placed = this.parallel((): readonly [BoxFragment, number] => this.atomic(laid, inlineSize, blockBasis, this.end - block - before, start));
                 fragment = placed[0];
                 height = before + fragment.blockSize + (fragment.marginAfter === undefined ? 0 : fragment.marginAfter[0] + fragment.marginAfter[1]);
             }
         }
-        if (fragment.token !== undefined) {
+        if (fragment.token !== undefined && fragment.token.continues !== true) {
             fragment.token.area = [inlineStart, inlineSize, this.frame, this.sign];
             this.floatTokens.push(fragment.token);
         }
@@ -1436,6 +1458,13 @@ export class BlockLayout {
         fragment.inline += offset;
         fragment.block = block - origin + before;
         out.push(fragment);
+        if (fragment.token?.continues === true) {
+            const next: readonly [ElementBox, BreakToken] | undefined = this.following(box, fragment.token, incoming);
+            delete fragment.token;
+            if (next !== undefined) {
+                this.place(next[0], inlineStart, inlineSize, origin, top, -1, out, blockBasis, next[1]);
+            }
+        }
         return true;
     }
 
@@ -1625,6 +1654,11 @@ export class BlockLayout {
             copy = { ...box, placement: "float" };
             this.floatCopies.set(box, copy);
             this.copyOrigins.set(copy, box);
+            const number: number | undefined = this.variantNumbers.get(box);
+            if (number !== undefined) {
+                this.variantNumbers.set(copy, number);
+                this.variantSources.set(copy, this.variantSources.get(box) as ElementBox);
+            }
         }
         return copy;
     }
@@ -1713,9 +1747,9 @@ export class BlockLayout {
         floats.contours = floats.contours.filter((contour: Contour) => contour.index < (contour.inStarts ? floats.starts : floats.ends).length);
     }
 
-    private pushFloat(box: ElementBox, inlineStart: number, inlineSize: number): void {
+    private pushFloat(box: ElementBox, inlineStart: number, inlineSize: number, start?: BreakToken): void {
         this.pushedFloat = true;
-        this.floatTokens.push({ box, consumed: 0, child: 0, sequence: 0, area: [inlineStart, inlineSize, this.frame, this.sign], pushed: true });
+        this.floatTokens.push({ consumed: 0, child: 0, sequence: 0, ...start, box, area: [inlineStart, inlineSize, this.frame, this.sign], pushed: true });
     }
 
     private resumeFloats(tokens: ReadonlyArray<BreakToken>, out: Array<BoxFragment | LineFragment>, blockBasis?: number): void {
@@ -1730,7 +1764,7 @@ export class BlockLayout {
             }
             this.frame = area[2];
             this.sign = area[3];
-            this.place(token.box, area[0], area[1], 0, 0, -1, out, blockBasis, token.pushed === true ? undefined : token);
+            this.place(token.box, area[0], area[1], 0, 0, -1, out, blockBasis, token.pushed === true && token.continues !== true ? undefined : token);
         }
         this.frame = frame;
         this.sign = sign;
@@ -1787,13 +1821,14 @@ export class BlockLayout {
     atomic(box: ElementBox, inlineSize: number, blockBasis?: number, space?: number, incoming?: BreakToken, letterBlock?: number): readonly [BoxFragment, number] {
         // CSS 2 §10.3.9: an inline-block with an auto width takes the shrink-to-fit width of §10.3.5, "min(max(preferred
         // minimum width, available width), preferred width)", and its auto margins are zero; §10.3.2 for a replaced box.
+        incoming = incoming ?? this.siblingStarts.get(box);
         const parentFrame: number = this.frame;
         const frame: number = this.sizes.frame(box.style);
         if (this.sizes.isOrthogonal(parentFrame, frame)) {
             const crossing: UsedSizes = this.sizes.of(box.style, blockBasis, inlineSize, inlineSize);
             const before: number = this.sizes.margin(crossing, this.sizes.side(parentFrame, frame, BoxSizes.INLINE_START)) ?? 0;
             const after: number = this.sizes.margin(crossing, this.sizes.side(parentFrame, frame, BoxSizes.INLINE_END)) ?? 0;
-            const turned: BoxFragment = this.turned(this.crossed(box, crossing, frame, blockBasis, inlineSize, false), before, crossing, parentFrame, frame);
+            const turned: BoxFragment = this.turned(this.crossed(box, crossing, frame, blockBasis, inlineSize, false, incoming), before, crossing, parentFrame, frame);
             this.usedMargins(turned, crossing, parentFrame, frame, before, after);
             return [turned, before + turned.inlineSize + after];
         }
@@ -1850,13 +1885,14 @@ export class BlockLayout {
         }
     }
 
-    private crossed(box: ElementBox, given: UsedSizes, frame: number, available: number | undefined, blockBasis: number | undefined, probe: boolean): BoxFragment {
+    private crossed(box: ElementBox, given: UsedSizes, frame: number, available: number | undefined, blockBasis: number | undefined, probe: boolean,
+        incoming?: BreakToken): BoxFragment {
         // CSS Fragmentation 4 §4.1: an orthogonal flow is monolithic, and "Any forced breaks within such boxes therefore cannot split
         // the box, and must therefore also be ignored by the box's own fragmentation context", so it is laid out outside that context.
         const outer: Fragmentation | undefined = this.fragmenting;
         delete this.fragmenting;
         try {
-            return this.crossedLayout(box, given, frame, available, blockBasis, probe);
+            return this.crossedLayout(box, given, frame, available, blockBasis, probe, incoming);
         } finally {
             if (outer !== undefined) {
                 this.fragmenting = outer;
@@ -1864,15 +1900,17 @@ export class BlockLayout {
         }
     }
 
-    private crossedLayout(box: ElementBox, given: UsedSizes, frame: number, available: number | undefined, blockBasis: number | undefined, probe: boolean): BoxFragment {
+    private crossedLayout(box: ElementBox, given: UsedSizes, frame: number, available: number | undefined, blockBasis: number | undefined, probe: boolean,
+        incoming?: BreakToken): BoxFragment {
         // CSS Writing Modes 4 §7.3: in the sizing phase of an orthogonal flow the box and its containing block are measured
         // "using the writing mode of the box establishing the orthogonal flow"; the fragment comes back in that mode.
         const space: number = available ?? this.fallback(frame);
         const margins: number = (this.sizes.margin(given, BoxSizes.INLINE_START) ?? 0) + (this.sizes.margin(given, BoxSizes.INLINE_END) ?? 0);
         const stretch: number = Math.max(0, space - margins - this.inlineEdges(given));
         const sizes: UsedSizes = this.resolved(box, given, stretch, blockBasis);
-        const lay: (inlineSize: number) => BoxFragment = (inlineSize: number): BoxFragment => probe ? this.probe(box, sizes, inlineSize, 0, true, 0, 0)
-            : this.flow(box, sizes, inlineSize, 0, true, 0, 0);
+        const lay: (inlineSize: number) => BoxFragment = (inlineSize: number): BoxFragment => probe
+            ? this.probe(box, sizes, inlineSize, 0, true, 0, 0, undefined, incoming)
+            : this.flow(box, sizes, inlineSize, 0, true, 0, 0, undefined, undefined, incoming);
         if (sizes.inlineSize !== undefined) {
             return lay(this.clamped(sizes.inlineSize, sizes.minInlineSize, sizes.maxInlineSize));
         }
@@ -2127,13 +2165,13 @@ export class BlockLayout {
     }
 
     private probe(box: ElementBox, sizes: UsedSizes, inlineSize: number, inlineOffset: number, independent: boolean, originInline: number, originBlock: number,
-        trim?: TextEdges): BoxFragment {
+        trim?: TextEdges, incoming?: BreakToken): BoxFragment {
         // A layout that only measures: the floats and the absolutely positioned boxes it placed are taken back.
         const floats: Floats | undefined = this.floats;
         const starts: number = floats === undefined ? 0 : floats.starts.length;
         const ends: number = floats === undefined ? 0 : floats.ends.length;
         const held: number = this.pending === undefined ? 0 : this.pending.size;
-        const measured: BoxFragment = this.flow(box, sizes, inlineSize, inlineOffset, independent, originInline, originBlock, trim);
+        const measured: BoxFragment = this.flow(box, sizes, inlineSize, inlineOffset, independent, originInline, originBlock, trim, undefined, incoming);
         if (floats === undefined) {
             delete this.floats;
         } else {
@@ -2473,10 +2511,12 @@ export class BlockLayout {
         }
         // CSS Fragmentation 4 §5.4: with box-decoration-break: slice "no border and no padding are inserted at a break",
         // and with clone each fragment has them; §5.2: "Cloned margins are always truncated to zero".
-        // CSS Overflow 4 §5.2: a next fragment box is "created just like it's the next sibling of the first", so each has its own edges and margins.
-        const clone: boolean = fragmentBox || this.keyword(box.style.values["box-decoration-break"]) === "clone";
+        const clone: boolean = this.keyword(box.style.values["box-decoration-break"]) === "clone";
         // A token of another box only resumes the children, as in the footnote area of a new page, which starts there itself.
         const resumed: boolean = incoming !== undefined && incoming.box === box;
+        // CSS Overflow 4 §5.2: a next fragment box is "created just like it's the next sibling of the first", while a break of the pages
+        // only splits one box. A token that continues starts such a sibling.
+        const cut: boolean = resumed && incoming?.continues !== true;
         // CSS Overflow 4 §5.2: with max-lines "a region break is forced after its Nth descendant in-flow line box", and "Only lines boxes in
         // the same Block Formatting Context are counted", toward every limit around them; the count goes on after a break of the pages.
         const budget: Array<Clamp> = (independent ? NO_CLAMPS : handed).map((clamp: Clamp): Clamp => ({ box: clamp.box, left: clamp.left }));
@@ -2506,14 +2546,14 @@ export class BlockLayout {
         const lead: number = !resumed ? aligned : (aligned > 0 ? Math.max(0, aligned - Math.max(0, incoming?.consumed ?? 0)) : 0);
         // CSS 2 §8.3.1: margins adjoin when no line box, clearance, padding or border separates them and the box is no block
         // formatting context root; adjoining margins are kept as their largest positive and their most negative member.
-        const startEdge: number = resumed && !clone ? 0 : this.sizes.edges(sizes, BoxSizes.BLOCK_START);
+        const startEdge: number = cut && !clone ? 0 : this.sizes.edges(sizes, BoxSizes.BLOCK_START);
         let endEdge: number = this.sizes.edges(sizes, BoxSizes.BLOCK_END);
         const adjoinsStart: boolean = !independent && startEdge === 0;
         const adjoinsEnd: boolean = !independent && endEdge === 0 && (sizes.minBlockSize ?? 0) === 0;
         // CSS Sizing 3 §4.2: a child that stretches in the block axis leaves out the margins that would collapse with these.
         const through: number = independent ? 0 : (startEdge === 0 ? 1 : 0) + (endEdge === 0 ? 2 : 0);
         const children: Array<BoxFragment | LineFragment> = [];
-        let before: Margins = resumed && !fragmentBox ? NO_MARGIN : this.margin(this.sizes.margin(sizes, BoxSizes.BLOCK_START) ?? 0);
+        let before: Margins = cut ? NO_MARGIN : this.margin(this.sizes.margin(sizes, BoxSizes.BLOCK_START) ?? 0);
         let after: Margins = this.margin(this.sizes.margin(sizes, BoxSizes.BLOCK_END) ?? 0);
         let pending: Margins = NO_MARGIN;
         let keepsMargin: boolean = false;
@@ -2522,8 +2562,10 @@ export class BlockLayout {
         let firstBaseline: number | undefined;
         let baseline: number | undefined;
         let sequence: number = incoming?.sequence ?? 0;
-        // §5.3: the content of a box that breaks extends to the end of the fragmentainer, less a cloned block-end edge.
-        const room: number = space === undefined ? Number.POSITIVE_INFINITY : space - startEdge - (clone ? endEdge : 0);
+        // §5.3: the content of a box that breaks extends to the end of the fragmentainer, less a cloned block-end edge. A fragment box
+        // in its own region ends at its region break, so it holds that edge too.
+        const room: number = space === undefined ? Number.POSITIVE_INFINITY
+            : space - startEdge - (clone || (fragmentBox && this.ownRegion === box) ? endEdge : 0);
         let token: BreakToken | undefined;
         const avoiding: boolean = fragmenting !== undefined && this.avoids(box.style.values["break-inside"], fragmenting);
         if (fragmenting !== undefined) {
@@ -3101,8 +3143,8 @@ export class BlockLayout {
             }
             offset = fills ? room : offset;
             pending = NO_MARGIN;
-            after = fragmentBox ? after : NO_MARGIN;
-            endEdge = clone ? endEdge : 0;
+            after = another ? after : NO_MARGIN;
+            endEdge = clone || another ? endEdge : 0;
         }
         let marginAbove: Margins | undefined;
         let content: number = offset;
@@ -3146,11 +3188,11 @@ export class BlockLayout {
         let stepPadding: readonly [number, number] = NO_MARGIN;
         let stepMargin: readonly [number, number] | undefined;
         if (step !== undefined) {
-            const ownBefore: number = resumed ? 0 : this.sizes.margin(sizes, BoxSizes.BLOCK_START) ?? 0;
+            const ownBefore: number = cut ? 0 : this.sizes.margin(sizes, BoxSizes.BLOCK_START) ?? 0;
             const ownAfter: number = this.sizes.margin(sizes, BoxSizes.BLOCK_END) ?? 0;
             const extra: number = this.steps.adjustment(box.style.values, ownBefore + startEdge + blockSize + endEdge + ownAfter, step);
             const insertion: string = this.steps.insertion(box.style.values);
-            const shares: readonly [number, number] = this.steps.split(box.style.values, insertion, extra, resumed || startCut, false);
+            const shares: readonly [number, number] = this.steps.split(box.style.values, insertion, extra, cut || startCut, false);
             if (insertion === BlockStep.CONTENT_BOX) {
                 blockSize = Math.max(0, blockSize + extra);
             } else if (insertion === BlockStep.PADDING_BOX) {
@@ -3179,8 +3221,8 @@ export class BlockLayout {
         };
         // A fragment is kept for every box of the document, so it holds only what its box has; a sliced fragment has no
         // border or padding on the sides where the box breaks.
-        const opens: boolean = resumed && !clone;
-        const closes: boolean = token !== undefined && !clone;
+        const opens: boolean = cut && !clone;
+        const closes: boolean = token !== undefined && token.continues !== true && !clone;
         if (sizes.border !== undefined) {
             fragment.border = opens || closes ? this.sliced(sizes.border, opens, closes) : sizes.border;
         }
@@ -3323,21 +3365,80 @@ export class BlockLayout {
         // CSS Overflow 4: the fragment boxes of an element are numbered from 1, a fragment with display: none is omitted and still counts, and what
         // follows the break of one goes on in the next fragment box, styled by the rules of its number.
         const known: number | undefined = resuming === undefined ? undefined : this.variantNumbers.get(resuming.box);
-        let number: number = known === undefined ? 1 : (continued ? known + 1 : known);
+        const number: number = known === undefined ? 1 : (continued ? known + 1 : known);
+        const found: readonly [ElementBox, BreakToken | undefined, number] | undefined = this.styledBox(node, number, continued ? resuming : undefined);
+        if (found === undefined) {
+            return undefined;
+        }
+        if (resuming === undefined || !continued) {
+            return [found[0], resuming];
+        }
+        // A new fragment box has its whole block size, so what the one before it consumed is not carried over.
+        return [found[0], { ...(found[1] as BreakToken), consumed: 0 }];
+    }
+
+    styledBox(node: ElementBox, from: number, resuming: BreakToken | undefined): readonly [ElementBox, BreakToken | undefined, number] | undefined {
+        let number: number = from;
         for (let hidden: number = 0; hidden < MAX_HIDDEN_FRAGMENTS; hidden++, number++) {
             const variant: ElementBox | null = (this.fragments as (box: ElementBox, number: number) => ElementBox | null)(node, number);
             if (variant === null) {
                 continue;
             }
             this.variantNumbers.set(variant, number);
-            if (resuming === undefined || !continued) {
-                return [variant, resuming];
-            }
-            // A new fragment box has its whole block size, so what the one before it consumed is not carried over.
-            const moved: BreakToken = variant === resuming.box ? resuming : this.fragmentToken(resuming, this.counterparts(resuming.box, variant, new Map<ElementBox, ElementBox>()));
-            return [variant, { ...moved, consumed: 0 }];
+            this.variantSources.set(variant, node);
+            const moved: BreakToken | undefined = resuming === undefined || variant === resuming.box ? resuming
+                : this.fragmentToken(resuming, this.counterparts(resuming.box, variant, new Map<ElementBox, ElementBox>()));
+            return [variant, moved, number];
         }
         return undefined;
+    }
+
+    private firstBox(box: ElementBox): ElementBox | undefined {
+        // A box from the box tree is not styled yet; one that a token brings back already is.
+        if (this.fragments === undefined || this.variantNumbers.has(box) || !this.fragmentBox(box)) {
+            return box;
+        }
+        return this.styledBox(box, 1, undefined)?.[0];
+    }
+
+    inlineBoxes(box: ElementBox, inlineSize: number | undefined, blockBasis: number | undefined): Array<ElementBox> {
+        const first: ElementBox | undefined = this.firstBox(box);
+        if (first === undefined) {
+            return [];
+        }
+        const result: Array<ElementBox> = [first];
+        let current: ElementBox = first;
+        let start: BreakToken | undefined;
+        for (; ;) {
+            const width: number = inlineSize ?? this.intrinsic(current, blockBasis)[1];
+            const next: readonly [ElementBox, BreakToken] | undefined = this.following(current, this.atomic(current, width, blockBasis)[0].token, start);
+            if (next === undefined) {
+                return result;
+            }
+            // Where no rule tells the boxes apart they are one object, and each needs its own place to start at.
+            current = result.includes(next[0]) ? this.siblingCopy(next[0]) : next[0];
+            start = next[1];
+            this.siblingStarts.set(current, start);
+            result.push(current);
+        }
+    }
+
+    private siblingCopy(box: ElementBox): ElementBox {
+        const copy: ElementBox = { ...box };
+        this.variantNumbers.set(copy, this.variantNumbers.get(box) as number);
+        this.variantSources.set(copy, this.variantSources.get(box) as ElementBox);
+        this.copyOrigins.set(copy, this.originOf(box));
+        return copy;
+    }
+
+    private following(box: ElementBox, token: BreakToken | undefined, previous: BreakToken | undefined): readonly [ElementBox, BreakToken] | undefined {
+        const number: number | undefined = this.variantNumbers.get(box);
+        // A box that did not move forward would be followed by the same box for ever.
+        if (number === undefined || token?.continues !== true || (previous !== undefined && FragmentChain.reached(previous) === FragmentChain.reached(token))) {
+            return undefined;
+        }
+        const found: readonly [ElementBox, BreakToken | undefined, number] | undefined = this.styledBox(this.variantSources.get(box) as ElementBox, number + 1, token);
+        return found === undefined ? undefined : [found[0], { ...(found[1] as BreakToken), consumed: 0 }];
     }
 
     private counterparts(from: ElementBox, to: ElementBox, found: Map<ElementBox, ElementBox>): Map<ElementBox, ElementBox> {
@@ -3397,8 +3498,9 @@ export class BlockLayout {
             : (sizes.maxBlockSize === undefined ? Number.POSITIVE_INFINITY : Math.max(sizes.maxBlockSize, sizes.minBlockSize ?? 0));
         const resumed: boolean = incoming !== undefined && incoming.box === box;
         // CSS Overflow 4 §5.2: every fragment box has its own edges, so the block-end edge is inside the extent of the fragmentainer as a clone's is.
-        const clone: boolean = this.fragmentBox(box) || this.keyword(box.style.values["box-decoration-break"]) === "clone";
-        const edges: number = (resumed && !clone ? 0 : this.sizes.edges(sizes, BoxSizes.BLOCK_START)) + (clone ? this.sizes.edges(sizes, BoxSizes.BLOCK_END) : 0);
+        const clone: boolean = this.keyword(box.style.values["box-decoration-break"]) === "clone";
+        const edges: number = (resumed && incoming?.continues !== true && !clone ? 0 : this.sizes.edges(sizes, BoxSizes.BLOCK_START))
+            + (clone || this.fragmentBox(box) ? this.sizes.edges(sizes, BoxSizes.BLOCK_END) : 0);
         if (outer !== undefined && space !== undefined && extent + edges > space + TOLERANCE) {
             return undefined;
         }
@@ -3447,7 +3549,8 @@ export class BlockLayout {
     private discards(box: ElementBox): boolean {
         // CSS Overflow 4 §5.3: continue applies to "block containers and multicol containers"; -webkit-discard takes effect only on an item of a
         // vertical -webkit-box, where the used value is already discard.
-        return !box.replaced && this.displays.isBlockContainer(box.display) && (this.keyword(box.style.values["continue"]) === "discard" || this.paginates(box) || this.fragmentBox(box));
+        return !box.replaced && ((this.displays.isBlockContainer(box.display) && (this.keyword(box.style.values["continue"]) === "discard" || this.paginates(box)))
+            || this.fragmentBox(box));
     }
 
     private paginates(box: ElementBox): boolean {
@@ -3457,10 +3560,11 @@ export class BlockLayout {
         return this.keyword(box.style.values["continue"]) === "paginate" && (this.containment(box) & DisplayTypes.LAYOUT_CONTAINMENT) === 0;
     }
 
-    private fragmentBox(box: ElementBox): boolean {
+    fragmentBox(box: ElementBox): boolean {
         // CSS Overflow 4 §5.2: with layout containment the specified value fragments computes to overflow, so only a box without it is a fragment box.
-        return !box.replaced && this.displays.isBlockContainer(box.display) && this.keyword(box.style.values["continue"]) === "fragments"
-            && (this.containment(box) & DisplayTypes.LAYOUT_CONTAINMENT) === 0;
+        // Appendix A applies the value to block, flex and grid containers.
+        return !box.replaced && (this.displays.isBlockContainer(box.display) || this.flexes.isFlex(box) || this.grids.isGrid(box))
+            && this.keyword(box.style.values["continue"]) === "fragments" && (this.containment(box) & DisplayTypes.LAYOUT_CONTAINMENT) === 0;
     }
 
     private maxLines(box: ElementBox): number | undefined {
@@ -5080,15 +5184,21 @@ export class BlockLayout {
                     const place: readonly [number, number, number, number, number] = this.fixedStatic.get(box) ?? this.fixedKnown.get(box) ?? [0, 0, 0, 0, frame];
                     const copy: BoxFragment = { kind: "box", box, inline: place[0], block: place[1], inlineSize: place[2], blockSize: place[3] };
                     const path: ReadonlyArray<ElementBox> | undefined = this.fixedPaths.get(box);
+                    const origin: BoxFragment = { ...copy };
                     this.absolute(copy, BoxSizes.IDENTITY, inlineSize, blockSize, container, BoxSizes.IDENTITY, place[4], true, path?.[path.length - 2]);
-                    if (copy.children !== undefined) {
-                        this.staticPlaces(copy.children, this.sizes.inside(copy, frame), this.sizes.frame(box.style));
+                    const siblings: Array<BoxFragment> = this.siblingsOf(copy, origin, (target: BoxFragment, start: BreakToken): void => {
+                        this.absolute(target, BoxSizes.IDENTITY, inlineSize, blockSize, container, BoxSizes.IDENTITY, place[4], true, path?.[path.length - 2], start);
+                    });
+                    for (const laid of [copy, ...siblings]) {
+                        if (laid.children !== undefined) {
+                            this.staticPlaces(laid.children, this.sizes.inside(laid, frame), this.sizes.frame(laid.box.style));
+                        }
+                        if (!first) {
+                            // CSS Content 3 §3: a link to an element goes to its first box, which is the copy on the first page.
+                            this.resume(laid);
+                        }
+                        spare = this.holdFixed(root, laid, fragments, spare);
                     }
-                    if (!first) {
-                        // CSS Content 3 §3: a link to an element goes to its first box, which is the copy on the first page.
-                        this.resume(copy);
-                    }
-                    spare = this.holdFixed(root, copy, fragments, spare);
                 }
             } finally {
                 this.frame = outerFrame;
@@ -5289,7 +5399,7 @@ export class BlockLayout {
 
     private holdFixed(root: ElementBox, copy: BoxFragment, fragments: ReadonlyArray<BoxFragment>, spare: BoxFragment | undefined): BoxFragment | undefined {
         // A copy goes into its nearest ancestor on the page, and a page without its ancestors has an empty box of the root (CSS Fragmentation 4 §5.5).
-        const path: ReadonlyArray<ElementBox> = this.fixedPaths.get(copy.box) ?? [root, copy.box];
+        const path: ReadonlyArray<ElementBox> = this.fixedPaths.get(this.originOf(copy.box)) ?? [root, copy.box];
         const frame: number = this.sizes.frame(root.style);
         const found: Holder = this.holderIn(path, fragments, BoxSizes.IDENTITY, frame);
         let kept: BoxFragment | undefined = spare;
@@ -5632,7 +5742,21 @@ export class BlockLayout {
                 if (this.pending !== undefined && this.pending.has(piece)) {
                     if (all || piece.box.placement === "absolute") {
                         this.pending.delete(piece);
+                        const origin: BoxFragment = { ...piece };
                         this.absolute(piece, local, inlineSize, blockSize, container, base, frame, initial, parent);
+                        const siblings: Array<BoxFragment> = this.siblingsOf(piece, origin, (target: BoxFragment, start: BreakToken): void => {
+                            this.absolute(target, local, inlineSize, blockSize, container, base, frame, initial, parent, start);
+                        });
+                        // They stand among the containing block's own children, whatever box held the placeholder.
+                        for (const sibling of siblings) {
+                            const rectangle: readonly [number, number, number, number] = this.sizes.mapped(this.sizes.compose(this.sizes.inverse(base), local),
+                                sibling.inline, sibling.block, sibling.inlineSize, sibling.blockSize);
+                            sibling.inline = rectangle[0];
+                            sibling.block = rectangle[1];
+                            sibling.inlineSize = rectangle[2];
+                            sibling.blockSize = rectangle[3];
+                            (container.children as Array<BoxFragment | LineFragment>).push(sibling);
+                        }
                     }
                 } else if (piece.children !== undefined) {
                     this.absolutes(piece.children, this.sizes.compose(local, this.sizes.inside(piece, frame)), this.sizes.frame(piece.box.style), inlineSize, blockSize, all,
@@ -5642,15 +5766,48 @@ export class BlockLayout {
         }
     }
 
+    private siblingsOf(placed: BoxFragment, origin: BoxFragment, lay: (target: BoxFragment, start: BreakToken) => void): Array<BoxFragment> {
+        // CSS Overflow 4 Appendix A: what a box leaves over goes into the next one, which has the same static position and is placed by its own style.
+        const result: Array<BoxFragment> = [];
+        let current: BoxFragment = placed;
+        let previous: BreakToken | undefined;
+        for (; ;) {
+            const token: BreakToken | undefined = current.token;
+            if (token?.continues !== true) {
+                return result;
+            }
+            delete current.token;
+            const next: readonly [ElementBox, BreakToken] | undefined = this.following(current.box, token, previous);
+            if (next === undefined) {
+                return result;
+            }
+            const sibling: BoxFragment = { ...origin, box: next[0] };
+            this.copyOrigins.set(next[0], this.originOf(current.box));
+            lay(sibling, next[1]);
+            result.push(sibling);
+            previous = next[1];
+            current = sibling;
+        }
+    }
+
     private absolute(target: BoxFragment, local: Transform, containerInline: number, containerBlock: number, container: BoxFragment, base: Transform, staticFrame: number,
-        initial: boolean, parent: ElementBox | undefined): AbsolutePlace {
+        initial: boolean, parent: ElementBox | undefined, start?: BreakToken): AbsolutePlace {
         // CSS Anchor Positioning 1 §6.5: a box that overflows its inset-modified containing block with its base styles takes the first position
         // option that does not, in the order of position-try-order, and keeps its base styles when none does.
-        const box: ElementBox = target.box;
+        const styled: ElementBox | undefined = this.firstBox(target.box);
+        const box: ElementBox = styled ?? target.box;
+        if (styled === undefined) {
+            target.hidden = true;
+        } else if (styled !== target.box) {
+            this.copyOrigins.set(styled, this.originOf(target.box));
+        }
         const setting: AbsoluteSetting = {
             box, container, base, containing: this.sizes.frame(container.box.style), inlineSize: containerInline, blockSize: containerBlock,
             statics: this.sizes.mapped(local, target.inline, target.block, target.inlineSize, target.staticBlock ?? target.blockSize), staticFrame, parent, initial, found: {}
         };
+        if (start !== undefined) {
+            setting.start = start;
+        }
         let chosen: AbsolutePlace = this.placeAbsolute(setting, box.style);
         const options: ReadonlyArray<PositionOption> | undefined = box.style.positionOptions;
         if (options !== undefined && chosen.overflows) {
@@ -5885,11 +6042,17 @@ export class BlockLayout {
             const placeholder: BoxFragment = entry.placeholder;
             const target: BoxFragment = { kind: "box", box: entry.box, inline: placeholder.inline, block: placeholder.block, inlineSize: placeholder.inlineSize, blockSize: placeholder.staticBlock ?? placeholder.blockSize };
             const place: AbsolutePlace = this.absolute(target, this.sizes.compose(toArea, local), across, down, container, base, entry.frame, chain.initial,
-                entry.path[entry.path.length - 2]);
+                entry.path[entry.path.length - 2], entry.start);
             if (first === this.initialArea) {
                 this.placedAnchors.set(this.anchorOwner(entry.box), [place.inline, place.block, place.inline + place.across, place.block + place.down]);
             }
-            this.cut(chain, entry, target, place, local, offsets, limit);
+            const continued: BreakToken | undefined = this.cut(chain, entry, target, place, local, offsets, limit);
+            const next: readonly [ElementBox, BreakToken] | undefined = this.following(target.box, continued, entry.start);
+            if (next !== undefined) {
+                // The loop over the waiting boxes reaches the ones added to it here.
+                this.copyOrigins.set(next[0], this.originOf(entry.box));
+                chain.waiting.push({ ...entry, box: next[0], start: next[1], sibling: true, replace: (): () => void => (): void => undefined });
+            }
         }
         if (final > 0) {
             this.reroute(chain, mark, offsets, limit);
@@ -5914,6 +6077,12 @@ export class BlockLayout {
                 const laid: BoxFragment = lay(Math.max(MINIMUM_FRAGMENTAINER, limit(part) - spread.start), rest);
                 spread.pieces.push([laid, part, spread.start]);
                 rest = laid.token;
+                // A box that ended at its own limit goes on in the next box, not in the next fragment of the containing block.
+                if (rest?.continues === true) {
+                    spread.continued = rest;
+                    rest = undefined;
+                    delete laid.token;
+                }
                 if (rest === undefined) {
                     break;
                 }
@@ -5929,7 +6098,7 @@ export class BlockLayout {
     }
 
     private cut(chain: Chain, entry: Waiting, target: BoxFragment, place: AbsolutePlace, local: Transform, offsets: ReadonlyArray<number>,
-        limit: (part: number) => number): void {
+        limit: (part: number) => number): BreakToken | undefined {
         // §5.5: the box fragments "across fragmentainers in the same fragmentation flow as the containing block": each piece goes into the fragment of the
         // containing block it falls in, and what reaches past the fragmentainer of the last one goes on in the next fragmentainers.
         const parts: ReadonlyArray<ChainPart> = chain.parts;
@@ -5951,10 +6120,10 @@ export class BlockLayout {
                 const kinds: ReadonlyArray<string> = this.fragmenting?.kinds ?? PAGE_CONTEXT;
                 this.anchoring.push(place.context);
                 try {
-                    spread = this.spread(chain, offsets, limit, index, area[1], undefined, (space: number, incoming: BreakToken | undefined): BoxFragment => {
+                    spread = this.spread(chain, offsets, limit, index, area[1], entry.start, (space: number, incoming: BreakToken | undefined): BoxFragment => {
                         const laid: BoxFragment = this.fragmented(kinds, space, place.size, incoming,
                             (): BoxFragment => this.flow(target.box, place.sizes, place.size, 0, true, 0, 0, undefined, space, incoming));
-                        this.marked(laid, target, incoming === undefined);
+                        this.marked(laid, target, incoming === entry.start);
                         return laid;
                     });
                 } finally {
@@ -5963,14 +6132,21 @@ export class BlockLayout {
             }
         }
         const pieces: ReadonlyArray<readonly [BoxFragment, number, number]> = spread.pieces;
-        const rest: BreakToken | undefined = spread.rest;
+        let continued: BreakToken | undefined = spread.continued;
+        // A box that was not laid out again ends as it did when it was placed.
+        if (((pieces.length === 0 && place.monolithic) || pieces[0]?.[0] === target) && target.token?.continues === true) {
+            continued = target.token;
+            delete target.token;
+        }
+        // A box that starts past this containing block is carried on from where it was to start.
+        const rest: BreakToken | undefined = spread.rest ?? (pieces.length === 0 ? entry.start : undefined);
         const beyond: boolean = spread.beyond;
         const start: number = spread.start;
         let kept: boolean = false;
         for (const [piece, part, at] of pieces) {
             const rectangle: readonly [number, number, number, number] = [area[0], at, area[2], piece === target ? area[3] : piece.blockSize];
             // The piece in the fragment that holds the placeholder takes its place; the others go into the fragment they fall in.
-            if (part !== entry.part || kept) {
+            if (part !== entry.part || kept || entry.sibling === true) {
                 this.inPart(chain, offsets, part, entry.path, piece, rectangle);
                 continue;
             }
@@ -5989,6 +6165,7 @@ export class BlockLayout {
             this.overflows.push(this.overflow(target, place, parts[last], [area[0], 0, area[2], area[3]], beyond ? start - limit(last) : 0, rest,
                 beyond && place.monolithic ? target : undefined, beyond && rest === undefined));
         }
+        return continued;
     }
 
     private inPart(chain: Chain, offsets: ReadonlyArray<number>, part: number, path: ReadonlyArray<ElementBox>, piece: BoxFragment,
@@ -6014,7 +6191,8 @@ export class BlockLayout {
         const parts: ReadonlyArray<ChainPart> = chain.parts;
         const last: number = parts.length - 1;
         const kinds: ReadonlyArray<string> = this.fragmenting?.kinds ?? PAGE_CONTEXT;
-        for (const overflow of this.overflows.splice(mark)) {
+        const queue: Array<Overflow> = this.overflows.splice(mark);
+        for (const overflow of queue) {
             const part: ChainPart | undefined = overflow.part;
             let at: number = 0;
             let located: Transform | undefined;
@@ -6066,6 +6244,11 @@ export class BlockLayout {
             const path: ReadonlyArray<ElementBox> = this.pathTo(this.originOf(parts[0].content.box), box, []) ?? [box];
             for (const [piece, holder, top] of spread.pieces) {
                 this.inPart(chain, offsets, holder, path, piece, [span[0], top, span[2], piece === whole ? span[3] : piece.blockSize]);
+            }
+            const next: readonly [ElementBox, BreakToken] | undefined = this.following(box, spread.continued, overflow.token);
+            if (next !== undefined) {
+                this.copyOrigins.set(next[0], this.originOf(box));
+                queue.push({ ...overflow, box: next[0], token: next[1] });
             }
             if (spread.beyond || spread.rest !== undefined) {
                 const going: Overflow = { box, part: parts[last], area: [span[0], 0, span[2], span[3]], offset: spread.beyond ? spread.start - limit(last) : 0,
@@ -6216,7 +6399,8 @@ export class BlockLayout {
         const frame: number = this.sizes.frame(root.box.style);
         const appeal: number = this.flowAppeal;
         const state: Fragmentation | undefined = this.pageState;
-        for (const carry of carries) {
+        const queue: Array<PositionedCarry> = [...carries];
+        for (const carry of queue) {
             const context: AnchorContext | undefined = this.carriedContexts.get(carry);
             const area: readonly [number, number, number, number] = [carry.inline, 0, carry.inlineSize, carry.extent];
             if (carry.offset >= extent - TOLERANCE) {
@@ -6256,6 +6440,18 @@ export class BlockLayout {
             piece.inlineSize = carry.inlineSize;
             if (carry.whole !== undefined) {
                 piece.blockSize = carry.extent;
+            }
+            if (carry.whole === undefined && piece.token?.continues === true) {
+                const next: readonly [ElementBox, BreakToken] | undefined = this.following(carry.box, piece.token, carry.token);
+                delete piece.token;
+                if (next !== undefined) {
+                    this.copyOrigins.set(next[0], this.originOf(carry.box));
+                    const sibling: PositionedCarry = { ...carry, box: next[0], token: next[1] };
+                    if (context !== undefined) {
+                        this.carriedContexts.set(sibling, context);
+                    }
+                    queue.push(sibling);
+                }
             }
             this.lodgeCarried(root, carry.box, piece, frame);
             if (carry.whole === undefined && piece.token !== undefined) {
@@ -6429,7 +6625,7 @@ export class BlockLayout {
             const stretched: number | undefined = sizes.blockSize === undefined && sizes.ratio === undefined && fits(blockAxis) ? blockStretch : undefined;
             const final: UsedSizes = stretched === undefined ? sizes : { ...sizes, blockSize: this.sizes.adjusted(sizes, BoxSizes.PREFERRED_BLOCK, stretched) };
             const inner: BoxFragment | undefined = this.innerLayout?.(box, final, size);
-            const laid: BoxFragment = inner ?? this.flow(box, final, size, 0, true, 0, 0);
+            const laid: BoxFragment = inner ?? this.flow(box, final, size, 0, true, 0, 0, undefined, undefined, setting.start);
             const extents: readonly [number, number] = orthogonal ? [laid.blockSize, laid.inlineSize] : [laid.inlineSize, laid.blockSize];
             const offsets: Array<number> = [];
             const used: [number, number, number, number] = [0, 0, 0, 0];
@@ -6505,7 +6701,7 @@ export class BlockLayout {
     private gridRegion(setting: AbsoluteSetting): [number, number, number, number] {
         // CSS Grid 1 §9.2: when the grid container is the containing block of an absolutely positioned child, a grid-placement property of the child
         // that is not auto puts that edge of its containing block on the grid line, in the padding box of the container.
-        const area: readonly [ElementBox, readonly [number, number, number, number]] | undefined = this.gridAreas.get(setting.box);
+        const area: readonly [ElementBox, readonly [number, number, number, number]] | undefined = this.gridAreas.get(this.originOf(setting.box));
         if (area !== undefined && this.originOf(setting.container.box) === area[0]) {
             return [area[1][0], area[1][1], area[1][2], area[1][3]];
         }
@@ -6921,7 +7117,8 @@ export class BlockLayout {
 
     private pathTo(current: ElementBox, target: ElementBox, path: Array<ElementBox>): Array<ElementBox> | undefined {
         path.push(current);
-        if (current === target) {
+        // A box made for a further fragment box is not in the tree; the one it stands for is.
+        if (current === target || current === this.originOf(target)) {
             return path;
         }
         for (const child of current.children) {
