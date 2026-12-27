@@ -53,6 +53,17 @@ export class UnicodeFiles {
             }));
     }
 
+    static emojiSequenceBases() {
+        // Each base has two sequences in the file, one for each presentation.
+        return [...new Set(UnicodeFiles.rows("emoji-variation-sequences.txt").map((row) => parseInt(row[0], 16)))];
+    }
+
+    static emojiPresentation() {
+        const ranges = UnicodeFiles.rows("emoji-data.txt").filter((row) => row[1] === "Emoji_Presentation")
+            .map(([range]) => range.split("..").map((code) => parseInt(code, 16)));
+        return (code) => ranges.some(([first, last = first]) => code >= first && code <= last);
+    }
+
     static inXml(code) {
         // Characters that XML 1.0 allows, without those that end a line or a paragraph.
         return code === 9 || (code >= 0x20 && ![0x85, 0x2028, 0x2029, 0xfffe, 0xffff].includes(code) && (code < 0xd800 || code > 0xdfff));

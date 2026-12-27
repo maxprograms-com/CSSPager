@@ -32,7 +32,7 @@ One row per specification that the manual mentions as the source of something CS
 | css-counter-styles-3 | css-counter-styles-3, css-counter-styles-3-predefined, css-counter-styles-3-rule | Reviewed | 47 | 47 | 0 |
 | css-display-4 | css-display-4, css-display-4-boxes, css-display-4-run-in, css-display-4-values | Reviewed | 72 | 72 | 4 |
 | css-flexbox-1 | css-flexbox-1, css-flexbox-1-breaks, css-flexbox-1-items, css-flexbox-1-layout, css-flexbox-1-values | Reviewed | 81 | 81 | 2 |
-| css-fonts-4 | css-fonts-4, css-fonts-4-rules | Pending | | | |
+| css-fonts-4 | css-fonts-4, css-fonts-4-basics, css-fonts-4-faces, css-fonts-4-features, css-fonts-4-palettes, css-fonts-4-rules | Reviewed | 120 | 120 | 0 |
 | css-fonts-5 | css-fonts-5 | Pending | | | |
 | css-gaps-1 | css-gaps-1 | Pending | | | |
 | css-gcpm-3 | css-gcpm-3, css-gcpm-3-footnote | Pending | | | |

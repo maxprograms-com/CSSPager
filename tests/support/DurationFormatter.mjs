@@ -20,6 +20,8 @@ export class DurationFormatter {
         if (total < 60000) {
             return (total / 1000).toFixed(3) + " s";
         }
-        return String(Math.floor(total / 60000)).padStart(2, "0") + ":" + ((total % 60000) / 1000).toFixed(3).padStart(6, "0");
+        const minutes = Math.floor(total / 60000);
+        const hours = minutes < 60 ? "" : String(Math.floor(minutes / 60)).padStart(2, "0") + ":";
+        return hours + String(minutes % 60).padStart(2, "0") + ":" + ((total % 60000) / 1000).toFixed(3).padStart(6, "0");
     }
 }
