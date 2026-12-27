@@ -8,7 +8,7 @@ dist/
 /specs
 node_modules/
 .font-cache/
-/tests/
+/tests/output
 /*.pdf
 CLAUDE.md
 PLAN.md
