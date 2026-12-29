@@ -237,11 +237,12 @@ suite.test("Feature tags", "of Indic presentation forms and marks are applied by
 });
 
 suite.test("Feature tags", "of the jamos give the forms of a Hangul syllable", (runner) => {
+    // Old jamos, since those that can form a modern syllable are composed and get no features.
     const font = cases.font([["ljmo", Substitution.single({ 1: 11, 2: 21, 3: 22 })], ["vjmo", Substitution.single({ 1: 23, 2: 12, 3: 24 })],
-        ["tjmo", Substitution.single({ 1: 25, 2: 26, 3: 13 })]], { count: 30, characters: [[0x1100, 1], [0x1161, 2], [0x11a8, 3]],
+        ["tjmo", Substitution.single({ 1: 25, 2: 26, 3: 13 })]], { count: 30, characters: [[0x1113, 1], [0x1176, 2], [0x11c7, 3]],
         scripts: ["DFLT", "hang"] });
-    assert.deepEqual(probe.indexes(runner, font, "\u1100\u1161\u11A8"), [11, 12, 13]);
-    assert.deepEqual(probe.indexes(runner, font, "\u1100\u1161"), [11, 12]);
+    assert.deepEqual(probe.indexes(runner, font, "\u1113\u1176\u11C7"), [11, 12, 13]);
+    assert.deepEqual(probe.indexes(runner, font, "\u1113\u1176"), [11, 12]);
 });
 
 suite.test("Feature tags", "of vertical text are vert for upright glyphs and vrtr for sideways ones", (runner) => {

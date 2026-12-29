@@ -21,14 +21,6 @@ const SPACE_UNITS = 250;
 const SPACE = (SPACE_UNITS * SIZE) / 1000;
 const CONTROLS = { "\u202A": "lre", "\u202B": "rle", "\u202D": "lro", "\u202E": "rlo", "\u2066": "lri", "\u2067": "rli", "\u2068": "fsi" };
 const INVISIBLE = /[\s\u061C\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069]/;
-// CSS Fonts 4 (5.2) passes over a font without shaping data for a script that needs it, so the font names every script of the registry.
-const SCRIPTS = ("DFLT adlm aghb ahom arab armi armn avst bali bamu bass batk beng berf bhks bng2 bopo brah brai bugi buhd cakm cans cari cham cher"
-    + " chrs copt cpmn cprt cyrl dev2 deva diak dogr dsrt dupl egyp elba elym ethi gara geor gjr2 glag gong gonm goth gran grek gujr gukh gur2 guru"
-    + " hang hani hano hatr hebr hluw hmng hmnp hung ital java jurc kali kana kawi khar khmr khoj kits knd2 knda krai kthi lana latn lepc limb lina"
-    + " linb lisu lyci lydi mahj maka mand mani marc medf mend merc mero mlm2 mlym modi mong mroo mtei mult mym2 mymr nagm nand narb nbat newa nshu"
-    + " ogam olck onao orkh ory2 orya osge osma ougr palm pauc pcun perm phag phli phlp phnx plrd prti rjng rohg runr samr sarb saur seal sgnw shaw"
-    + " shrd sidd sidt sind sinh sogd sogo sora soyo sund sunu sylo syrc tagb takr tale talu taml tang tavt tayo tel2 telu tfng tglg thaa thai tibt"
-    + " tirh tml2 tnsa todr tols toto tutg ugar vith wara wcho xpeo xsux yezi zanb").split(" ").concat("lao ", "nko ", "vai ", "yi  ");
 
 export class BidiProbe {
     // The notation is that of UAX #9: uppercase letters stand for Hebrew ones, everything else for itself.
@@ -59,7 +51,7 @@ export class BidiProbe {
         // The only feature is one that no text turns on, so that every character keeps its own glyph.
         const layout = new LayoutTable({
             features: [["test", [0]]], lookups: [Substitution.single({ 1: 1 })],
-            scripts: Object.fromEntries(SCRIPTS.map((tag) => [tag, { usual: { features: [0] } }]))
+            scripts: LayoutTable.everyScript({ features: [0] })
         });
         const font = new OpenTypeFont({ count: last + 1, characters: [...codes.map((code, i) => [code, i + 1]), [0x20, last]],
             advances: { ...marks, [last]: SPACE_UNITS }, tables: { "GSUB": layout.build() } });

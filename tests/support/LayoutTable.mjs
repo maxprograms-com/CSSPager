@@ -10,6 +10,14 @@
  *     Maxprograms - initial API and implementation
  *******************************************************************************/
 
+const SCRIPTS = ("DFLT adlm aghb ahom arab armi armn avst bali bamu bass batk beng berf bhks bng2 bopo brah brai bugi buhd cakm cans cari cham cher"
+    + " chrs copt cpmn cprt cyrl dev2 deva diak dogr dsrt dupl egyp elba elym ethi gara geor gjr2 glag gong gonm goth gran grek gujr gukh gur2 guru"
+    + " hang hani hano hatr hebr hluw hmng hmnp hung ital java jurc kali kana kawi khar khmr khoj kits knd2 knda krai kthi lana latn lepc limb lina"
+    + " linb lisu lyci lydi mahj maka mand mani marc medf mend merc mero mlm2 mlym modi mong mroo mtei mult mym2 mymr nagm nand narb nbat newa nshu"
+    + " ogam olck onao orkh ory2 orya osge osma ougr palm pauc pcun perm phag phli phlp phnx plrd prti rjng rohg runr samr sarb saur seal sgnw shaw"
+    + " shrd sidd sidt sind sinh sogd sogo sora soyo sund sunu sylo syrc tagb takr tale talu taml tang tavt tayo tel2 telu tfng tglg thaa thai tibt"
+    + " tirh tml2 tnsa todr tols toto tutg ugar vith wara wcho xpeo xsux yezi zanb").split(" ").concat("lao ", "nko ", "vai ", "yi  ");
+
 export class Packed {
     static at(table) {
         // An Offset16 to a subtable, from the start of the table that holds it; undefined is a NULL offset.
@@ -105,6 +113,11 @@ export class LayoutTable {
             Packed.at(Packed.tagged(features.map(([tag, list]) => [tag, LayoutTable.feature(list)]))),
             Packed.at(Packed.pack(lookups.length, lookups.map((item) => Packed.at(LayoutTable.lookup(item))))),
             variations === undefined ? [] : Packed.far(variations));
+    }
+
+    static everyScript(system) {
+        // CSS Fonts 4 (5.2) passes over a font without shaping data for a script that needs it, so the font names every script of the registry.
+        return Object.fromEntries(SCRIPTS.map((tag) => [tag, { usual: system }]));
     }
 
     static one(...lookups) {

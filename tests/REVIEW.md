@@ -155,6 +155,6 @@ One row per specification that the manual mentions as the source of something CS
 | Specification | Test files | Status | Missing | Added | Corrected |
 | --- | --- | --- | --- | --- | --- |
 | ISO 32000-2 §9.6.2 (standard fonts) | iso-32000-2-standard-fonts | Reviewed | 31 | 31 | 0 |
-| OpenType | opentype-base, opentype-bitmap, opentype-cff, opentype-color, opentype-file, opentype-gpos, opentype-gsub, opentype-layout, opentype-math, opentype-metrics, opentype-svg, opentype-tags, opentype-variations | Reviewed | 297 | 297 | 0 |
-| UAX #9 (bidirectional algorithm) | uax9, uax9-data | Reviewed | 33 | 33 | 1 |
-| UAX #50 (Vertical_Orientation) | uax50 | Reviewed | 15 | 15 | 0 |
+| OpenType | opentype-base, opentype-bitmap, opentype-cff, opentype-color, opentype-file, opentype-gpos, opentype-gsub, opentype-layout, opentype-math, opentype-metrics, opentype-shaping, opentype-svg, opentype-tags, opentype-variations | Reviewed | 350 | 350 | 1 |
+| UAX #9 (bidirectional algorithm) | uax9, uax9-data | Reviewed | 33 | 33 | 2 |
+| UAX #50 (Vertical_Orientation) | uax50 | Reviewed | 15 | 15 | 2 |

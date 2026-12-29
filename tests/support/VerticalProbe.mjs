@@ -25,11 +25,13 @@ const STATES = [["sideways", 5, 90], ["upright", 10, 0], ["alternate", 15, 0]];
 export class VerticalProbe {
     // The characters in "alternates" have a glyph of their own for vertical text, which the feature 'vert' gives.
     font(text, alternates) {
-        const codes = [...new Set([...text].map((character) => character.codePointAt(0)))];
+        // Shaping splits some vowels in their parts, for which the font must have glyphs too.
+        const codes = [...new Set([...(text + text.normalize("NFD"))].map((character) => character.codePointAt(0)))];
         const glyph = (code) => (/\p{M}/u.test(String.fromCodePoint(code)) ? MARK : alternates.has(code) ? CHANGING : PLAIN);
         const count = CHANGING + 1;
         const maker = new OpenTypeFont();
-        const layout = new LayoutTable({ features: [["vert", [0]]], lookups: [Substitution.single({ [CHANGING]: ALTERNATE })] });
+        const layout = new LayoutTable({ features: [["vert", [0]]], lookups: [Substitution.single({ [CHANGING]: ALTERNATE })],
+            scripts: LayoutTable.everyScript({ features: [0] }) });
         return new OpenTypeFont({
             count, characters: codes.map((code) => [code, glyph(code)]), advances: HORIZONTAL,
             tables: {
@@ -75,8 +77,12 @@ export class VerticalProbe {
 
     states(runner, rows, options) {
         // For rows of one cluster. Angles are clockwise from the orientation of the code charts.
-        return this.measure(runner, rows, options).map(({ length, angles }) => {
-            const state = STATES.find(([, size, angle]) => Math.abs(length - size) < 0.6 && angles.every((value) => value === angle));
+        return this.measure(runner, rows, options).map(({ length, angles }, i) => {
+            // A sideways vowel that shaping splits is as long as all its parts.
+            const parts = [...rows[i].normalize("NFD")].filter((character) => !/\p{M}/u.test(character)).length;
+            const fits = (name, size) => Math.abs(length - size) < 0.6
+                || (name === "sideways" && angles.length === parts && Math.abs(length - size * parts) < 0.6);
+            const state = STATES.find(([name, size, angle]) => fits(name, size) && angles.every((value) => value === angle));
             return state === undefined ? "length " + length.toFixed(1) + " and angles " + angles.join(" ") : state[0];
         });
     }
