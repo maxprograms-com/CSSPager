@@ -16,7 +16,7 @@ import { BidiRules } from "../support/BidiRules.mjs";
 import { SpecSuite } from "../support/SpecSuite.mjs";
 import { UnicodeFiles } from "../support/UnicodeFiles.mjs";
 
-const HIDDEN = /[\p{M}\p{C}\p{Z}]/u;
+const HIDDEN = /[\p{M}\p{C}\p{Z}\p{Default_Ignorable_Code_Point}]/u;
 const TYPES = { a: "L", b: "L", A: "R", B: "R", 1: "EN", 2: "EN", "+": "ES", "\u0661": "AN", "\u0662": "AN" };
 // What goes before and after a character, so that each type gives an order of its own in some of them.
 const CONTEXTS = [["ltr", "A", "b"], ["rtl", "a", "B"], ["rtl", "1", "2"], ["ltr", "", "1+2"], ["rtl", "", "1"], ["rtl", "1", ""], ["rtl", "\u0661", "\u0662"]];
@@ -27,7 +27,7 @@ class DataCases {
     }
 
     depicted(code, level) {
-        // Marks belong to their base and format characters are not seen, so that neither is compared.
+        // Marks belong to their base, and format characters and ignorable ones, such as U+FFA0, need not be seen, so that none is compared.
         const character = String.fromCodePoint(code);
         return HIDDEN.test(character) ? "" : probe.decode(level % 2 === 1 ? this.mirrors.get(code) ?? code : code);
     }

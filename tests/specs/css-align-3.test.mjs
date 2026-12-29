@@ -390,7 +390,7 @@ suite.test("justify-self", "without unsafe keeps an absolute box inside the area
 });
 
 suite.test("justify-self", "start follows the container and self-start the box itself", (runner) => {
-    const at = (container, value) => fixture.render(runner, "c { display: grid; grid-template-columns: 200px; direction: " + container
+    const at = (container, value) => fixture.render(runner, "c { display: grid; width: 200px; grid-template-columns: 200px; direction: " + container
         + " } a { width: 40px; height: 20px; direction: rtl; justify-self: " + value + " }", "<r><c><a/></c></r>").box(RED).x;
     Expect.near(at("ltr", "start"), 0, "start");
     Expect.near(at("ltr", "self-start"), 160, "self-start of a right to left box");
@@ -458,8 +458,9 @@ suite.test("justify-items", "justify-self of the child overrides it", (runner) =
 
 suite.test("justify-items", "the legacy keyword is inherited by descendants and a plain value is not", (runner) => {
     const at = (value) => fixture.render(runner, "p { display: block; width: 200px; justify-items: " + value
-        + " } c { display: block } a { width: 40px; height: 20px }", "<r><p><c><a/></c></p></r>").box(RED).x;
+        + " } c { display: block; width: 200px } a { width: 40px; height: 20px }", "<r><p><c><a/></c></p></r>").box(RED).x;
     // §7.1: the initial value legacy computes to the inherited value when that value holds the legacy keyword.
+    // §6.1.1: without a width c would shrink to a and be aligned itself, which moves a in both cases.
     Expect.near(at("legacy center"), 80, "legacy center");
     Expect.near(at("center"), 0, "center");
 });
@@ -678,7 +679,7 @@ suite.test("justify-items", "leaves anonymous block boxes where they are", (runn
 });
 
 suite.test("justify-items", "legacy alone takes the inherited legacy value and may follow the position", (runner) => {
-    const at = (outer, inner) => fixture.render(runner, "p { display: block; width: 200px; justify-items: " + outer + " } c { display: block;"
+    const at = (outer, inner) => fixture.render(runner, "p { display: block; width: 200px; justify-items: " + outer + " } c { display: block; width: 200px;"
         + " justify-items: " + inner + " } a { width: 40px; height: 20px }", "<r><p><c><a/></c></p></r>").box(RED).x;
     Expect.near(at("legacy center", "legacy"), 80, "inherited");
     Expect.near(at("right legacy", "legacy"), 160, "position before the keyword");

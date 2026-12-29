@@ -281,10 +281,14 @@ suite.test("@container / fallback", "matches the position area that is applied a
 });
 
 suite.test("@container / fallback", "follows the option chosen by position-try-order", (runner) => {
-    const rules = "@position-try --below { top: anchor(bottom); bottom: auto }";
-    const box = "bottom: anchor(top); left: anchor(left); position-try-fallbacks: --below; position-try-order: ";
-    assert.deepEqual(anchored.matching(runner, ["none", "--below"], box + "normal", rules), ["none"], "normal");
-    assert.deepEqual(anchored.matching(runner, ["none", "--below"], box + "most-height", rules), ["--below"], "most-height");
+    // Level 1, §6.5: only a box that overflows tries its options, so the base style leaves 10px for a box of 20px.
+    const rules = "@position-try --above { top: auto; bottom: anchor(top) } @position-try --below { top: anchor(bottom); bottom: auto }";
+    const box = "left: anchor(left); top: anchor(bottom); bottom: 330px; position-try-fallbacks: --above, --below; position-try-order: ";
+    const values = ["none", "--above", "--below"];
+    assert.deepEqual(anchored.matching(runner, values, box + "normal", rules), ["--above"], "normal");
+    assert.deepEqual(anchored.matching(runner, values, box + "most-height", rules), ["--below"], "most-height");
+    const fits = "left: anchor(left); bottom: anchor(top); position-try-fallbacks: --below; position-try-order: most-height";
+    assert.deepEqual(anchored.matching(runner, values, fits, rules), ["none"], "a box that does not overflow");
 });
 
 suite.test("@container / fallback", "matches every spelling of the same single tracks", (runner) => {

@@ -103,22 +103,24 @@ suite.test(["@media", "@supports"], "the group adds no specificity to the rules 
 });
 
 suite.test("@media", "nested in @media applies when both conditions are true (§2 example)", (runner) => {
-    const css = "note { display: block; float: right } @media print { @media (max-width: 12cm) { note { float: none } } }";
-    const place = (size) => {
-        const page = groups.page(runner, "@page { size: " + size + " 10cm } " + css, "<r><note>x</note></r>");
-        return { x: page.find("x").x, right: page.width - 12 };
+    // CSS Paged Media 3, 7.1: media queries do not honor size, they take the sheet chosen without @page rules, here one of 21cm.
+    const check = (size, medium, limit, applies) => {
+        const page = groups.page(runner, "@page { size: " + size + " 10cm } note { display: block; float: right } @media " + medium
+            + " { @media (max-width: " + limit + ") { note { float: none } } }", "<r><note>x</note></r>");
+        Expect.near(page.find("x").x, applies ? 0 : page.width - 12, medium + " and " + limit + " on a page of " + size);
     };
-    Expect.near(place("8cm").x, 0, "narrow page");
-    Expect.near(place("12cm").x, 0, "page of 12cm");
-    const wide = place("13cm");
-    Expect.near(wide.x, wide.right, "wide page");
+    for (const size of ["8cm", "13cm"]) {
+        check(size, "print", "22cm", true);
+        check(size, "print", "12cm", false);
+        check(size, "screen", "22cm", false);
+    }
 });
 
 suite.test(["@media", "@supports"], "nested groups apply only when every condition is true (§2)", (runner) => {
     const [media, supports] = TRUE_GROUPS;
     const [screen, unsupported] = FALSE_GROUPS;
-    const narrow = "@media (max-width: 12cm)";
-    const wide = "@media (min-width: 13cm)";
+    const narrow = "@media (max-width: 22cm)";
+    const wide = "@media (min-width: 23cm)";
     groups.truth(runner, [[[media, supports], true], [[media, unsupported], false], [[screen, supports], false], [[screen, unsupported], false],
         [[supports, media], true], [[supports, screen], false], [[unsupported, media], false], [[supports, supports], true],
         [[supports, unsupported], false], [[unsupported, supports], false], [[media, supports, narrow], true], [[screen, supports, narrow], false],
@@ -262,12 +264,14 @@ suite.test("@media", "is case-insensitive and needs white space only where token
 suite.test("@media", "has the condition of its media query list (§5 example)", (runner) => {
     const place = (width, group) => groups.page(runner, "@page { size: " + width + "px 600px } " + group
         + " { navigation { float: left; width: 10em } }", "<r><navigation>n</navigation>x</r>").find("x").x;
-    const list = "@media screen and (min-width: 35em), print and (min-width: 40em)";
-    Expect.near(place(400, list), 12, "narrower than both");
-    Expect.near(place(600, list), 12, "wide enough for screen only");
-    Expect.near(place(640, list), 200, "40 times the initial font size");
-    Expect.near(place(700, list), 200, "the font size of the root element does not count");
-    Expect.near(place(1200, list), 200, "wide");
+    const list = (screen, print) => "@media screen and (min-width: " + screen + "em), print and (min-width: " + print + "em)";
+    // The default sheet is about 50 times the initial font size of 16px wide, whatever size the @page rule gives.
+    for (const width of [400, 1200]) {
+        Expect.near(place(width, list(35, 40)), 200, "the example on a page of " + width);
+        Expect.near(place(width, list(35, 60)), 12, "wide enough for screen only, on a page of " + width);
+        Expect.near(place(width, list(60, 60)), 12, "narrower than both, on a page of " + width);
+    }
+    Expect.near(place(400, list(60, 45)), 200, "the font size of the root element does not count");
 });
 
 suite.test("@media", "is true when any query of the list is true (§5)", (runner) => {
@@ -477,8 +481,8 @@ suite.test("@supports", "needs parentheses and white space after its operators",
 suite.test("@media", "holds any top level rule and keeps the rules it does not know from spreading", (runner) => {
     assert.equal(groups.color(runner, "@media { a { color: red } }"), RED, "an empty query list is true");
     assert.equal(groups.color(runner, "@media print { @nonsense { } a { color: red } }"), RED, "unknown rule inside");
-    assert.equal(groups.color(runner, "@media print { @media (max-width: 12cm) { a { color: red } } }"), RED, "both true");
-    assert.equal(groups.color(runner, "@media print { @media (min-width: 12cm) { a { color: red } } }"), BLACK, "inner false");
+    assert.equal(groups.color(runner, "@media print { @media (max-width: 22cm) { a { color: red } } }"), RED, "both true");
+    assert.equal(groups.color(runner, "@media print { @media (min-width: 23cm) { a { color: red } } }"), BLACK, "inner false");
     const page = groups.page(runner, "@media print { @page { size: 200px 300px } }");
     assert.equal(Math.round(page.width), 200, "@page inside");
 });

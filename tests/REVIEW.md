@@ -11,10 +11,10 @@ One row per specification that the manual mentions as the source of something CS
 | Specification | Test files | Status | Missing | Added | Corrected |
 | --- | --- | --- | --- | --- | --- |
 | compat | compat | Reviewed | 94 | 94 | 0 |
-| compositing-1 | compositing-1 | Reviewed | 9 | 9 | 2 |
-| css-align-3 | css-align-3 | Reviewed | 44 | 44 | 1 |
-| css-anchor-position-1 | css-anchor-position-1, css-anchor-position-1-try | Reviewed | 46 | 46 | 3 |
-| css-anchor-position-2 | css-anchor-position-2 | Reviewed | 39 | 39 | 0 |
+| compositing-1 | compositing-1 | Reviewed | 9 | 9 | 10 |
+| css-align-3 | css-align-3 | Reviewed | 44 | 44 | 4 |
+| css-anchor-position-1 | css-anchor-position-1, css-anchor-position-1-try | Reviewed | 46 | 46 | 12 |
+| css-anchor-position-2 | css-anchor-position-2 | Reviewed | 39 | 39 | 1 |
 | css-backgrounds-4 | css-backgrounds-4, css-backgrounds-4-clip, css-backgrounds-4-images, css-backgrounds-4-longhands | Reviewed | 162 | 162 | 11 |
 | css-borders-4 | css-borders-4, css-borders-4-contour, css-borders-4-corner, css-borders-4-decorations, css-borders-4-image, css-borders-4-longhands, css-borders-4-shadow, css-borders-4-stripes | Reviewed | 258 | 258 | 5 |
 | css-box-4 | css-box-4, css-box-4-edges, css-box-4-trim | Reviewed | 146 | 146 | 0 |
@@ -25,8 +25,8 @@ One row per specification that the manual mentions as the source of something CS
 | css-color-5 | css-color-5, css-color-5-device, css-color-5-mix, css-color-5-relative | Reviewed | 103 | 103 | 20 |
 | css-color-adjust-1 | css-color-adjust-1, css-color-adjust-1-values | Reviewed | 23 | 23 | 0 |
 | css-color-hdr-1 | css-color-hdr-1, css-color-hdr-1-colors, css-color-hdr-1-limit | Reviewed | 54 | 54 | 4 |
-| css-conditional-3 | css-conditional-3 | Reviewed | 44 | 44 | 0 |
-| css-conditional-5 | css-conditional-5, css-conditional-rules | Reviewed | 61 | 61 | 1 |
+| css-conditional-3 | css-conditional-3 | Reviewed | 44 | 44 | 4 |
+| css-conditional-5 | css-conditional-5, css-conditional-rules | Reviewed | 61 | 61 | 6 |
 | css-contain-2 | css-contain-2, css-contain-2-types, css-contain-2-values, css-contain-2-visibility | Reviewed | 79 | 79 | 1 |
 | css-content-3 | css-content-3, css-content-3-bookmarks, css-content-3-generated, css-content-3-quotes, css-content-3-references | Reviewed | 71 | 71 | 1 |
 | css-counter-styles-3 | css-counter-styles-3, css-counter-styles-3-predefined, css-counter-styles-3-rule | Reviewed | 47 | 47 | 0 |
@@ -156,5 +156,5 @@ One row per specification that the manual mentions as the source of something CS
 | --- | --- | --- | --- | --- | --- |
 | ISO 32000-2 §9.6.2 (standard fonts) | iso-32000-2-standard-fonts | Reviewed | 31 | 31 | 0 |
 | OpenType | opentype-base, opentype-bitmap, opentype-cff, opentype-color, opentype-file, opentype-gpos, opentype-gsub, opentype-layout, opentype-math, opentype-metrics, opentype-svg, opentype-tags, opentype-variations | Reviewed | 297 | 297 | 0 |
-| UAX #9 (bidirectional algorithm) | uax9, uax9-data | Reviewed | 33 | 33 | 0 |
+| UAX #9 (bidirectional algorithm) | uax9, uax9-data | Reviewed | 33 | 33 | 1 |
 | UAX #50 (Vertical_Orientation) | uax50 | Reviewed | 15 | 15 | 0 |

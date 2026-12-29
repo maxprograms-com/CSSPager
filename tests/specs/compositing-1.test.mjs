@@ -222,7 +222,6 @@ suite.test("mix-blend-mode", "applies to SVG container elements, graphics elemen
         const page = runner.render({
             xml: "<r><a/></r>", css: "a { display: block; content: url(\"elements.svg\") }",
             files: {
-                "tile.svg": SVG("<rect width=\"100\" height=\"100\" fill=\"#00ff00\"/>"),
                 "elements.svg": SVG("<defs><rect id=\"q\" width=\"50\" height=\"50\"/><symbol id=\"s\"><rect width=\"50\" height=\"50\""
                     + " fill=\"#00ff00\"/></symbol></defs><rect width=\"100\" height=\"100\" fill=\"#ff0000\"/>" + content)
             }
@@ -233,6 +232,8 @@ suite.test("mix-blend-mode", "applies to SVG container elements, graphics elemen
     };
     const style = " style=\"mix-blend-mode: multiply\"";
     const box = "<rect width=\"50\" height=\"50\" fill=\"#00ff00\"/>";
+    // SVG 2, 16.1.7.2: an SVG used as an image cannot refer to other files, only to data URLs.
+    const tile = "data:image/svg+xml;base64," + Buffer.from(SVG("<rect width=\"100\" height=\"100\" fill=\"#00ff00\"/>")).toString("base64");
     const filled = [
         "<rect width=\"50\" height=\"50\" fill=\"#00ff00\"" + style + "/>",
         "<circle cx=\"30\" cy=\"30\" r=\"20\" fill=\"#00ff00\"" + style + "/>",
@@ -244,7 +245,7 @@ suite.test("mix-blend-mode", "applies to SVG container elements, graphics elemen
         "<svg width=\"60\" height=\"60\"" + style + ">" + box + "</svg>",
         "<use href=\"#q\" fill=\"#00ff00\"" + style + "/>",
         "<use href=\"#s\"" + style + "/>",
-        "<image href=\"tile.svg\" width=\"50\" height=\"50\"" + style + "/>"
+        "<image href=\"" + tile + "\" width=\"50\" height=\"50\"" + style + "/>"
     ];
     for (const content of filled) {
         assert.equal(mode(content, "fills"), "Multiply", content);
@@ -422,8 +423,7 @@ suite.test("isolation", "a background image is an isolated group", (runner) => {
         css: "r { background: #ff0000 } a { display: block; width: 100px; height: 100px; background: url(\"blend.svg\") no-repeat }",
         files: { "blend.svg": SVG("<rect width=\"100\" height=\"100\" fill=\"#00ff00\" style=\"mix-blend-mode: multiply\"/>") }
     }).page();
-    const inner = page.fills("#00ff00")[0];
-    assert.ok(inner.groups.some((group) => group.isolated && !page.fills("#ff0000")[0].groups.includes(group)));
+    assert.ok(fixture.isolating(page.fills("#00ff00")[0], page.fills("#ff0000")[0]).length > 0, "away from the root background");
 });
 
 suite.test("isolation", "a filtered SVG group is isolated", (runner) => {
@@ -451,9 +451,12 @@ suite.test("mix-blend-mode", "the blended element is one group, whose content bl
 });
 
 suite.test("isolation", "isolate makes an isolated group and auto does not", (runner) => {
-    const groups = (value) => fixture.render(runner, "g { isolation: " + value + " } b { mix-blend-mode: multiply }").fills("#00ff00")[0].groups;
-    assert.ok(groups("isolate").some((group) => group.isolated), "isolate");
-    assert.ok(groups("isolate; isolation: both").some((group) => group.isolated), "invalid value");
+    // The blended child may be an isolated group itself, so the groups are compared with those of auto.
+    const isolated = (value) => fixture.render(runner, "g { isolation: " + value + " } b { mix-blend-mode: multiply }")
+        .fills("#00ff00")[0].groups.filter((group) => group.isolated).length;
+    const plain = isolated("auto");
+    assert.equal(isolated("isolate"), plain + 1, "isolate");
+    assert.equal(isolated("isolate; isolation: both"), plain + 1, "invalid value");
 });
 
 suite.test("isolation", "is not inherited", (runner) => {
@@ -472,7 +475,7 @@ suite.test(["isolation", "mix-blend-mode"], "turns the element into a stacking c
 
 suite.test("isolation", "every stacking context is an isolated group", (runner) => {
     const record = fixture.render(runner, "g { opacity: 0.5 } b { mix-blend-mode: multiply }").fills("#00ff00")[0];
-    assert.ok(record.groups.some((group) => group.isolated));
+    assert.ok(record.groups.some((group) => group.isolated && group.alpha === 0.5), "the group of the opacity");
 });
 
 const SVG = (content) => "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"100\">" + content + "</svg>";
@@ -496,7 +499,7 @@ suite.test("isolation", "keeps the content of an image in a group of its own", (
         xml: "<r><a/></r>", css: "r { background: #ff0000 } a { display: block; content: url(\"blend.svg\") }",
         files: { "blend.svg": SVG("<rect width=\"100\" height=\"100\" fill=\"#00ff00\" style=\"mix-blend-mode: multiply\"/>") }
     }).page();
-    assert.ok(page.fills("#00ff00")[0].groups.some((group) => group.isolated), "isolated");
+    assert.ok(fixture.isolating(page.fills("#00ff00")[0], page.fills("#ff0000")[0]).length > 0, "away from the root background");
 });
 
 suite.test(["mix-blend-mode", "isolation"], "apply to the elements of an SVG image, whose groups are not isolated otherwise", (runner) => {
@@ -508,7 +511,7 @@ suite.test(["mix-blend-mode", "isolation"], "apply to the elements of an SVG ima
         }
     }).page().fills("#00ff00")[0];
     const plain = render("");
-    assert.equal(plain.blend, "Multiply", "blends");
+    assert.equal(fixture.modeOf(plain), "Multiply", "blends");
     assert.equal(render("isolation: isolate").groups.filter((group) => group.isolated).length,
         plain.groups.filter((group) => group.isolated).length + 1, "one more isolated group");
 });
@@ -583,7 +586,7 @@ suite.test("mix-blend-mode", "every shape of an SVG image blends with the ones b
         }
     }).page();
     for (const color of ["#ff0000", "#00ff00", "#0000ff"]) {
-        assert.equal(page.fills(color)[0].blend, "Screen", color);
+        assert.equal(fixture.modeOf(page.fills(color)[0]), "Screen", color);
     }
 });
 
@@ -597,12 +600,13 @@ suite.test("background-blend-mode", "lists from the top layer and repeats a shor
 });
 
 suite.test("background-blend-mode", "is reset by the background shorthand and stays inside the element", (runner) => {
-    const paints = (css) => fixture.render(runner, "a { " + css + " } b { display: none }", "<r><g><a/></g></r>").records;
-    const reset = paints("background-blend-mode: multiply; background: linear-gradient(red, red), #00ff00");
-    assert.ok(reset.every((record) => record.blend === "Normal"), "shorthand resets");
-    const blended = paints("background: linear-gradient(red, red), #00ff00; background-blend-mode: multiply")
-        .filter((record) => record.blend === "Multiply");
-    assert.ok(blended.length > 0 && blended.every((record) => record.groups.some((group) => group.isolated)), "isolated group");
+    const render = (css) => fixture.render(runner, "r { background: #0000ff } a { " + css + " }", "<r><g><a/></g></r>");
+    const reset = render("background-blend-mode: multiply; background: linear-gradient(red, red), #00ff00");
+    assert.ok(reset.records.every((record) => fixture.modeOf(record) === "Normal"), "shorthand resets");
+    const page = render("background: linear-gradient(red, red), #00ff00; background-blend-mode: multiply");
+    const blended = page.records.filter((record) => fixture.modeOf(record) === "Multiply");
+    const root = page.fills("#0000ff")[0];
+    assert.ok(blended.length > 0 && blended.every((record) => fixture.isolating(record, root).length > 0), "isolated group");
 });
 
 suite.test("background-blend-mode", "accepts every blend mode and is not inherited", (runner) => {

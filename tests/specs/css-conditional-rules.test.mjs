@@ -96,7 +96,9 @@ suite.test("@when", "joins media and support tests", (runner) => {
     assert.equal(when("not media(grid)"), true);
     assert.equal(when("(media(grid) or media(color)) and supports(color: red)"), true);
     assert.equal(when("media(width >= 300px)"), true, "range");
-    assert.equal(when("media(width >= 500px)"), false, "range above the width of the page box");
+    // CSS Paged Media 3, 7.1: media queries do not honor size, so the page of 400px is not seen, and the default sheet is.
+    assert.equal(when("media(width >= 500px)"), true, "range above the width that @page gives");
+    assert.equal(when("media(width >= 900px)"), false, "range above the width of the default sheet");
     assert.equal(when("media(min-width: 1000px)"), false, "plain");
     assert.equal(when("not supports(color: red)"), false);
 });
@@ -126,14 +128,15 @@ suite.test("@supports", "does not support a forgiving selector with an unknown a
         ["selector(r > :is(a, :where(b, :nonsense)))", false], ["not selector(:is(:nonsense))", true]]);
 });
 
-suite.test("@supports", "styles table cells through the column combinator when it is supported (Conditional 4 §2 example)", (runner) => {
+suite.test("@supports", "applies a rule that uses the column combinator when it is supported (Conditional 4 §2 example)", (runner) => {
     const page = runner.render({
-        xml: "<r><t><c/><c class=\"selected\"/><w><d>x</d><d>y</d></w></t></r>",
+        xml: "<r><t><c/><c n=\"m\"/><w><d>x</d><d>y</d></w></t></r>",
         css: "t { display: table } c { display: table-column } w { display: table-row } d { display: table-cell } "
-            + "@supports selector(c || d) { c.selected || d { color: red } }"
+            + "@supports selector(c || d) { c[n] || d, d:first-child { color: red } }"
     }).page();
-    assert.equal(page.find("x").glyphs[0].color.rgb.join(), "0,0,0", "first column");
-    assert.equal(page.find("y").glyphs[0].color.rgb.join(), RED, "selected column");
+    // Selectors 5, 8.1: columns come from the document language only, not from display, and plain XML defines none.
+    assert.equal(page.find("x").glyphs[0].color.rgb.join(), RED, "the rule applies and its list is valid");
+    assert.equal(page.find("y").glyphs[0].color.rgb.join(), "0,0,0", "display gives no column");
 });
 
 suite.test("@supports", "answers true for the at-rules that any context accepts (§2.1.2)", (runner) => {
@@ -263,7 +266,7 @@ suite.test("@when", "negates, groups and nests its functions (§3)", (runner) =>
     for (const [condition, expected] of [["not " + no, true], ["(" + yes + ")", true], ["((" + yes + "))", true], ["not (" + yes + ")", false],
         ["not (not " + yes + ")", true], [yes + " and (not " + no + ")", true], [no + " or " + no + " or " + yes, true],
         [yes + " and " + yes + " and " + no, false], ["(" + yes + " and " + no + ") or " + yes, true], ["MEDIA(color) AND SUPPORTS(color: red)", true],
-        ["media( min-width : 100px )", true], ["media(100px <= width <= 400px)", true], ["media(100px <= width < 400px)", false]]) {
+        ["media( min-width : 100px )", true], ["media(100px <= width <= 900px)", true], ["media(100px <= width <= 400px)", false]]) {
         assert.equal(conditions.color(runner, "@when " + condition + " { a { color: red } }") === RED, expected, condition);
     }
 });
@@ -282,8 +285,8 @@ suite.test(["@when", "@else"], "choose exactly one branch (§4 example)", (runne
             + "@else supports(caret-color: pink) and supports(background: double-rainbow()) { a::before { content: \"B\" } } "
             + "@else { a::before { content: \"C\" } }"
     }).page().strings();
-    assert.equal(strings.length, 1);
-    assert.match(strings[0], /^[AC]$/, "double-rainbow() does not exist");
+    // A PDF has no pointing device, and double-rainbow() does not exist.
+    assert.deepEqual(strings, ["C"]);
 });
 
 suite.test(["@when", "@else"], "choose a font by its technology (§4 example)", (runner) => {

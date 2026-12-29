@@ -287,12 +287,16 @@ suite.test("position-try-fallbacks", "combines tactics, takes position areas and
     Expect.box(anchored.box(runner, RIGHT + "position-try-fallbacks: flip-start", " a { left: 300px; top: 100px }"), { x: 300, y: 160 }, "flip-start");
 });
 
-suite.test("position-try-order", "orders the options by the space they give", (runner) => {
-    const options = " @position-try --below { top: anchor(bottom) }";
-    const at = (value) => anchored.box(runner, "position-anchor: --a; bottom: anchor(top); left: anchor(left); position-try-fallbacks: --below;"
-        + " position-try-order: " + value, options.replace("top: anchor(bottom)", "top: anchor(bottom); bottom: auto"));
-    Expect.box(at("normal"), { y: 180 }, "normal keeps the base style");
+const SQUEEZED = "position-anchor: --a; left: anchor(left); top: anchor(bottom); bottom: 330px; ";
+const SIDES = " @position-try --above { top: auto; bottom: anchor(top) } @position-try --below { top: anchor(bottom); bottom: auto }";
+
+suite.test("position-try-order", "orders the options by the space they give when the box overflows", (runner) => {
+    // §6.5: only a box that overflows tries its options, so the base style leaves 10px for a box of 20px.
+    const at = (value) => anchored.box(runner, SQUEEZED + "position-try-fallbacks: --above, --below; position-try-order: " + value, SIDES);
+    Expect.box(at("normal"), { y: 180 }, "normal keeps the order of the list");
     Expect.box(at("most-height"), { y: 260 }, "most height is below");
+    const fits = "position-anchor: --a; left: anchor(left); bottom: anchor(top); position-try-fallbacks: --below; position-try-order: most-height";
+    Expect.box(anchored.box(runner, fits, SIDES), { y: 180 }, "a box that does not overflow keeps its base style");
 });
 
 suite.test("position-try", "is the shorthand of order and fallbacks", (runner) => {
@@ -329,23 +333,25 @@ suite.test("position-try-fallbacks", "tests the margin box and skips an option w
     Expect.box(anchored.box(runner, RIGHT + "position-try-fallbacks: --n, flip-inline", EDGE + negative), { x: 260, width: 40 }, "negative size");
 });
 
+const NARROW = "position-anchor: --a; top: 0; left: anchor(right); right: 190px; position-try-fallbacks: --left, --right; ";
+const ENDS = " a { left: 100px } @position-try --left { left: auto; right: anchor(left) } @position-try --right { left: anchor(right); right: auto }";
+
 suite.test("position-try-order", "sorts by the logical and physical sizes and keeps the order of equal ones", (runner) => {
-    const option = " a { left: 100px } @position-try --right { right: auto; left: anchor(right) }";
-    const at = (value) => anchored.box(runner, "position-anchor: --a; top: 0; right: anchor(left); position-try-fallbacks: --right;"
-        + " position-try-order: " + value, option).x;
+    // The base style leaves 10px for a box of 40px, --left gives it 100px and --right 200px.
+    const at = (value) => anchored.box(runner, NARROW + "position-try-order: " + value, ENDS).x;
     Expect.near(at("normal"), 60, "normal");
     Expect.near(at("most-width"), 200, "most-width");
     Expect.near(at("most-inline-size"), 200, "most-inline-size");
     Expect.near(at("most-height"), 60, "equal heights keep the order");
-    const below = " @position-try --below { top: anchor(bottom); bottom: auto }";
-    const block = "position-anchor: --a; bottom: anchor(top); left: anchor(left); position-try-fallbacks: --below; position-try-order: ";
-    Expect.box(anchored.box(runner, block + "most-block-size", below), { y: 260 }, "most-block-size");
+    Expect.near(at("most-block-size"), 60, "equal block sizes keep the order");
+    const block = SQUEEZED + "position-try-fallbacks: --above, --below; position-try-order: ";
+    Expect.box(anchored.box(runner, block + "most-block-size", SIDES), { y: 260 }, "most-block-size");
+    Expect.box(anchored.box(runner, block + "most-inline-size", SIDES), { y: 180 }, "equal inline sizes keep the order");
 });
 
 suite.test("position-try", "resets the order to normal when it is omitted", (runner) => {
-    const below = " @position-try --below { top: anchor(bottom); bottom: auto }";
-    const at = "position-anchor: --a; bottom: anchor(top); left: anchor(left); position-try-order: most-height; position-try: --below";
-    Expect.box(anchored.box(runner, at, below), { y: 180 }, "order reset");
+    const at = SQUEEZED + "position-try-order: most-height; position-try: --above, --below";
+    Expect.box(anchored.box(runner, at, SIDES), { y: 180 }, "order reset");
 });
 
 suite.test("@position-try", "accepts only positioning, sizing and alignment properties", (runner) => {
@@ -463,7 +469,7 @@ suite.test("anchor-scope", "limits lookups of the scoped names to the subtree", 
 
 suite.test("position-anchor", "normal takes the implicit anchor when there is a position area, and position resets it", (runner) => {
     const pseudo = (css) => runner.render({
-        xml: "<r><p/></r>", css: "r { position: relative } p { display: block; margin-left: 100px; width: 50px; height: 20px; anchor-scope: all }"
+        xml: "<r><p/></r>", css: "r { position: relative; height: 100px } p { display: block; margin-left: 100px; width: 50px; height: 20px; anchor-scope: all }"
             + " p::after { content: \"\"; position: absolute; width: 10px; height: 10px; background: red; position-area: bottom right; " + css + " }"
     }).page().box("#ff0000");
     Expect.box(pseudo(""), { x: 150, y: 20 }, "normal behaves as auto");
@@ -588,9 +594,7 @@ suite.test("position-try-fallbacks", "tests the inset modified containing block 
 });
 
 suite.test("position-try-order", "resolves logical sizes by the writing mode of the containing block", (runner) => {
-    const option = "r { writing-mode: vertical-rl } a { left: 100px } @position-try --right { right: auto; left: anchor(right) }";
-    const at = (value) => anchored.box(runner, "position-anchor: --a; top: 0; right: anchor(left); position-try-fallbacks: --right;"
-        + " position-try-order: " + value, option).x;
+    const at = (value) => anchored.box(runner, NARROW + "position-try-order: " + value, "r { writing-mode: vertical-rl }" + ENDS).x;
     Expect.near(at("most-block-size"), 200, "the block size is the width");
     Expect.near(at("most-inline-size"), 60, "equal inline sizes keep the order");
 });
@@ -641,9 +645,8 @@ suite.test(["position-try-fallbacks", "position-try-order", "position-visibility
     const fallbacks = (css) => anchored.box(runner, RIGHT + css, EDGE + " p { display: block; position-try-fallbacks: flip-inline }", xml).x;
     Expect.near(fallbacks(""), 400, "position-try-fallbacks is not inherited");
     Expect.near(fallbacks("position-try-fallbacks: inherit"), 260, "position-try-fallbacks: inherit");
-    const below = "p { display: block; position-try-order: most-height } @position-try --below { top: anchor(bottom); bottom: auto }";
-    const order = (css) => anchored.box(runner, "position-anchor: --a; bottom: anchor(top); left: anchor(left); position-try-fallbacks: --below; " + css,
-        below, xml).y;
+    const order = (css) => anchored.box(runner, SQUEEZED + "position-try-fallbacks: --above, --below; " + css,
+        "p { display: block; position-try-order: most-height }" + SIDES, xml).y;
     Expect.near(order(""), 180, "position-try-order is not inherited");
     Expect.near(order("position-try-order: inherit"), 260, "position-try-order: inherit");
     const visible = (css) => anchored.page(runner, RIGHT + css, EDGE + " p { display: block; position-visibility: no-overflow }", xml).fills("#ff0000").length;
@@ -891,13 +894,15 @@ suite.test("position-try-fallbacks", "finds a place for the popover of the overv
     Expect.box(anchored.box(runner, popover + "width: 350px", "a { left: 100px }"), { x: 0, y: 260 }, "the whole horizontal space");
 });
 
-suite.test(["position-try-order", "position-try-fallbacks"], "place the list of the example on the larger side and stretch it when it is too long", (runner) => {
+suite.test(["position-try-order", "position-try-fallbacks"], "move the list of the example to the larger side when it overflows and stretch it when it is too long", (runner) => {
     const list = "position-anchor: --a; position-area: block-end span-inline-end; position-try-fallbacks: --bottom-scrollable, flip-block, --top-scrollable;"
         + " position-try-order: most-height; height: auto; overflow: hidden";
     const rules = " @position-try --bottom-scrollable { align-self: stretch } @position-try --top-scrollable { position-area: block-start span-inline-end;"
         + " align-self: stretch } c { display: block; height: ";
     const at = (top, height) => anchored.box(runner, list, "a { top: " + top + "px }" + rules + height + "px }", "<r><a/><t><c/></t></r>");
-    Expect.box(at(400, 100), { x: 150, y: 300, height: 100 }, "natural height above");
+    // The example of this version contradicts §6.5; the one of 7 October 2025 agrees with it: below, "but if that overflows" the larger side.
+    Expect.box(at(400, 100), { x: 150, y: 460, height: 100 }, "fits below, with more space above");
+    Expect.box(at(400, 200), { x: 150, y: 200, height: 200 }, "natural height above");
     Expect.box(at(400, 500), { x: 150, y: 0, height: 400 }, "stretched above");
     Expect.box(at(100, 100), { x: 150, y: 160, height: 100 }, "natural height below");
     Expect.box(at(100, 500), { x: 150, y: 160, height: 440 }, "stretched below");
@@ -913,8 +918,8 @@ suite.test(["position-try-fallbacks", "position-try-order", "position-try"], "ig
         Expect.near(kept("position-try: flip-inline; position-try: " + value), 260, "position-try: " + value);
     }
     Expect.near(kept("position-try: flip-inline; position-try: none"), 400, "position-try: none");
-    const order = (value) => anchored.box(runner, "position-anchor: --a; bottom: anchor(top); left: anchor(left); position-try-fallbacks: --below;"
-        + " position-try-order: most-height; position-try-order: " + value, " @position-try --below { top: anchor(bottom); bottom: auto }").y;
+    const order = (value) => anchored.box(runner, SQUEEZED + "position-try-fallbacks: --above, --below; position-try-order: most-height;"
+        + " position-try-order: " + value, SIDES).y;
     for (const value of ["none", "most-width most-height", "most-size"]) {
         Expect.near(order(value), 260, "position-try-order: " + value);
     }
@@ -1057,8 +1062,7 @@ suite.test("position-anchor", "anchor-size() takes a name with the other dimensi
 });
 
 suite.test("position-try", "sets the order together with none", (runner) => {
-    const below = " @position-try --below { top: anchor(bottom); bottom: auto }";
-    const at = "position-anchor: --a; bottom: anchor(top); left: anchor(left); position-try: --below; position-try: most-height none";
-    Expect.box(anchored.box(runner, at, below), { y: 180 }, "no fallbacks");
-    Expect.box(anchored.box(runner, at + "; position-try-fallbacks: --below", below), { y: 260 }, "the order stays");
+    const at = SQUEEZED + "position-try: --above; position-try: most-height none";
+    Expect.box(anchored.box(runner, at, SIDES), { y: 260 }, "no fallbacks");
+    Expect.box(anchored.box(runner, at + "; position-try-fallbacks: --above, --below", SIDES), { y: 260 }, "the order stays");
 });

@@ -748,12 +748,13 @@ suite.test("container-type", "resolves the units of a container on its ancestors
 });
 
 suite.test("container-type", "contains the size of the container", (runner) => {
-    const lines = (type) => runner.render({
-        xml: "<r><p>a</p><s>b</s></r>",
-        css: "p, s { display: block } p { container-type: " + type + " }"
-    }).page().lines().map((line) => line.glyphs[0].y);
-    const contained = lines("size");
-    const normal = lines("normal");
-    assert.equal(contained[0], contained[1], "no height from the content");
-    assert.notEqual(normal[0], normal[1]);
+    const distance = (type) => {
+        const page = runner.render({
+            xml: "<r><p>a</p><s>b</s></r>",
+            css: "p, s { display: block } p { container-type: " + type + " }"
+        }).page();
+        return page.find("b").y - page.find("a").y;
+    };
+    Expect.near(distance("size"), 0, "no height from the content");
+    Expect.near(distance("normal"), 20, "one line of content");
 });
