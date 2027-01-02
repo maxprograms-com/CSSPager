@@ -279,6 +279,18 @@ suite.test("font-variant-emoji", "follows the Emoji_Presentation property with u
     emoji.same(emoji.drawn(runner, font, codes, "font-variant-emoji: unicode"), codes.map((code, i) => (isEmoji(code) ? colored[i] : 2)), codes, "unicode");
 });
 
+suite.test("font-variant-emoji", "draws one of the two presentations with normal, the same for equal text (§9.3)", (runner) => {
+    const codes = UnicodeFiles.emojiSequenceBases();
+    const font = new EmojiFont(codes);
+    const colored = emoji.drawn(runner, font, codes, "", EMOJI);
+    const normal = emoji.drawn(runner, font, codes, "font-variant-emoji: normal");
+    // The glyph that the font gives to the character without a selector is its own presentation of it.
+    const expected = codes.map((code, i) => ([1, 2, colored[i]].includes(normal[i]) ? normal[i] : "text or emoji presentation"));
+    emoji.same(normal, expected, codes, "normal");
+    emoji.same(emoji.drawn(runner, font, codes, ""), normal, codes, "the initial value");
+    emoji.same(emoji.drawn(runner, font, codes, "font-variant-emoji: normal", TEXT), codes.map(() => 2), codes, "normal with the text selector");
+});
+
 suite.test("font-variant-emoji", "gives way to the selectors of the content (§9.3)", (runner) => {
     const codes = UnicodeFiles.emojiSequenceBases();
     const font = new EmojiFont(codes);

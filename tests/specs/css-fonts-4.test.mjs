@@ -267,7 +267,6 @@ suite.test("font", "reads a system font keyword as a family name after the first
 suite.test("font-kerning", "applies or suppresses kerning", (runner) => {
     const width = (value) => fonts.page(runner, "font-size: 100px; font-kerning: " + value, "AV").find("AV").width;
     assert.ok(width("normal") < width("none") - 1, "kerned pairs are closer");
-    Expect.near(width("auto"), width("normal"), "auto");
 });
 
 suite.test("font-variant-ligatures", "turns ligatures on and off", (runner) => {

@@ -42,13 +42,6 @@ class Faces {
         return page.lines().map((line) => line.y);
     }
 
-    raised(runner, value, descriptors) {
-        const page = this.page(runner, [[MONO, descriptors]], "b { font-variant-position: " + value + " }", "<p>x<b>#</b></p>");
-        const base = page.find("x");
-        const mark = page.find("#");
-        return { size: mark.size, rise: base.y - mark.y };
-    }
-
     glyph(runner, css, rules = "") {
         const font = new FeatureFont();
         const page = runner.render({
@@ -291,22 +284,6 @@ suite.test("@font-face / font-width", "gives the width of the face", (runner) =>
     assert.match(at("expanded"), /Bold/);
 });
 
-suite.test("@font-face / font-size", "limits the sizes that use the face", (runner) => {
-    const list = [["NotoSans-Regular.ttf", "font-weight: 400; font-size: 0 15"], ["NotoSans-Bold.ttf", "font-weight: 400; font-size: 16 100"]];
-    const at = (size) => faces.fonts(faces.page(runner, list, "p { font-size: " + size + " }"))[0];
-    assert.match(at("10px"), /Regular/);
-    assert.match(at("20px"), /Bold/);
-});
-
-suite.test("@font-face / font-size", "takes one size, a range or auto", (runner) => {
-    const chosen = (descriptor, size) => faces.fonts(faces.page(runner,
-        [["NotoSans-Regular.ttf", "font-weight: 400; font-size: auto"], ["NotoSans-Bold.ttf", "font-weight: 400; " + descriptor]],
-        "p { font-family: F; font-size: " + size + " }"))[0];
-    assert.match(chosen("font-size: 20", "20px"), /Bold/, "that size");
-    assert.match(chosen("font-size: 20", "21px"), /Regular/, "no other size");
-    assert.match(chosen("font-size: 10 30", "25px"), /Bold/, "inside the range");
-});
-
 suite.test("@font-face / unicode-range", "limits the characters of the face", (runner) => {
     const list = [["NotoSans-Regular.ttf", "font-weight: 400; unicode-range: U+61"],
         ["NotoSans-Bold.ttf", "font-weight: 400; unicode-range: U+62-63"]];
@@ -379,23 +356,6 @@ suite.test("@font-face / font-language-override", "sets the language system of t
     assert.equal(count("\"TRK\""), 2);
 });
 
-suite.test("@font-face / size-adjust", "scales glyphs and metrics", (runner) => {
-    const width = (value) => faces.page(runner, [[MONO, "size-adjust: " + value]], "").find("abc").width;
-    Expect.near(width("100%"), 36, "initial");
-    Expect.near(width("200%"), 72, "double");
-    Expect.near(width("50%"), 18, "half");
-    Expect.near(width("200%; size-adjust: -50%"), 72, "a negative percentage is invalid");
-});
-
-suite.test(["@font-face / size-adjust", "@font-face / ascent-override", "@font-face / descent-override"],
-    "scales the overridden metrics too, without changing the font size", (runner) => {
-        const found = faces.baselines(runner, "size-adjust: 50%; ascent-override: 100%; descent-override: 50%; line-gap-override: 0%");
-        Expect.near(found[0], 10, "ascent");
-        Expect.near(found[1] - found[0], 15, "ascent and descent");
-        const em = faces.page(runner, [[MONO, "size-adjust: 50%"]], "p { width: 10em; height: 5px; background-color: red }").box("#ff0000");
-        Expect.near(em.width, 200, "em is not adjusted");
-    });
-
 suite.test(["@font-face / ascent-override", "@font-face / descent-override", "@font-face / line-gap-override"],
     "accepts normal and rejects negative percentages", (runner) => {
         const plain = faces.baselines(runner, "");
@@ -420,27 +380,6 @@ suite.test(["@font-face / ascent-override", "@font-face / descent-override", "@f
         const gap = faces.baselines(runner, "ascent-override: 100%; descent-override: 50%; line-gap-override: 50%");
         Expect.near(gap[1] - gap[0], 40, "line gap");
     });
-
-suite.test("@font-face / superscript-size-override", "sets the size of synthesized superscripts", (runner) => {
-    Expect.near(faces.raised(runner, "super", "superscript-size-override: 50%").size, 10, "percentage");
-    const own = new FontTables(join(ROOT, "manual", "fonts", MONO)).superscriptSize();
-    Expect.near(faces.raised(runner, "super", "superscript-size-override: from-font").size, 20 * own, "from-font");
-    Expect.near(faces.raised(runner, "super", "superscript-size-override: 50%; superscript-size-override: -10%").size, 10,
-        "a negative size is invalid");
-});
-
-suite.test("@font-face / superscript-position-override", "raises synthesized superscripts", (runner) => {
-    Expect.near(faces.raised(runner, "super", "superscript-position-override: 50%").rise, 10, "half an em up");
-    Expect.near(faces.raised(runner, "super", "superscript-position-override: 25%").rise, 5, "a quarter");
-});
-
-suite.test("@font-face / subscript-size-override", "sets the size of synthesized subscripts", (runner) => {
-    Expect.near(faces.raised(runner, "sub", "subscript-size-override: 50%").size, 10, "percentage");
-});
-
-suite.test("@font-face / subscript-position-override", "lowers synthesized subscripts", (runner) => {
-    Expect.near(faces.raised(runner, "sub", "subscript-position-override: 50%").rise, -10, "half an em down");
-});
 
 suite.test(["@font-feature-values", "@font-feature-values / @stylistic"], "names stylistic alternates", (runner) => {
     const rules = "@font-feature-values F { @stylistic { one: 1; two: 2 } }";

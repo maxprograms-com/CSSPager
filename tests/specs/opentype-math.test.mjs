@@ -209,7 +209,8 @@ suite.test("MathVariants", "take the first glyph that is large enough", (runner)
 });
 
 suite.test("GlyphAssembly", "repeats the extenders and overlaps the connectors evenly", (runner) => {
-    const assembly = [[9, 0, 100, 500], [10, 100, 100, 400, true], [11, 100, 0, 500]];
+    // MathML Core 5.3.1 rejects an assembly with a connector shorter than the smallest overlap, those of its ends included.
+    const assembly = [[9, 100, 100, 500], [10, 100, 100, 400, true], [11, 100, 100, 500]];
     const parts = {
         overlap: 20, vertical: { [PAREN]: { variants: [[PAREN, 800]], assembly } }, heights: { 9: 500, 10: 400, 11: 500 }
     };

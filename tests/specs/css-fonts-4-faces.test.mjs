@@ -74,16 +74,38 @@ class Faces {
             offset += strings[i].length;
             return [3, 1, language, id, strings[i].length, offset - strings[i].length];
         });
-        return new OpenTypeFont({ ...extra, tables: { "name": Buffer.concat([Packed.pack(0, entries.length, 6 + 12 * entries.length, entries), ...strings]) } });
+        const name = Buffer.concat([Packed.pack(0, entries.length, 6 + 12 * entries.length, entries), ...strings]);
+        return new OpenTypeFont({ ...extra, tables: { ...extra.tables, name } });
     }
 
     installed(runner, font, css, content = "A") {
+        return this.glyphs(this.beside(runner, font, css, content))[0].width;
+    }
+
+    beside(runner, font, css, content, files = {}) {
         // The folder given with -f holds the installed fonts of CSSPager.
         const folder = join(runner.folder, String(runner.number + 1), "installed");
-        return this.glyphs(runner.render({
-            xml: "<r><a>" + content + "</a></r>", files: { "installed/probe.ttf": font.build() }, args: ["-f", folder],
+        return runner.render({
+            xml: "<r><a>" + content + "</a></r>", files: { "installed/probe.ttf": font.build(), ...files }, args: ["-f", folder],
             css: css + " a { display: block; font-size: 100px; line-height: 100px }"
-        }))[0].width;
+        });
+    }
+
+    probe(extra) {
+        return this.named([[US, 1, "Probe"], [US, 2, "Regular"], [US, 4, "Probe Regular"], [US, 6, "Probe-Regular"]], extra);
+    }
+
+    sequence(selector) {
+        // U+2764 is glyph 5, and glyph 7 when the selector follows it.
+        const plain = new OpenTypeFont();
+        const three = (value) => Buffer.from([value >> 16, (value >> 8) & 0xff, value & 0xff]);
+        const mapping = Buffer.concat([plain.longs(1), three(0x2764), plain.words(7)]);
+        const format14 = Buffer.concat([plain.words(14), plain.longs(21 + mapping.length, 1), three(selector), plain.longs(0, 21), mapping]);
+        return plain.encodings([0, 5, format14], [3, 1, plain.format4([[0x2764, 5]])]);
+    }
+
+    painted(page) {
+        return page.records.filter((record) => (record.kind === "glyph" && record.mode !== 3) || record.kind === "fill" || record.kind === "stroke");
     }
 
     variable(axis) {
@@ -405,12 +427,7 @@ suite.test("font-family", "splits a cluster that no font supports as a whole (§
 
 suite.test("font-family", "looks for a font that has the text presentation sequence, and for no other sequence (§5.3, §9.3)", (runner) => {
     const plain = new OpenTypeFont({ characters: [[0x2764, 1]] });
-    const three = (value) => Buffer.from([value >> 16, (value >> 8) & 0xff, value & 0xff]);
-    const varied = (selector) => {
-        const sequence = Buffer.concat([plain.longs(1), three(0x2764), plain.words(7)]);
-        const format14 = Buffer.concat([plain.words(14), plain.longs(21 + sequence.length, 1), three(selector), plain.longs(0, 21), sequence]);
-        return new OpenTypeFont({ tables: { "cmap": plain.encodings([0, 5, format14], [3, 1, plain.format4([[0x2764, 5]])]) } });
-    };
+    const varied = (selector) => new OpenTypeFont({ tables: { "cmap": faces.sequence(selector) } });
     const drawn = (selector, content) => Math.round((faces.own(runner, [[plain], [varied(selector)]], "", content).of("glyph")[0].width * 10 - 300) / 50);
     assert.equal(drawn(0xfe0e, "\u2764\uFE0E"), 7, "the second font has the sequence");
     assert.equal(drawn(0xfe0e, "\u2764"), 1, "without a selector the first font is used");
@@ -421,6 +438,41 @@ suite.test("font-family", "looks for a font that has the text presentation seque
 
 suite.test("font-family", "shows a symbol for a private use character that no named family has (§5.4)", (runner) => {
     const page = runner.render({ xml: "<r><a>\uE123</a></r>", css: "a { display: block; font-family: Sans, serif }" }).page();
-    const painted = page.records.filter((record) => (record.kind === "glyph" && record.mode !== 3) || record.kind === "fill" || record.kind === "stroke");
-    assert.ok(painted.length > 0);
+    assert.ok(faces.painted(page).length > 0);
+});
+
+suite.test("font-family", "falls back to an installed font for a character that no listed family has (§5.2)", (runner) => {
+    // A letter of a script encoded in 2025, so that the probe is the only installed font with it.
+    const font = faces.probe({ characters: [[0x41, 1], [0x16ea0, 2]] });
+    const found = faces.glyphs(faces.beside(runner, font, "a { font-family: Mono, Missing } b { font-family: Sans }", "A\u{16EA0}A<b>\u{16EA0}</b>"));
+    assert.deepEqual(found.map((glyph) => /Probe/.test(glyph.font)), [false, true, false, true], "only for the characters that are missing");
+    Expect.near(found[1].width, 40, "its glyph");
+    const listed = faces.beside(runner, font, "@font-face { font-family: Two; src: url(two.ttf) } a { font-family: Mono, Two }", "\u{16EA0}",
+        { "two.ttf": new OpenTypeFont({ characters: [[0x16ea0, 3]] }).build() });
+    Expect.near(faces.glyphs(listed)[0].width, 45, "a listed family comes first");
+});
+
+suite.test("font-family", "never falls back to an installed font for a private use character (§5.4)", (runner) => {
+    const font = faces.probe({ characters: [[0x41, 1], [0xe123, 2]] });
+    const own = (family) => faces.beside(runner, font, "a { font-family: " + family + " }", "\uE123").page();
+    const page = own("Mono, serif");
+    assert.ok(page.of("glyph").every((glyph) => !/Probe/.test(glyph.font)), "the installed font is not used");
+    assert.ok(faces.painted(page).length > 0, "a symbol is shown");
+    Expect.near(own("Mono, Probe").of("glyph")[0].width, 40, "unless the list names it");
+});
+
+suite.test("font-family", "looks for a presentation sequence in the installed fonts before it uses the plain character (§5.3, §9.3)", (runner) => {
+    const files = { "one.ttf": new OpenTypeFont({ characters: [[0x2764, 1]] }).build() };
+    const width = (selector, content) => faces.glyphs(faces.beside(runner, faces.probe({ tables: { "cmap": faces.sequence(selector) } }),
+        "@font-face { font-family: One; src: url(one.ttf) } a { font-family: One }", content, files))[0].width;
+    Expect.near(width(0xfe0e, "\u2764\uFE0E"), 65, "the installed font has the sequence");
+    Expect.near(width(0xfe0e, "\u2764"), 35, "no selector");
+    // Section 9.3: selectors other than U+FE0E and U+FE0F have no effect on font selection.
+    Expect.near(width(0xfe00, "\u2764\uFE00"), 35, "another selector");
+});
+
+suite.test("font-family", "shows that a character is missing when no font has it (§5.2)", (runner) => {
+    // U+0378 is not assigned, so no font maps it.
+    const page = runner.render({ xml: "<r><a>\u0378</a></r>", css: "a { display: block; font-family: Sans, serif }" }).page();
+    assert.ok(faces.painted(page).length > 0);
 });

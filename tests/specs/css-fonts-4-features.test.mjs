@@ -140,6 +140,41 @@ suite.test("font-kerning", "applies vpal, vapk and vkrn in the combinations of s
     }
 });
 
+suite.test("font-kerning", "does not kern the glyphs of a fixed-width font (§6.3)", (runner) => {
+    const kern = new LayoutTable({ features: [["kern", [0]]], lookups: [Positioning.pairs({ 1: [[1, { xAdvance: -100 }]] })] }).build();
+    // The same pair in a kern table of format 0, for a font without GPOS.
+    const legacy = Packed.pack(0, 1, 0, 20, 1, 1, 6, 0, 0, 1, 1, -100);
+    const advances = Object.fromEntries(Array.from({ length: 13 }, (unused, glyph) => [glyph, 600]));
+    const step = (tables, fixed, value) => {
+        // isFixedPitch, the fifth field of the post table, tells a monospaced font from a proportional one.
+        const post = Packed.pack(3, 0, 0, 0, -100, 50, 0, fixed, 0, 0, 0, 0, 0, 0, 0, 0);
+        const font = new OpenTypeFont({ ...(fixed === 1 ? { advances } : {}), tables: { ...tables, post } });
+        const [first, second] = features.glyphs(runner, font, "font-kerning: " + value, "AA");
+        return second.x - first.x;
+    };
+    for (const [message, tables] of [["GPOS", { "GPOS": kern }], ["kern table", { kern: legacy }]]) {
+        Expect.near(step(tables, 0, "normal"), 25, message + " of a proportional font");
+        for (const value of ["normal", "auto", "none"]) {
+            Expect.near(step(tables, 1, value), 60, message + " of a fixed-width font, " + value);
+        }
+    }
+});
+
+suite.test("font-kerning", "applies all the kerning or none of it with auto (§6.3)", (runner) => {
+    const font = features.placed({ "kern": Positioning.pairs({ 1: [[2, { xAdvance: -50 }]], 2: [[1, { xAdvance: -100 }]] }) });
+    const steps = (css) => {
+        const found = features.glyphs(runner, font, css, "ABAB");
+        return found.slice(1).map((glyph, i) => Math.round((glyph.x - found[i].x) * 10) / 10);
+    };
+    const [kerned, plain] = [[30, 30, 30], [35, 40, 35]];
+    assert.deepEqual(steps("font-kerning: normal"), kerned, "normal");
+    assert.deepEqual(steps("font-kerning: none"), plain, "none");
+    const auto = steps("font-kerning: auto");
+    assert.ok([kerned, plain].some((choice) => choice.join() === auto.join()), "auto: " + auto.join());
+    assert.deepEqual(steps(""), auto, "auto is the initial value");
+    assert.deepEqual(steps("font-kerning: auto; letter-spacing: 10px"), auto.map((step) => step + 10), "spacing is added to what auto gives");
+});
+
 suite.test(["font-kerning", "font-feature-settings"], "lets the feature settings change what font-kerning does (§7.2)", (runner) => {
     const font = features.placed({ "palt": Positioning.single([1], { xAdvance: -100 }), "kern": Positioning.pairs({ 1: [[1, { xAdvance: -50 }]] }) },
         [[0x30a2, 1]]);
@@ -419,6 +454,16 @@ suite.test("font-feature-settings", "takes math functions and rejects malformed 
     }
 });
 
+suite.test("font-feature-settings", "accepts values above the range of the font (§6.12)", (runner) => {
+    // Section 6.12: they turn a boolean feature on, and are equivalent to 0 when the feature has a list of alternates.
+    const font = features.font({ "smcp": { 1: 5 }, "salt": { 2: [6, 7] } });
+    for (const [value, expected] of [["\"smcp\" 2", [5, 2]], ["\"smcp\" 1000", [5, 2]], ["\"salt\" 2", [1, 7]], ["\"salt\" 3", [1, 2]],
+        ["\"salt\" 1000", [1, 2]], ["\"smcp\" 2, \"salt\" 3", [5, 2]]]) {
+        assert.deepEqual(features.drawn(runner, font, "font-feature-settings: \"salt\" 1; font-feature-settings: " + value, "AB"), expected, value);
+    }
+    features.computed(runner, [["", "font-feature-settings: \"salt\" 1000", "font-feature-settings: \"salt\" 1000"]]);
+});
+
 suite.test("font-feature-settings", "synthesizes nothing for a tag the font lacks (§6.12, §7.2)", (runner) => {
     const plain = features.base(runner, "", "ab12");
     for (const tag of ["smcp", "c2sc", "sups", "subs", "zero", "frac", "ital"]) {
@@ -457,6 +502,66 @@ suite.test(["font-variant", "font-feature-settings"], "leave the placement of ma
     for (const css of ["", "font-variant: none", "font-variant: normal; font-feature-settings: normal", "font-kerning: none"]) {
         Expect.near(features.glyphs(runner, font, css, "A\u0301")[1].x, 10, css);
     }
+});
+
+suite.test(["font-variant", "font-feature-settings"], "leave rand on, which the OpenType registry enables by default (§7.1)", (runner) => {
+    const font = features.font({ "rand": { 1: [5, 6, 7] } });
+    const text = "A".repeat(40);
+    const drawn = (css) => features.drawn(runner, font, "font-size: 20px; line-height: 20px; overflow-wrap: anywhere; " + css, text);
+    for (const css of ["", "font-variant: normal; font-feature-settings: normal"]) {
+        const found = drawn(css);
+        assert.equal(found.length, 40, "one glyph for each letter");
+        assert.ok(found.every((glyph) => [5, 6, 7].includes(glyph)), "only alternates: " + found.join());
+        // The registry lets the program step through the alternates or choose them at random, so their order is open.
+        assert.ok(new Set(found).size > 1, "more than one alternate: " + found.join());
+    }
+    assert.deepEqual([...new Set(drawn("font-feature-settings: \"rand\" 0"))], [1], "turned off");
+    assert.deepEqual([...new Set(drawn("font-feature-settings: \"rand\" 2"))], [6], "a value is the index of the alternate (§6.12)");
+});
+
+suite.test(["font-variant", "font-feature-settings"], "leave cpsp on for words in capitals, as the OpenType registry does (§7.1)", (runner) => {
+    const table = new LayoutTable({ features: [["cpsp", [0]]], lookups: [Positioning.single([3, 4], { xAdvance: 100 })] });
+    const font = new OpenTypeFont({ characters: CASED, tables: { "GPOS": table.build() } });
+    const steps = (css, content) => {
+        const found = features.glyphs(runner, font, css, content);
+        return found.slice(1).map((glyph, i) => Math.round(glyph.x - found[i].x));
+    };
+    for (const css of ["", "font-variant: normal; font-feature-settings: normal"]) {
+        assert.deepEqual(steps(css, "ABA"), [55, 60], "a word in capitals");
+        assert.deepEqual(steps(css, "Aba"), [45, 40], "one capital letter in a word");
+    }
+    assert.deepEqual(steps("font-feature-settings: \"cpsp\" 0", "ABA"), [45, 50], "turned off");
+    assert.deepEqual(steps("font-feature-settings: \"cpsp\"", "Aba"), [55, 40], "asked for by the style sheet");
+});
+
+suite.test(["font-variant", "font-feature-settings"], "leave opbd on, which the OpenType registry enables by default (§7.1)", (runner) => {
+    // The opbd feature uses the adjustments of lfbd at the left end of a line and those of rtbd at its right end.
+    const font = (optical) => new OpenTypeFont({
+        tables: {
+            "GPOS": new LayoutTable({
+                features: [["lfbd", [0]], ...(optical ? [["opbd", []]] : []), ["rtbd", [1]]],
+                lookups: [Positioning.single([1], { xPlacement: -30, xAdvance: -30 }), Positioning.single([2], { xAdvance: -40 })]
+            }).build()
+        }
+    });
+    const places = (optical, css) => features.glyphs(runner, font(optical), "margin: 0 50px; " + css, "AAB").map((glyph) => Math.round(glyph.x));
+    assert.deepEqual(places(true, ""), [47, 82, 117], "left end");
+    assert.deepEqual(places(true, "text-align: right"), [244, 279, 314], "right end");
+    assert.deepEqual(places(true, "font-feature-settings: \"opbd\" 0"), [50, 85, 120], "turned off");
+    assert.deepEqual(places(false, ""), [50, 85, 120], "lfbd alone is off by default");
+    assert.deepEqual(places(false, "text-align: right"), [240, 275, 310], "rtbd alone is off by default");
+});
+
+suite.test(["font-variant", "font-feature-settings"], "leave on the default features of a writing mode and of a script (§7.1)", (runner) => {
+    const vertical = "writing-mode: vertical-rl; text-orientation: upright; height: 400px; ";
+    const raised = features.placed({ "valt": Positioning.single([1], { yPlacement: 100 }) });
+    const place = (font, css) => features.glyphs(runner, font, css, "A")[0].y;
+    Expect.near(place(new OpenTypeFont(), vertical) - place(raised, vertical), 10, "valt in vertical text");
+    Expect.near(place(raised, ""), place(new OpenTypeFont(), ""), "valt in horizontal text");
+    Expect.near(place(raised, vertical + "font-feature-settings: \"valt\" 0"), place(new OpenTypeFont(), vertical), "valt turned off");
+    // The marks of old Arabic fonts are placed by other glyphs.
+    const legacy = features.font({ "mset": { 2: 7 } }, { characters: [[0x628, 1], [0x64e, 2]] }, { arab: { usual: { features: [0] } } });
+    assert.deepEqual(features.drawn(runner, legacy, "", "\u0628\u064E").sort((a, b) => a - b), [1, 7], "mset in Arabic text");
 });
 
 suite.test(["letter-spacing", "font-variant-ligatures"], "disables optional ligatures after font-variant and the face have been applied (§7.2)", (runner) => {

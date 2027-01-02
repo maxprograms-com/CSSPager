@@ -32,9 +32,9 @@ One row per specification that the manual mentions as the source of something CS
 | css-counter-styles-3 | css-counter-styles-3, css-counter-styles-3-predefined, css-counter-styles-3-rule | Reviewed | 47 | 47 | 0 |
 | css-display-4 | css-display-4, css-display-4-boxes, css-display-4-run-in, css-display-4-values | Reviewed | 72 | 72 | 4 |
 | css-flexbox-1 | css-flexbox-1, css-flexbox-1-breaks, css-flexbox-1-items, css-flexbox-1-layout, css-flexbox-1-values | Reviewed | 81 | 81 | 2 |
-| css-fonts-4 | css-fonts-4, css-fonts-4-basics, css-fonts-4-faces, css-fonts-4-features, css-fonts-4-palettes, css-fonts-4-rules | Reviewed | 120 | 120 | 0 |
-| css-fonts-5 | css-fonts-5 | Pending | | | |
-| css-gaps-1 | css-gaps-1 | Pending | | | |
+| css-fonts-4 | css-fonts-4, css-fonts-4-basics, css-fonts-4-faces, css-fonts-4-features, css-fonts-4-palettes, css-fonts-4-rules | Reviewed | 132 | 132 | 1 |
+| css-fonts-5 | css-fonts-5, css-fonts-5-descriptors, css-fonts-5-sources | Reviewed | 61 | 61 | 1 |
+| css-gaps-1 | css-gaps-1, css-gaps-1-gutters, css-gaps-1-segments, css-gaps-1-values | Reviewed | 72 | 72 | 0 |
 | css-gcpm-3 | css-gcpm-3, css-gcpm-3-footnote | Pending | | | |
 | css-grid-2 | css-grid-2 | Pending | | | |
 | css-grid-3 | css-grid-3 | Pending | | | |
@@ -84,8 +84,8 @@ One row per specification that the manual mentions as the source of something CS
 | fill-stroke-3 | fill-stroke-3, fill-stroke-3-decorations | Pending | | | |
 | filter-effects-1 | filter-effects-1 | Pending | | | |
 | filter-effects-2 | filter-effects-2 | Pending | | | |
-| mathml-core | mathml-core | Pending | | | |
-| mathml4 (with the MathML 3 value `indentingnewline`) | cases in mathml-core | Pending | | | |
+| mathml-core | mathml-core, mathml-core-elements, mathml-core-layout, mathml-core-operators, mathml-core-scripts | Reviewed | 118 | 118 | 16 |
+| mathml4 (with MathML 3 for `linebreak` on `mspace`) | mathml4, mathml4-characters, mathml4-content, mathml4-content-operators, mathml4-elementary, mathml4-enclosures, mathml4-layout, mathml4-linebreaking, mathml4-mixing, mathml4-scripts, mathml4-tables | Reviewed | 294 | 294 | 0 |
 | mediaqueries-5 | mediaqueries-5 | Pending | | | |
 | motion-1 | motion-1 | Pending | | | |
 | selectors-4 | selectors-4 | Pending | | | |
@@ -155,6 +155,6 @@ One row per specification that the manual mentions as the source of something CS
 | Specification | Test files | Status | Missing | Added | Corrected |
 | --- | --- | --- | --- | --- | --- |
 | ISO 32000-2 §9.6.2 (standard fonts) | iso-32000-2-standard-fonts | Reviewed | 31 | 31 | 0 |
-| OpenType | opentype-base, opentype-bitmap, opentype-cff, opentype-color, opentype-file, opentype-gpos, opentype-gsub, opentype-layout, opentype-math, opentype-metrics, opentype-shaping, opentype-svg, opentype-tags, opentype-variations | Reviewed | 350 | 350 | 1 |
+| OpenType | opentype-base, opentype-bitmap, opentype-cff, opentype-color, opentype-file, opentype-gpos, opentype-gsub, opentype-layout, opentype-math, opentype-metrics, opentype-shaping, opentype-svg, opentype-tags, opentype-variations | Reviewed | 350 | 350 | 4 |
 | UAX #9 (bidirectional algorithm) | uax9, uax9-data | Reviewed | 33 | 33 | 2 |
 | UAX #50 (Vertical_Orientation) | uax50 | Reviewed | 15 | 15 | 2 |

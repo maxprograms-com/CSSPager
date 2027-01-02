@@ -258,8 +258,9 @@ suite.test("Feature tags", "of vertical text are vert for upright glyphs and vrt
 suite.test("Feature tags", "vkrn kerns upright vertical text and kern horizontal text", (runner) => {
     const lookups = [Positioning.pairs({ 1: [[1, { xAdvance: -100, yAdvance: -300 }]] }), Positioning.pairs({ 1: [[1, { xAdvance: -200, yAdvance: -100 }]] })];
     const font = cases.font([["kern", lookups[0]], ["vkrn", lookups[1]]], { table: "GPOS" });
-    Expect.near(probe.steps(runner, font, "AA")[0], 25, "horizontal");
-    const height = (item) => probe.ink(runner, item, "AA", UPRIGHT).height;
+    // CSS Fonts 4 (6.3) leaves the kerning of the initial value, auto, to the program.
+    Expect.near(probe.steps(runner, font, "AA", "font-kerning: normal")[0], 25, "horizontal");
+    const height = (item) => probe.ink(runner, item, "AA", UPRIGHT + "; font-kerning: normal").height;
     Expect.near(height(new OpenTypeFont()) - height(font), 10, "vertical", 0.5);
     for (const tag of ["valt", "vchw", "vhal"]) {
         const fixed = cases.font([["vkrn", lookups[1]], [tag, Positioning.single([5], { yAdvance: -100 })]], { table: "GPOS" });
@@ -289,7 +290,7 @@ suite.test("Feature tags", "kern is off with the features that give fixed widths
     const kern = new LayoutTable({ features: [["kern", [0]]], lookups: [Positioning.pairs({ 1: [[2, { xAdvance: -100 }]] })] }).build();
     const step = (tag) => {
         const font = cases.font([[tag, Substitution.single({ 5: 6 })]], { tables: { "GPOS": kern } });
-        return probe.steps(runner, font, "AB", "font-feature-settings: \"" + tag + "\"")[0];
+        return probe.steps(runner, font, "AB", "font-kerning: normal; font-feature-settings: \"" + tag + "\"")[0];
     };
     for (const tag of ["fwid", "hwid", "halt", "qwid", "twid", "tnum", "chws"]) {
         Expect.near(step(tag), 35, tag);
