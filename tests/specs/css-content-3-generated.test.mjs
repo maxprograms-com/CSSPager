@@ -190,6 +190,41 @@ suite.test("content", "contents goes to the first generated pseudo-element that 
         "a pseudo-element that is not generated does not count");
 });
 
+suite.test("content", "none on an element leaves no contents for its pseudo-elements (§1, §2.3)", (runner) => {
+    // The second example of §2.3 dates from 2016, when none emptied an element. Now it behaves as normal there, which uses the contents.
+    for (const name of ["before", "after"]) {
+        const page = inserted.page(runner, "p { content: none } p::" + name + " { content: contents; color: red }");
+        assert.deepEqual(page.strings(), ["x"], name);
+        assert.equal(page.glyphs(RED).length, 0, "the element keeps its contents, " + name);
+    }
+});
+
+suite.test("content", "a pseudo-element with none has no marker, as with display none (§1)", (runner) => {
+    const text = (content) => inserted.text(runner, "p::before { display: list-item; list-style-position: inside; content: " + content
+        + " } p::before::marker { content: \"m\" }");
+    assert.equal(text("\"b\""), "mbx", "generated");
+    assert.equal(text("none"), "x", "none");
+});
+
+suite.test("content", "after content wider than the line goes under the before content and covers the leader (§2.5.3)", (runner) => {
+    const page = (after) => inserted.page(runner, "p { width: 120px } p::after { content: leader(\".\") \"" + after + "\" }");
+    const check = (result, after) => {
+        const glyphs = result.lines().flatMap((line) => line.glyphs).filter((glyph) => glyph.text.trim() !== "");
+        const shown = glyphs.filter((glyph) => glyph.text !== ".");
+        assert.equal(shown.map((glyph) => glyph.text).join(""), "x" + after.replaceAll(" ", ""), "nothing is lost");
+        assert.ok(shown[1].y > shown[0].y + 1, "a line break after the before content");
+        for (const dot of glyphs.filter((glyph) => glyph.text === ".")) {
+            assert.ok(shown.every((glyph) => Math.abs(glyph.y - dot.y) > 1 || glyph.x >= dot.x + dot.width - 0.2 || glyph.x + glyph.width <= dot.x + 0.2),
+                "a dot under the text at " + dot.x);
+        }
+        return shown;
+    };
+    check(page("AAAAAAAAAAAAAAA"), "AAAAAAAAAAAAAAA");
+    for (const glyph of check(page("AAAA BBBB CCCC"), "AAAA BBBB CCCC")) {
+        assert.ok(glyph.x + glyph.width <= 120.2, "text that can wrap stays in the box: " + glyph.text);
+    }
+});
+
 suite.test("content", "content() gives string values in a list (§2, §2.7.3)", (runner) => {
     const xml = "<r><p>a<n>b</n>c</p></r>";
     assert.equal(inserted.text(runner, "p { content: content(text) \"!\" }", xml), "abc!", "text");

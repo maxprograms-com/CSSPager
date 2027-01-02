@@ -87,6 +87,24 @@ suite.test("content", "a reference to nothing does not stop the document (§2.6.
     }
 });
 
+suite.test("content", "a reference to nothing is an error and shows no value (§2.6.1)", (runner) => {
+    // The handling of the error is open: the function or its whole declaration may go, but no value may be made up.
+    for (const address of ["#nope", "other.xml#t", "other.xml"]) {
+        for (const value of ["target-text(\"" + address + "\")", "target-counter(\"" + address + "\", page)", "target-counters(\"" + address + "\", page, \".\")"]) {
+            const shown = references.value(runner, "\"[\" " + value + " \"]\"");
+            assert.ok(shown === "[]" || shown === "", value + " shows " + shown);
+        }
+    }
+});
+
+suite.test("string-set", "a nested assignment replaces the outer value and stays after its parent ends (§2.7, §2.7.1)", (runner) => {
+    // The title inside head of the §2.7 example reaches the pages of its siblings, and CSS GCPM 2011, 2.1.1 gives the scope: all later pages.
+    const at = (keyword) => references.headers(runner, "<r><d>1<h>2</h><k>3</k></d><k>4</k></r>", "d { string-set: t \"D\" } h { string-set: t \"H\" }",
+        "string(t, " + keyword + ")");
+    assert.deepEqual(at("first"), ["[D]", "[H]", "[H]"], "first");
+    assert.deepEqual(at("last"), ["[H]", "[H]", "[H]"], "last");
+});
+
 suite.test("string-set", "is not inherited and takes the CSS-wide keywords (§Value Definitions, §2.7.1)", (runner) => {
     const last = (css) => references.headers(runner, "<r><d>a<h>b</h></d></r>", "d { string-set: t content() } " + css, "string(t, last)")[0];
     assert.equal(last(""), "[ab]", "not inherited");

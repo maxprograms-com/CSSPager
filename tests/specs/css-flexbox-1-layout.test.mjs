@@ -146,6 +146,14 @@ suite.test("align-content", "stretch behaves as flex-start when the lines overfl
     fixture.expect(lines("wrap-reverse"), "y", [60, 40, 20], "wrap-reverse");
 });
 
+suite.test("align-content", "stretch shares the space that a minimum height leaves between the lines (§8.4, §9.6)", (runner) => {
+    // Without a definite height the lines do not grow in §9.4, but the last step of §9.6 aligns them in the 100px of the container.
+    const page = fixture.render(runner, "c { flex-wrap: wrap; min-height: 100px; align-items: flex-start; background: " + CYAN + " } a, b { flex: 0 0 300px; height: 20px }",
+        "<a/><b/>");
+    Expect.near(page.box(CYAN).height, 100, "container");
+    fixture.expect(page, "y", [0, 50], "lines of 50px");
+});
+
 suite.test("align-items", "stretch needs an automatic size, which a percentage that cannot resolve is not (§8.3)", (runner) => {
     const height = (value) => fixture.render(runner, "a { height: " + value + " } b { width: 40px; height: 60px }", "<a>x</a><b/>").box(RED).height;
     Expect.near(height("auto"), 60, "auto");

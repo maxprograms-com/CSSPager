@@ -287,6 +287,41 @@ suite.test("margin-trim", "is not affected by the alignment space in a block con
     Expect.near(fixture.place(page, RED).y, 40, "centered without its margins");
 });
 
+suite.test("margin-trim", "trims the first and last child of a multi-column container and not the margins at its column breaks", (runner) => {
+    // §3.3.1 lists the margins that are discarded, and CSS Fragmentation 4, 5.2 keeps the one after a forced break.
+    const at = (value) => {
+        const page = fixture.render(runner, "c { width: 200px; column-count: 2; column-gap: 0; margin-trim: " + value + " } a, b { height: 20px; margin: 10px 0 }"
+            + " b { break-before: column }", "<a/><b/>");
+        return { first: fixture.place(page, RED), second: fixture.place(page, GREEN), height: page.box(BLUE).height };
+    };
+    const none = at("none");
+    Expect.near(none.first.y, 10, "none: first child");
+    Expect.box(none.second, { x: 100, y: 10 }, "none: after the break");
+    Expect.near(none.height, 40, "none: height");
+    const block = at("block");
+    Expect.near(block.first.y, 0, "block: first child");
+    Expect.box(block.second, { x: 100, y: 10 }, "block: after the break");
+    Expect.near(block.height, 30, "block: height");
+});
+
+suite.test("margin-trim", "trims the first and last child of a container that breaks across pages and not the margins at the break", (runner) => {
+    const at = (css) => {
+        const rendered = runner.render({
+            xml: "<r><c><a/><b/></c></r>",
+            css: "@page { size: 400px 100px } c { display: flow-root; margin-trim: block; background: " + BLUE + " } a, b { display: block; height: 20px; margin: 10px 0 }"
+                + " a { background: " + RED + " } b { background: " + GREEN + " } " + css
+        });
+        return { first: rendered.page(1).box(RED).y, second: rendered.page(2).box(GREEN).y, height: rendered.page(2).box(BLUE).height };
+    };
+    const forced = at("b { break-before: page }");
+    Expect.near(forced.first, 0, "first child");
+    Expect.near(forced.second, 10, "after a forced break");
+    Expect.near(forced.height, 30, "last child");
+    const unforced = at("a { height: 80px } b { height: 30px; break-inside: avoid }");
+    Expect.near(unforced.second, 0, "after an unforced break");
+    Expect.near(unforced.height, 30, "last child after an unforced break");
+});
+
 suite.test("margin-trim", "trims the block end margin in a multi-column container and keeps the inline margins", (runner) => {
     const page = fixture.render(runner, "c { width: 200px; column-count: 2; column-gap: 0; margin-trim: block inline } a { height: 20px; margin: 0 10px 30px; break-inside: avoid }", "<a/>");
     Expect.near(page.box(BLUE).height, 20, "block end");

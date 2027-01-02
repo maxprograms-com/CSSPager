@@ -727,6 +727,28 @@ suite.test("@container", "matches no scroll state on a container that is not scr
     assert.equal(queried.when(runner, "scroll-state((stuck: left) and (stuck: right))", container), false, "opposite edges");
 });
 
+suite.test("@container", "stuck: none needs a sticky container that is not shifted (§6.3.2)", (runner) => {
+    const container = "p { container-type: scroll-state }";
+    const sticky = "p { container-type: scroll-state; position: sticky; top: 0 }";
+    assert.equal(queried.when(runner, "scroll-state(stuck: none)", container), false, "none of the values match if it is not sticky");
+    assert.equal(queried.when(runner, "not scroll-state(stuck: none)", container), true, "not, on a container that is not sticky");
+    assert.equal(queried.when(runner, "scroll-state(stuck: none)", sticky), true, "sticky and not shifted");
+    assert.equal(queried.when(runner, "scroll-state(stuck)", sticky), false, "boolean context");
+});
+
+suite.test("@container", "scrollable, scrolled and snapped match none as each of them defines it (§6.3.3 to §6.3.5)", (runner) => {
+    const container = "p { container-type: scroll-state }";
+    const scroller = "p { container-type: scroll-state; overflow: auto }";
+    for (const feature of ["scrollable", "scrolled"]) {
+        assert.equal(queried.when(runner, "scroll-state(" + feature + ": none)", container), false, feature + " without a scroll container");
+        assert.equal(queried.when(runner, "scroll-state(" + feature + ": none)", scroller), true, feature + " of a scroll container");
+    }
+    // Snapped has no such condition: none means only that the container is not a snap target.
+    for (const css of [container, scroller]) {
+        assert.equal(queried.when(runner, "scroll-state(snapped: none)", css), true, "snapped, " + css);
+    }
+});
+
 suite.test("container-type", "keeps a fallback for container units outside the query (§7 example)", (runner) => {
     const page = runner.render({
         xml: "<r><p><h>a</h></p><h>b</h></r>",

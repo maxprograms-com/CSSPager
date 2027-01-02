@@ -73,6 +73,28 @@ suite.test("break-inside", "an item breaks between its own lines beside a siblin
     assert.deepEqual(pages, [["1 s", "2"], ["3"]]);
 });
 
+suite.test("flex-grow", "after a break the items share the height that the earlier fragments left (§10)", (runner) => {
+    // CSS Fragmentation 4, 5.3: the content box of the first fragment fills its page of 100px.
+    const rendered = fixture.render(runner, "c { flex-direction: column; height: 150px } a { height: 40px } b { height: auto; flex: 1; break-before: page; background: "
+        + BLUE + " }", "<r><c><a>1</a><b>2</b></c></r>");
+    assert.deepEqual(rendered.pages.map((page) => page.strings()), [["1"], ["2"]]);
+    Expect.box(rendered.page(2).box(BLUE), { y: 0, height: 50 }, "150px less the first page");
+});
+
+suite.test("flex-grow", "after a break a negative available height is zero (§10)", (runner) => {
+    const rendered = fixture.render(runner, "c { flex-direction: column; height: 80px } a { height: 40px } b { height: auto; min-height: 0; flex: 1; break-before: page;"
+        + " background: " + BLUE + " }", "<r><c><a>1</a><b>2</b></c></r>");
+    assert.deepEqual(rendered.pages.map((page) => page.strings()), [["1"], ["2"]], "the text overflows its item");
+    assert.equal(rendered.page(2).has(BLUE), false, "an item without height");
+});
+
+suite.test("flex-wrap", "a multi-line column that breaks shows every item once, whatever the order of its lines (§10)", (runner) => {
+    // The program may give each fragment its own stack of lines, so the page of the later items is open.
+    const pages = fixture.pages(runner, "c { flex-flow: column wrap; height: 150px } a, b, d { flex: none; height: 60px }");
+    assert.ok(pages[0].join(" ").includes("1"), "the first item is on the first page");
+    assert.deepEqual(pages.flat().join(" ").split(" ").sort(), ["1", "2", "3"]);
+});
+
 suite.test("flex-direction", "a container stays on the page when some of its items fit (§10)", (runner) => {
     const xml = "<r><p>p</p><c><a>1</a><b>2</b></c></r>";
     assert.deepEqual(fixture.pages(runner, "p { height: 70px } c { flex-direction: column }", xml), [["p", "1"], ["2"]], "column");

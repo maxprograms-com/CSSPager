@@ -250,6 +250,13 @@ suite.test("bookmark-level", "builds the document outline", (runner) => {
     assert.equal(generated.render(runner, "<r><h>One</h></r>", "h { bookmark-level: none }").outlines().length, 0, "none");
 });
 
+suite.test("bookmark-level", "alone decides if there is a bookmark, also for an element that is not displayed (§3.1)", (runner) => {
+    const titles = (level) => generated.render(runner, "<r><h>One</h><p>x</p></r>", "h { display: none; bookmark-level: " + level + " }").outlines()
+        .map((item) => item.title);
+    assert.deepEqual(titles("1"), ["One"], "level 1");
+    assert.deepEqual(titles("none"), [], "none");
+});
+
 suite.test("bookmark-label", "sets the text of a bookmark", (runner) => {
     const title = (value) => generated.render(runner, "<r><h n=\"N\">One</h></r>",
         "h::before { content: \"B\" } h { bookmark-level: 1; bookmark-label: " + value + " }").outlines()[0].title;

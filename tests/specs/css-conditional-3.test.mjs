@@ -470,6 +470,14 @@ suite.test("@supports", "requires declared namespace prefixes in a declaration (
     assert.equal(groups.bare(runner, "@supports (content: attr(n|tooltip)) { a { color: red } }"), BLACK, "undeclared");
 });
 
+suite.test("@supports", "an undeclared prefix makes the declaration unsupported and leaves the rule valid (§3, §6)", (runner) => {
+    // The condition fits the grammar of §6, so the rule is not ignored, and not gives the negation of a false term.
+    const at = (condition) => groups.bare(runner, "@supports " + condition + " { a { color: red } }");
+    assert.equal(at("not (content: attr(n|tooltip))"), RED, "not");
+    assert.equal(at("(content: attr(n|tooltip)) or (color: red)"), RED, "or");
+    assert.equal(at("(content: attr(n|tooltip)) and (color: red)"), BLACK, "and");
+});
+
 suite.test("@supports", "needs parentheses and white space after its operators", (runner) => {
     groups.alone(runner, [["color: red", false], ["(color: red))", false], ["not(frobnicate: 1)", false],
         ["(color: red) and(display: block)", false], ["(color: red) or(display: block)", false], ["(display: flex !important)", true],

@@ -210,6 +210,17 @@ suite.test("@supports-condition", "ignores all rules before the last one with th
         "@supports-condition --twice { color: red } @supports-condition --twice { frobnicate: 1 }");
 });
 
+suite.test("@supports-condition", "can be used only in the conditions that follow it (§8)", (runner) => {
+    const [good, bad] = ["@supports-condition --x { color: red } ", "@supports-condition --x { frobnicate: 1 } "];
+    const use = "@supports (--x) { a { color: red } } ";
+    assert.equal(conditions.color(runner, good + use), RED, "after the definition");
+    assert.equal(conditions.color(runner, use + good), "0,0,0", "before the definition");
+    assert.equal(conditions.color(runner, "@when supports(--x) { a { color: red } } " + good), "0,0,0", "@when before the definition");
+    // The first of the two is ignored, and the one that wins is not defined yet.
+    assert.equal(conditions.color(runner, good + use + bad), "0,0,0", "between a true and a false definition");
+    assert.equal(conditions.color(runner, bad + use + good), "0,0,0", "between a false and a true definition");
+});
+
 suite.test("@supports-condition", "is defined only when the group around it applies (§8)", (runner) => {
     conditions.check(runner, [["(--print)", true], ["(--screen)", false]],
         "@media print { @supports-condition --print { color: red } } @media screen { @supports-condition --screen { color: red } }");

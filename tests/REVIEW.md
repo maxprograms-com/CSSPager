@@ -17,7 +17,7 @@ One row per specification that the manual mentions as the source of something CS
 | css-anchor-position-2 | css-anchor-position-2 | Reviewed | 39 | 39 | 1 |
 | css-backgrounds-4 | css-backgrounds-4, css-backgrounds-4-clip, css-backgrounds-4-images, css-backgrounds-4-longhands | Reviewed | 162 | 162 | 11 |
 | css-borders-4 | css-borders-4, css-borders-4-contour, css-borders-4-corner, css-borders-4-decorations, css-borders-4-image, css-borders-4-longhands, css-borders-4-shadow, css-borders-4-stripes | Reviewed | 258 | 258 | 5 |
-| css-box-4 | css-box-4, css-box-4-edges, css-box-4-trim | Reviewed | 146 | 146 | 0 |
+| css-box-4 | css-box-4, css-box-4-edges, css-box-4-trim | Reviewed | 148 | 148 | 0 |
 | css-break-4 | css-break-4, css-break-4-rules | Reviewed | 60 | 60 | 2 |
 | css-cascade-5 | css-cascade-5, css-cascade-5-layers, css-cascade-5-values, css-cascade-rules | Reviewed | 73 | 73 | 0 |
 | css-cascade-6 | css-cascade-6, cases in css-cascade-rules | Reviewed | 40 | 40 | 1 |
@@ -25,13 +25,13 @@ One row per specification that the manual mentions as the source of something CS
 | css-color-5 | css-color-5, css-color-5-device, css-color-5-mix, css-color-5-relative | Reviewed | 103 | 103 | 20 |
 | css-color-adjust-1 | css-color-adjust-1, css-color-adjust-1-values | Reviewed | 23 | 23 | 0 |
 | css-color-hdr-1 | css-color-hdr-1, css-color-hdr-1-colors, css-color-hdr-1-limit | Reviewed | 54 | 54 | 4 |
-| css-conditional-3 | css-conditional-3 | Reviewed | 44 | 44 | 4 |
-| css-conditional-5 | css-conditional-5, css-conditional-rules | Reviewed | 61 | 61 | 6 |
+| css-conditional-3 | css-conditional-3 | Reviewed | 45 | 45 | 4 |
+| css-conditional-5 | css-conditional-5, css-conditional-rules | Reviewed | 64 | 64 | 6 |
 | css-contain-2 | css-contain-2, css-contain-2-types, css-contain-2-values, css-contain-2-visibility | Reviewed | 79 | 79 | 1 |
-| css-content-3 | css-content-3, css-content-3-bookmarks, css-content-3-generated, css-content-3-quotes, css-content-3-references | Reviewed | 71 | 71 | 1 |
+| css-content-3 | css-content-3, css-content-3-bookmarks, css-content-3-generated, css-content-3-quotes, css-content-3-references | Reviewed | 77 | 77 | 1 |
 | css-counter-styles-3 | css-counter-styles-3, css-counter-styles-3-predefined, css-counter-styles-3-rule | Reviewed | 47 | 47 | 0 |
 | css-display-4 | css-display-4, css-display-4-boxes, css-display-4-run-in, css-display-4-values | Reviewed | 72 | 72 | 4 |
-| css-flexbox-1 | css-flexbox-1, css-flexbox-1-breaks, css-flexbox-1-items, css-flexbox-1-layout, css-flexbox-1-values | Reviewed | 81 | 81 | 2 |
+| css-flexbox-1 | css-flexbox-1, css-flexbox-1-breaks, css-flexbox-1-items, css-flexbox-1-layout, css-flexbox-1-values | Reviewed | 85 | 85 | 2 |
 | css-fonts-4 | css-fonts-4, css-fonts-4-basics, css-fonts-4-faces, css-fonts-4-features, css-fonts-4-palettes, css-fonts-4-rules | Reviewed | 132 | 132 | 1 |
 | css-fonts-5 | css-fonts-5, css-fonts-5-descriptors, css-fonts-5-sources | Reviewed | 61 | 61 | 1 |
 | css-gaps-1 | css-gaps-1, css-gaps-1-gutters, css-gaps-1-segments, css-gaps-1-values | Reviewed | 72 | 72 | 0 |
