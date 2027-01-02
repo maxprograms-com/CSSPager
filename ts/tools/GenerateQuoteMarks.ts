@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2026 Maxprograms.
+ * Copyright (c) 2026-2027 Maxprograms.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 1.0
@@ -119,7 +119,7 @@ class QuoteMarksGenerator {
         const rows: Array<string> = [...marks].map(([locale, quotes]: [string, ReadonlyArray<string>]) => "    [" + [locale, ...quotes].map((text: string) => this.literal(text)).join(", ") + "]");
         const header: string =
             "/*******************************************************************************\n" +
-            " * Copyright (c) 2026 Maxprograms.\n" +
+            " * Copyright (c) 2026-2027 Maxprograms.\n" +
             " *\n" +
             " * This program and the accompanying materials\n" +
             " * are made available under the terms of the Eclipse Public License 1.0\n" +

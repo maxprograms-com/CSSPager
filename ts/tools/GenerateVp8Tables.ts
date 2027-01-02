@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2026 Maxprograms.
+ * Copyright (c) 2026-2027 Maxprograms.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 1.0
@@ -69,7 +69,7 @@ class Vp8TableGenerator {
 
     private render(tables: ReadonlyArray<readonly [string, ReadonlyArray<number>]>): string {
         let output: string =  "/*******************************************************************************\n" +
-            " * Copyright (c) 2026 Maxprograms.\n" +
+            " * Copyright (c) 2026-2027 Maxprograms.\n" +
             " *\n" +
             " * This program and the accompanying materials\n" +
             " * are made available under the terms of the Eclipse Public License 1.0\n" +
